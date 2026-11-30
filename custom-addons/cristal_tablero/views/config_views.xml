@@ -54,6 +54,14 @@
                             <field name="last_sync"/>
                         </group>
                     </group>
+                    <group string="Costo real (membresías y créditos)" invisible="code != 'anthropic'">
+                        <field name="monthly_fee_usd"/>
+                        <field name="monthly_credit_usd"/>
+                        <div colspan="2" class="text-muted small">
+                            Por mes se cuenta: membresías + el uso de la API que pase los créditos incluidos.
+                            El uso cubierto por los créditos no es un gasto extra.
+                        </div>
+                    </group>
                     <group string="Tarifas para estimar (US$ por mensaje)" invisible="code != 'whatsapp'">
                         <field name="wa_price_marketing"/>
                         <field name="wa_price_utility"/>

@@ -185,13 +185,22 @@ class CristalTablero(models.AbstractModel):
                 return adj.setdefault(month, {}).setdefault(key, {
                     'add': 0.0, 'remove': 0.0, 'labels': [], 'estimated': False, 'fuente_ids': []})
 
-            rows = self.env['cristal.tablero.gasto'].sudo()._read_group(
-                [('fuente_id', '=', fuente.id), ('date', '>=', first_month), ('date', '<=', date_to)],
-                ['date:month', 'estimated'], ['amount:sum'])
-            months_seen = set()
+            if fuente.code == 'anthropic':
+                # Costo real = membresías + lo usado por encima de los créditos que incluye la membresía.
+                for month_start, real in self._anthropic_real(company, fuente, first_month, date_to).items():
+                    s = slot(month_start, fuente.rubro_id.id)
+                    s['add'] += real['amount']
+                    if fuente.name not in s['labels']:
+                        s['labels'].append(fuente.name)
+                    if fuente.id not in s['fuente_ids']:
+                        s['fuente_ids'].append(fuente.id)
+                rows = []
+            else:
+                rows = self.env['cristal.tablero.gasto'].sudo()._read_group(
+                    [('fuente_id', '=', fuente.id), ('date', '>=', first_month), ('date', '<=', date_to)],
+                    ['date:month', 'estimated'], ['amount:sum'])
             for month_start, estimated, amount in rows:
                 month_start = _as_date(month_start)
-                months_seen.add(month_start)
                 s = slot(month_start, fuente.rubro_id.id)
                 s['add'] += amount or 0.0
                 s['estimated'] = s['estimated'] or bool(estimated)
@@ -215,6 +224,29 @@ class CristalTablero(models.AbstractModel):
                 if fuente.name not in s['labels']:
                     s['labels'].append(fuente.name)
         return adj
+
+    @api.model
+    def _anthropic_real(self, company, fuente, first_month, date_to):
+        """Por mes: uso de la API (US$), créditos de la membresía y costo real en pesos.
+
+        costo real (US$) = membresías del mes + max(0, uso − créditos incluidos)
+        """
+        rows = self.env['cristal.tablero.gasto'].sudo()._read_group(
+            [('fuente_id', '=', fuente.id), ('date', '>=', first_month), ('date', '<=', date_to)],
+            ['date:month'], ['amount_usd:sum'])
+        usage = {_as_date(m): u or 0.0 for m, u in rows}
+        out = {}
+        month = first_month.replace(day=1)
+        while month <= date_to:
+            used = usage.get(month, 0.0)
+            over = max(0.0, used - (fuente.monthly_credit_usd or 0.0))
+            real_usd = (fuente.monthly_fee_usd or 0.0) + over
+            end = min(month + relativedelta(months=1, days=-1), date_to)
+            rate = self._usd_rate(company, end) or 1.0
+            out[month] = {'usage_usd': used, 'over_usd': over, 'real_usd': real_usd,
+                          'amount': real_usd * rate}
+            month += relativedelta(months=1)
+        return out
 
     @api.model
     def _apply_live(self, totals, adj):
@@ -798,11 +830,16 @@ class CristalTablero(models.AbstractModel):
                                      [], ['amount_usd:sum'])
             ia['anthropic_usd'] = rows[0][0] or 0.0 if rows else 0.0
             ia['anthropic_vivo'] = True
+            real = self._anthropic_real(company, anth, start, cutoff).get(start, {})
+            ia['anthropic_real_usd'] = real.get('real_usd', 0.0)
+            ia['anthropic_over_usd'] = real.get('over_usd', 0.0)
+            ia['anthropic_fee_usd'] = anth.monthly_fee_usd
+            ia['anthropic_credit_usd'] = anth.monthly_credit_usd
         pedidos = self.env['sale.order'].sudo().search_count(
             [('company_id', '=', company.id), ('state', '=', 'sale'),
              ('date_order', '>=', datetime.combine(start, time.min)),
              ('date_order', '<=', datetime.combine(cutoff, time.max))])
-        ia_usd = ia['anthropic_usd'] if ia['anthropic_vivo'] else ia['claudio_usd']
+        ia_usd = ia.get('anthropic_real_usd', 0.0) if ia['anthropic_vivo'] else ia['claudio_usd']
         ia['pedidos'] = pedidos
         ia['por_pedido_usd'] = (ia_usd / pedidos) if pedidos else 0.0
         ia['por_respuesta_usd'] = (ia['claudio_usd'] / ia['claudio_runs']) if ia['claudio_runs'] else 0.0

@@ -13,6 +13,8 @@
         <field name="sequence">20</field>
         <field name="rubro_id" ref="rubro_ia"/>
         <field name="keywords">Anthropic, Claude</field>
+        <field name="monthly_fee_usd">300</field>
+        <field name="monthly_credit_usd">100</field>
     </record>
     <record id="fuente_whatsapp" model="cristal.tablero.fuente">
         <field name="name">WhatsApp Business</field>

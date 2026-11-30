@@ -85,6 +85,14 @@ class CristalTableroFuente(models.Model):
     wa_price_utility = fields.Float(string="US$ por mensaje de utilidad", digits=(10, 4), default=0.026)
     wa_price_authentication = fields.Float(string="US$ por mensaje de autenticación", digits=(10, 4),
                                            default=0.036)
+    # Anthropic: el uso de la API no es lo que se paga. Se paga la membresía, que incluye créditos.
+    monthly_fee_usd = fields.Float(
+        string="Membresías por mes (US$)", digits=(10, 2),
+        help="Lo que se paga por mes de membresías de Claude (todas las cuentas). Se suma siempre.")
+    monthly_credit_usd = fields.Float(
+        string="Créditos incluidos por mes (US$)", digits=(10, 2),
+        help="Créditos de API que trae la membresía de la cuenta conectada. Solo el uso por "
+             "encima de este monto es un gasto extra.")
     gasto_ids = fields.One2many('cristal.tablero.gasto', 'fuente_id', string="Gastos")
     month_amount = fields.Monetary(string="Gasto del mes", compute='_compute_month_amount',
                                    currency_field='company_currency_id')
