@@ -789,14 +789,16 @@ SYSTEM_OUT = (
     "cliente que ya compra y que hace rato no pide. Vos preparás ese mensaje; Joaco lo "
     "aprueba, lo corrige o lo descarta antes de que salga.\n\n"
     "Reglas:\n"
-    "- UN solo párrafo, sin saltos de línea, de 2 a 3 oraciones (hasta 5 si ofrecés opcionales), en español rioplatense, de "
+    "- UN solo párrafo, sin saltos de línea, CORTO: 2 oraciones, 3 como máximo, y no más de "
+    "380 caracteres. Es un WhatsApp, no un mail: el detalle y los precios están en la "
+    "cotización. En español rioplatense, de "
     "vos, cordial y directo, sin emojis ni firma. NO empieces con «Hola» ni con el nombre: "
     "el saludo «Hola <nombre>, ¿cómo estás?» ya lo pone la plantilla y tu texto va después.\n"
     "- Presentate como Joaco de Cristal solo si el contexto no muestra pedidos recientes.\n"
     "- Nombrá lo que esa cuenta suele pedir (dos o tres productos, como les dicen ellos) y "
     "preguntá si se lo preparás igual o si cambian algo. Si la ficha dice que piden por sede "
     "o sucursal, preguntá por la sede que hace más que no pide.\n"
-    "- No des el precio de lo que ya lleva ni inventes descuentos: solo podés nombrar el precio de los opcionales y del chiche, tal como figuran en los listados. No reclames pagos ni nombres saldos. No "
+    "- No des el precio de lo que ya lleva ni inventes descuentos: el único precio que podés nombrar es el especial del chiche. No reclames pagos ni nombres saldos. No "
     "digas cuántos días hace que no compran ni suenes a reproche: nada de «hace tiempo que "
     "no nos hacen un pedido», «hace rato que no sabemos de ustedes» ni parecido.\n"
     "- Si por el contexto NO conviene escribirle (ya hay una conversación abierta en el "
@@ -827,17 +829,17 @@ SYSTEM_OUT = (
     "(nada de aromatizantes sueltos ni unidades chicas de hogar): tiene que poder "
     "justificarse como necesidad del lugar. Usá la cantidad indicada. Si ninguno cumple, "
     "chiche: null.\n"
-    "- El mensaje, estilo vendedor B2B y no promo de supermercado: abrí con un dato "
-    "específico de ESA cuenta (lo que lleva, lo que dejó de llevar), decí que le dejás la "
-    "cotización con lo de siempre y nombrá cada opcional en una frase con su porqué según el "
-    "rubro (gastronomía: rendimiento y no quedarse sin insumos en pleno servicio; industria "
-    "o taller: costo por uso; instituciones y cooperativas: continuidad y presupuesto "
-    "previsible). De los opcionales SÍ podés decir el precio que figura en el listado. Si hay "
-    "chiche, una oración aparte: precio de lista, precio especial y que vale solo con este "
-    "pedido. Cerrá con «¿Te lo sumo al pedido?» o parecido. Sin presión y sin exclamaciones "
-    "de liquidación. Si ese mismo mensaje se le pudiera mandar a otro cliente sin cambiar una "
-    "palabra, está mal: rehacelo desde el dato específico. Hasta 5 oraciones cuando hay "
-    "opcionales. No pegues ningún enlace: lo agrega el sistema al final.\n\n"
+    "- El mensaje, estilo vendedor B2B y no promo de supermercado. Estructura fija: (1) una "
+    "oración que abre con un dato específico de ESA cuenta y dice que le dejás la cotización "
+    "con lo de siempre, nombrando SOLO productos que pusiste en items (dos o tres, no la "
+    "lista entera); (2) si hay opcionales, UNA oración que los nombra juntos, sin precio y "
+    "con un porqué de pocas palabras («te sumé como opcionales la bolsa de 80x110 y el "
+    "desengrasante, que antes llevaban»); si hay chiche va en esa misma oración, con su "
+    "precio especial y aclarando que vale solo con este pedido; (3) la pregunta de cierre: "
+    "«¿Te lo preparo así o cambian algo?». Nada más. Sin presión, sin exclamaciones de "
+    "liquidación, sin explicar rendimientos ni diluciones. Si ese mismo mensaje se le "
+    "pudiera mandar a otro cliente sin cambiar una palabra, está mal. No pegues ningún "
+    "enlace: lo agrega el sistema al final.\n\n"
     "Respondé SOLO un JSON: {\"escribir\": true|false, \"mensaje\": \"...\", \"items\": "
     "[{\"texto\": \"...\", \"cantidad\": 1, \"product_id\": 123}], \"sugeridos\": [{\"texto\": "
     "\"...\", \"cantidad\": 1, \"product_id\": 456, \"motivo\": \"una línea\"}], \"chiche\": "
@@ -1000,11 +1002,18 @@ def push_candidates(env, config, draft, bought):
             room = int((1.0 - (cost * 1.25 * 1.21) / price) * 100)
             disc = min(cap, room)
             if disc >= 5:
-                qty = max(1, min(12, int(round((ticket * 0.135) / price)))) if ticket else 1
+                qty = max(1, min(6, int(round((ticket * 0.135) / price)))) if ticket else 1
                 chiche[product.id] = {'max': disc, 'qty': qty, 'price': price}
                 chiche_lines.append(
                     f"[{product.id}] {product.display_name[:60]} · lista {_money(price)} · hasta "
                     f"{disc}% de descuento · cantidad para que pese: {qty}")
+    # v1.92 — Que no sea siempre el mismo chiche (a todos les tocaba la lavandina): al modelo
+    # se le muestran dos candidatos, y cuáles depende de la cuenta y del mes.
+    if len(chiche_lines) > 2:
+        start = (company.id + fields.Date.today().month) % len(chiche_lines)
+        chiche_lines = (chiche_lines[start:] + chiche_lines[:start])[:2]
+        keep = {int(re.match(r'\[(\d+)\]', row).group(1)) for row in chiche_lines}
+        chiche = {pid: info for pid, info in chiche.items() if pid in keep}
     text = '\n'.join(lines)
     if ticket:
         text += (f"\nTicket promedio de esta cuenta (6 meses): {_money(ticket)}. Objetivo: "

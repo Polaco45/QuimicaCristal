@@ -778,6 +778,22 @@ class CristalAgentClientDraft(models.Model):
             _logger.exception("Seguimiento %s: no pude asentarlo en el embudo", self.name)
 
     @api.model
+    def _outbound_skip_reason(self, company):
+        """Por qué NO se le arma un seguimiento a esta cuenta, o '' si se puede. No depende
+        del modelo: un reclamo reciente o un pedido de estos días lo frenan siempre."""
+        now = fields.Datetime.now()
+        if self.sudo().search_count([
+                ('client_id', '=', company.id), ('kind', '=', 'reclamo'),
+                ('create_date', '>=', now - timedelta(days=30))], limit=1):
+            return "tiene un reclamo de este mes: se atiende a mano"
+        recent = self.env['sale.order'].sudo().search_count([
+            ('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done')),
+            ('date_order', '>=', now - timedelta(days=7))], limit=1)
+        if recent:
+            return "hizo un pedido en los últimos 7 días"
+        return ''
+
+    @api.model
     def _outbound_candidates(self, config, limit):
         """Cuentas de «Mi día» que son de recompra o atraso, con un celular al que escribir y
         sin un seguimiento reciente. Devuelve [(empresa, contacto, motivo)]."""
@@ -791,6 +807,8 @@ class CristalAgentClientDraft(models.Model):
         since = fields.Datetime.now() - timedelta(days=5)
         out = []
         for company in companies:
+            if self._outbound_skip_reason(company):
+                continue
             if self.sudo().search_count([
                     ('client_id', '=', company.id),
                     '|', ('state', 'in', OPEN_STATES),
@@ -921,6 +939,10 @@ class CristalAgentClientDraft(models.Model):
                 decisor = getattr(company, 'inst_decisor_id', env['res.partner'])
                 contact = decisor if (decisor and (decisor.mobile or decisor.phone)) else company
                 reason = (getattr(company, 'inst_next_step', '') or 'Seguimiento de recompra')
+                skip = env['cristal.agent.client.draft']._outbound_skip_reason(company)
+                if skip:
+                    out = {'cuenta': company.name, 'escribir': False, 'saltea': skip}
+                    raise _SelftestRollback()
                 try:
                     draft = env['cristal.agent.client.draft']._create_outbound(
                         config, company, contact, reason)
@@ -1397,7 +1419,14 @@ class CristalAgentClientDraft(models.Model):
                 check("seguimiento nuestro: queda esperando el OK y no sale solo",
                       out and out.state == 'pending' and out.direction == 'out'
                       and not box['sent'], out and out.state)
-                oline = out.order_id.order_line.filtered(
+                # v1.92 — Una cuenta que pidió esta semana no entra en los seguimientos.
+                env['sale.order'].create({
+                    'partner_id': coop.id,
+                    'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 1})],
+                }).write({'state': 'sale'})
+                check("seguimiento: no se le escribe a quien pidió en estos días",
+                      'pedido' in Draft._outbound_skip_reason(coop), 'no la salteó')
+                oline =out.order_id.order_line.filtered(
                     lambda l: not l.display_type and l.product_id.type != 'service') \
                     if out else env['sale.order.line']
                 opts = out.order_id.sale_order_option_ids if out else env['sale.order.option']
