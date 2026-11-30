@@ -855,6 +855,48 @@ class CristalAgentClientDraft(models.Model):
         return len(made)
 
     @api.model
+    def preview_outbound(self, partner_id):
+        """Arma el seguimiento que saldría para esa empresa (mensaje, cotización y
+        opcionales) con una llamada real a Claude. No guarda nada y no manda nada."""
+        self._check_admin()
+        env = self.env(su=True)
+        config = env['cristal.agent.config'].get_active()
+        out = {}
+        try:
+            with env.cr.savepoint():
+                company = env['res.partner'].browse(int(partner_id)).commercial_partner_id
+                decisor = getattr(company, 'inst_decisor_id', env['res.partner'])
+                contact = decisor if (decisor and (decisor.mobile or decisor.phone)) else company
+                reason = (getattr(company, 'inst_next_step', '') or 'Seguimiento de recompra')
+                try:
+                    draft = env['cristal.agent.client.draft']._create_outbound(
+                        config, company, contact, reason)
+                except Exception as e:  # noqa: BLE001
+                    out = {'error': str(e)[:400]}
+                    raise _SelftestRollback()
+                order = draft.order_id
+                out = {
+                    'cuenta': company.name, 'a_quien': contact.name,
+                    'numero': contact.mobile or contact.phone,
+                    'escribir': bool(draft), 'mensaje': draft.draft_text or '',
+                    'saludo': cc.greeting_name(draft) if draft else '',
+                    'nota': draft.note or '',
+                    'cotizacion': [f"{l.product_uom_qty:g} x {l.product_id.display_name} "
+                                   f"${l.price_total:,.0f}" for l in order.order_line
+                                   if not l.display_type],
+                    'total': order.amount_total,
+                    'opcionales': [f"{o.quantity:g} x {o.product_id.display_name} "
+                                   f"${o.price_unit:,.0f}"
+                                   + (f" -{o.discount:g}%" if o.discount else '')
+                                   for o in (order.sale_order_option_ids if order else [])],
+                    'por_que': draft.suggested_text or '', 'costo_usd': draft.cost_usd,
+                }
+                raise _SelftestRollback()
+        except _SelftestRollback:
+            pass
+        return out
+
+    @api.model
     def action_outbound_now(self):
         self._check_admin()
         count = self.sudo().cron_outbound(force=True)

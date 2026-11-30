@@ -967,7 +967,7 @@ def build_outbound(env, config, draft):
             raise RuntimeError("sin API key de Anthropic")
         from .claude_client import _is_modern_model
         model = config.anthropic_model
-        body = {"model": model, "max_tokens": 1200, "system": SYSTEM_OUT,
+        body = {"model": model, "max_tokens": 5000, "system": SYSTEM_OUT,
                 "messages": [{"role": "user", "content": user_text}]}
         if _is_modern_model(model):
             body["output_config"] = {"effort": "low"}
@@ -981,7 +981,16 @@ def build_outbound(env, config, draft):
         text = ''.join(b.get('text', '') for b in data.get('content', [])
                        if b.get('type') == 'text')
         m = re.search(r'\{.*\}', text, re.S)
-        verdict = json.loads(m.group(0)) if m else {}
+        try:
+            verdict = json.loads(m.group(0)) if m else {}
+        except ValueError:
+            verdict = {}
+        if not isinstance(verdict, dict) or not verdict:
+            # Respuesta cortada o sin formato: es un error (se reintenta otro día), nunca
+            # un «no convenía escribirle».
+            raise RuntimeError(
+                "seguimiento sin respuesta legible (stop=%s, salida=%s tokens)" % (
+                    data.get("stop_reason"), (data.get("usage") or {}).get("output_tokens")))
         cost = 0.0
         try:
             cost = env['cristal.agent.run']._call_cost(model, data.get('usage') or {})
