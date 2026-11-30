@@ -285,6 +285,7 @@
                 <div class="ct-label">Clientes nuevos</div>
                 <div class="ct-value text-success" t-esc="x.clientes.nuevos"/>
                 <div class="ct-sub">Compraron <t t-esc="money(x.clientes.ventas_nuevos)"/></div>
+                <div class="ct-sub" t-if="d.goal and d.goal.clientes_nuevos">Objetivo del mes: <t t-esc="d.goal.clientes_nuevos"/></div>
             </div></div>
             <div class="col-6 col-lg-2"><div class="ct-card">
                 <div class="ct-label">Recurrentes</div>

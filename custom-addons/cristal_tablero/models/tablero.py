@@ -496,7 +496,7 @@ class CristalTablero(models.AbstractModel):
     @api.model
     def _alerts(self, company, kpi, hist_bruto, estimated, is_current, cutoff, goal, pauta):
         alerts = []
-        money = lambda v: '$ {:,.0f}'.format(v).replace(',', '.')  # noqa: E731
+        money = lambda v: ('-' if v < 0 else '') + '$ ' + '{:,.0f}'.format(abs(v)).replace(',', '.')  # noqa: E731
         if hist_bruto and kpi['ventas'] > 0:
             avg = sum(hist_bruto) / len(hist_bruto)
             if kpi['bruto_pct'] < avg - 3:
