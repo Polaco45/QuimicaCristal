@@ -943,8 +943,14 @@ class CristalTablero(models.AbstractModel):
             cmv_30 = rows[0][0] or 0.0 if rows else 0.0
         sold = self._invoice_lines(company, mapping, sections, today - timedelta(days=60), today, ['product_id'])
         sold = {p.id: v for p, v in sold.items() if p and v[0] > 0}
-        sold_90 = self._invoice_lines(company, mapping, sections, today - timedelta(days=90), today, ['product_id'])
-        sold_90 = {p.id for p, v in sold_90.items() if p}
+        # "Sin movimiento" = ninguna salida de stock en 90 días (venta, consumo de fábrica o traslado):
+        # así las materias primas que se usan en producción no aparecen como paradas.
+        moved = self.env['stock.move'].sudo()._read_group(
+            [('company_id', '=', company.id), ('state', '=', 'done'),
+             ('location_id.usage', '=', 'internal'),
+             ('date', '>=', datetime.combine(today - timedelta(days=90), time.min))],
+            ['product_id'], [])
+        sold_90 = {p.id for (p,) in moved if p}
         Quant = self.env['stock.quant'].sudo()
         qty = {p.id: q for p, q in Quant._read_group(
             [('company_id', '=', company.id), ('location_id.usage', '=', 'internal'),
@@ -971,7 +977,7 @@ class CristalTablero(models.AbstractModel):
 
     # ================================================================== Evolución
     @api.model
-    def get_evolucion(self, company_id=None, months=12):
+    def get_evolucion(self, company_id=None, months=13):
         self._check_access()
         company = self._company(company_id)
         today = fields.Date.context_today(self)
@@ -995,6 +1001,18 @@ class CristalTablero(models.AbstractModel):
                 'neto_pct': round(100.0 * c['neto'] / ventas, 1) if ventas else 0.0,
                 'ventas_usd': ventas / rate if rate else 0.0, 'neto_usd': c['neto'] / rate if rate else 0.0,
                 'parcial': m == today.replace(day=1),
+            })
+        # El mes en curso se muestra igual que en "Resultado": con los fijos que faltan cargar estimados.
+        if rows and rows[-1]['parcial']:
+            cur = self.get_data(month=rows[-1]['month'], company_id=company.id)
+            k = cur['kpi']
+            fijo = sum(l['expected'] for l in cur['lines'] if l['kind'] == 'row' and l['section'] == 'fijo')
+            rate = k['usd_rate']
+            rows[-1].update({
+                'neto': k['neto'], 'contrib': k['contrib'], 'bruto': k['bruto'], 'fijo': fijo,
+                'neto_pct': k['neto_pct'], 'bruto_pct': k['bruto_pct'],
+                'neto_usd': k['neto'] / rate if rate else 0.0,
+                'estimado': k['missing'] > 0.005,
             })
         max_v = max([abs(r['ventas']) for r in rows] + [abs(r['neto']) for r in rows] + [1.0])
         for r in rows:

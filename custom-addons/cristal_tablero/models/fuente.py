@@ -14,6 +14,7 @@ Las claves se cargan en Tablero → Configuración → Conexiones. Sin clave:
 """
 import json
 import logging
+import re
 from datetime import date, datetime, time, timedelta
 
 import requests
@@ -169,8 +170,18 @@ class CristalTableroFuente(models.Model):
             with self.env.cr.savepoint():
                 method(date_from, date_to)
         except Exception as exc:  # noqa: BLE001 — se informa en la pantalla de conexiones
-            _logger.warning("Tablero: falló la conexión %s: %s", self.name, exc)
-            self._mark('error', error=str(exc)[:2000])
+            msg = self._clean(str(exc))
+            _logger.warning("Tablero: falló la conexión %s: %s", self.name, msg)
+            self._mark('error', error=msg[:2000])
+
+    def _clean(self, text):
+        """Saca claves y tokens de un texto de error antes de guardarlo o mostrarlo."""
+        text = re.sub(r'(access_token=)[^&\s\'"]+', r'\1***', text or '')
+        secrets = [self.token] + self.env['whatsapp.account'].sudo().search([]).mapped('token')
+        for secret in secrets:
+            if secret and len(secret) > 8:
+                text = text.replace(secret, '***')
+        return text
 
     @api.model
     def _cron_sync(self):
@@ -333,7 +344,7 @@ class CristalTableroFuente(models.Model):
                                           {'fields': field, 'access_token': token})
             except Exception as exc:  # noqa: BLE001
                 failed |= account
-                errors.append('%s: %s' % (account.name, exc))
+                errors.append('%s: %s' % (account.name, self._clean(str(exc))))
                 continue
             points = []
             for block in (payload.get('pricing_analytics') or {}).get('data', []):
