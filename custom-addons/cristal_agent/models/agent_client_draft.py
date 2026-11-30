@@ -375,6 +375,27 @@ class CristalAgentClientDraft(models.Model):
                            for p, q in list(matched) + list(suggested)],
         }
         order = SO.with_context(from_cristal_agent=True, mail_create_nosubscribe=True).create(vals)
+        flags = []
+        try:
+            with self.env.cr.savepoint():
+                flags += self._add_shipping(order, last, company)
+        except Exception:  # noqa: BLE001 — sin renglón de envío la cotización sirve igual
+            _logger.exception("Borradores de empresas: no pude sumar el envío a %s", order.name)
+        # Avisos que no dependen del modelo: producto nuevo para la cuenta y falta de stock.
+        try:
+            bought = cc.purchase_counts(self.env, company, months=24)
+            stock = cc.stock_by_product(self.env, self.env['product.product'].sudo().browse(
+                [p.id for p, _q in matched]))
+            for product, qty in matched:
+                name = (product.display_name or '')[:50]
+                if product.id not in bought:
+                    flags.append(f"nuevo para la cuenta: {name}")
+                if product.id in stock and stock[product.id] < qty:
+                    flags.append(f"falta stock de {name} (pide {qty:g}, hay {stock[product.id]:g})")
+        except Exception:  # noqa: BLE001
+            _logger.exception("Borradores de empresas: no pude revisar los avisos de %s", order.name)
+        if flags:
+            self.note = ('; '.join(flags) + '. ' + (self.note or ''))[:250]
         if self.direction == 'out':
             body = _("Cotización armada para un seguimiento nuestro (%s). Motivo:") % self.name
         else:
@@ -384,6 +405,8 @@ class CristalAgentClientDraft(models.Model):
             body += "<br/><b>" + _("Sumado como sugerencia (no lo pidió):") + "</b><br/>" + \
                     "<br/>".join(pc._escape(f"{q:g} x {p.display_name}") for p, q in suggested)
             self.suggested_text = '\n'.join(f"{q:g} x {p.display_name}" for p, q in suggested)
+        if flags:
+            body += "<br/><b>" + _("A revisar:") + "</b> " + pc._escape('; '.join(flags))
         if unknown:
             body += "<br/><b>" + _("Sin identificar (no se cargó):") + "</b><br/>" + \
                     "<br/>".join(pc._escape(u) for u in unknown)
@@ -393,6 +416,34 @@ class CristalAgentClientDraft(models.Model):
         except Exception:  # noqa: BLE001
             _logger.exception("Borradores de empresas: no pude dejar la nota en %s", order.name)
         self.order_id = order.id
+
+    def _add_shipping(self, order, last, company):
+        """Renglón de envío con el criterio de Joaco: solo si la cuenta recibe a domicilio
+        (su último pedido lo tenía); gratis desde el mínimo, y si no, lo último que pagó de
+        envío. Devuelve los avisos para la nota."""
+        ICP = self.env['ir.config_parameter'].sudo()
+        Product = self.env['product.product'].sudo()
+        ship = Product.search([('default_code', '=', 'Delivery_007')], limit=1) \
+            or Product.browse(int(ICP.get_param('cristal_agent.client_draft_shipping_product_id') or 5)).exists()
+        if not ship or ship not in last.order_line.mapped('product_id'):
+            return []
+        free_from = float(ICP.get_param('cristal_agent.client_draft_free_shipping_from') or 49000)
+        if order.amount_total >= free_from:
+            price = 0.0
+        else:
+            paid = self.env['sale.order.line'].sudo().search([
+                ('order_id.partner_id', 'child_of', company.id),
+                ('order_id.state', 'in', ('sale', 'done')),
+                ('product_id', '=', ship.id), ('price_unit', '>', 0)], order='id desc', limit=1)
+            price = paid.price_unit or 5000.0
+        order.write({'order_line': [(0, 0, {
+            'product_id': ship.id, 'product_uom_qty': 1, 'price_unit': price,
+            'sequence': 999})]})
+        added = order.order_line.filtered(lambda l: l.product_id == ship)[-1:]
+        if added and added.price_unit != price:
+            added.price_unit = price
+        money = f"$ {price:,.0f}".replace(',', '.')
+        return ["envío sin cargo" if not price else f"envío {money} (no llega al mínimo)"]
 
     def _ask_owner(self, config, corrected=False, extra=''):
         self.ensure_one()
@@ -889,6 +940,47 @@ class CristalAgentClientDraft(models.Model):
                 check("pedido: le avisa a Joaco por WhatsApp",
                       d2.notify_via == 'whatsapp' and box['owner']
                       and d2.name in box['owner'][-1], (d2.notify_via, box['owner'][-1:]))
+
+                # 2b) v1.86 — Criterio de la habilidad de Joaco: historial con fecha y veces,
+                # catálogo para lo que la cuenta nunca compró, y el envío como lo viene pagando.
+                ctx_text, allowed = cc.client_context(env, d2)
+                check("criterio: el historial dice cuándo y cuántas veces compró cada cosa",
+                      'pedido(s)' in ctx_text and prod in allowed, ctx_text[-200:])
+                nuevo = env['product.product'].create({
+                    'name': 'Zzautotest secador goma', 'list_price': 500.0, 'sale_ok': True})
+                cands = cc.catalog_candidates(
+                    env, "hola te dejo un pedido\n2- zzautotest secadores de goma",
+                    exclude_ids=[prod.id])
+                check("criterio: lo que nunca compró se busca en el catálogo",
+                      nuevo in cands, cands.mapped('name')[:5])
+                m2, _u2 = cc.split_items(
+                    {'items': [{'texto': 'secador', 'cantidad': 1, 'product_id': nuevo.id}]},
+                    list(allowed) + [nuevo])
+                check("criterio: un candidato del catálogo se puede cargar",
+                      bool(m2) and m2[0][0] == nuevo, m2)
+                ship = env['product.product'].search(
+                    [('default_code', '=', 'Delivery_007')], limit=1)
+                if ship:
+                    other = env['res.partner'].create({'name': 'Empresa Envío Autotest',
+                                                       'is_company': True})
+                    prev = env['sale.order'].create({
+                        'partner_id': other.id,
+                        'order_line': [
+                            (0, 0, {'product_id': prod.id, 'product_uom_qty': 1}),
+                            (0, 0, {'product_id': ship.id, 'product_uom_qty': 1,
+                                    'price_unit': 4321.0})]})
+                    prev.write({'state': 'sale'})
+                    fresh = env['sale.order'].create({
+                        'partner_id': other.id,
+                        'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 1})]})
+                    notes = Draft._add_shipping(fresh, prev, other)
+                    sline = fresh.order_line.filtered(lambda l: l.product_id == ship)
+                    check("criterio: suma el envío que la cuenta viene pagando",
+                          len(sline) == 1 and sline.price_unit == 4321.0 and bool(notes),
+                          (sline.mapped('price_unit'), notes))
+                    no_ship = Draft._add_shipping(d2.order_id, old, company)
+                    check("criterio: si la cuenta no recibe a domicilio, no agrega envío",
+                          not no_ship and len(d2.order_id.order_line) == 1, no_ship)
 
                 # 3) Joaco contesta "no" con el código: se descarta y se cancela la cotización.
                 owner_msg = inbound("no", number='+5493580000009')
