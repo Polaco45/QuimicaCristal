@@ -253,11 +253,35 @@ def flush_unnotified(env, config):
 
 
 # ───────────────────────── contexto del cliente ─────────────────────────
-def bought_products(env, company, months=12, limit=60):
+def order_scope(env, partner):
+    """Dominio (sobre sale.order) de los pedidos de quien escribe.
+
+    En un grupo con varios locales (Dill: Golf, Parla, Fishy) cada contacto pide para SU
+    local. Si ese contacto, o el local del que cuelga, figura en pedidos confirmados como
+    cliente, facturación o entrega, vale solo eso. Si no, toda la empresa."""
+    company = partner.commercial_partner_id
+    SO = env['sale.order'].sudo()
+    node = partner
+    while node and node != company:
+        own = ['|', '|', ('partner_id', '=', node.id),
+               ('partner_invoice_id', '=', node.id), ('partner_shipping_id', '=', node.id)]
+        if SO.search_count(own + [('state', 'in', ('sale', 'done'))], limit=1):
+            return own
+        node = node.parent_id
+    return [('partner_id', 'child_of', company.id)]
+
+
+def _line_scope(scope, company):
+    """El mismo dominio, visto desde sale.order.line."""
+    scope = scope or [('partner_id', 'child_of', company.id)]
+    return [leaf if isinstance(leaf, str) else ('order_id.' + leaf[0], leaf[1], leaf[2])
+            for leaf in scope]
+
+
+def bought_products(env, company, months=12, limit=60, scope=None):
     """Productos que la cuenta compró en los últimos meses, del más reciente al más viejo:
     [(product, último precio unitario, última cantidad, fecha)]."""
-    lines = env['sale.order.line'].sudo().search([
-        ('order_id.partner_id', 'child_of', company.id),
+    lines = env['sale.order.line'].sudo().search(_line_scope(scope, company) + [
         ('order_id.state', 'in', ('sale', 'done')),
         ('order_id.date_order', '>=', fields.Datetime.now() - timedelta(days=30 * months)),
         ('display_type', '=', False), ('product_id', '!=', False),
@@ -274,10 +298,9 @@ def bought_products(env, company, months=12, limit=60):
     return out
 
 
-def purchase_counts(env, company, months=12):
+def purchase_counts(env, company, months=12, scope=None):
     """{product_id: en cuántos pedidos confirmados lo llevó la cuenta en esos meses}."""
-    lines = env['sale.order.line'].sudo().search([
-        ('order_id.partner_id', 'child_of', company.id),
+    lines = env['sale.order.line'].sudo().search(_line_scope(scope, company) + [
         ('order_id.state', 'in', ('sale', 'done')),
         ('order_id.date_order', '>=', fields.Datetime.now() - timedelta(days=30 * months)),
         ('display_type', '=', False), ('product_id', '!=', False)], limit=1500)
@@ -371,8 +394,17 @@ def client_context(env, draft, with_catalog=False):
         else:
             lines.append("No figura como cuenta institucional en el sistema.")
     SO = env['sale.order'].sudo()
-    orders = SO.search([('partner_id', 'child_of', company.id),
-                        ('state', 'in', ('sale', 'done'))], order='date_order desc', limit=3)
+    # v1.89 — en un grupo con varios locales, el historial es el del local que escribe.
+    # Un seguimiento nuestro (direction=out) le habla a la empresa entera, no a un local.
+    if getattr(draft, 'direction', 'in') == 'out':
+        scope = [('partner_id', 'child_of', company.id)]
+    else:
+        scope = order_scope(env, partner)
+    if scope[0] == '|':
+        lines.append("Pedidos y productos de abajo: SOLO los de este local o sede (la empresa "
+                     "tiene otros, que piden por su cuenta).")
+    orders = SO.search(scope + [('state', 'in', ('sale', 'done'))],
+                       order='date_order desc', limit=3)
     for so in orders:
         items = '; '.join(
             f"{l.product_uom_qty:g} x {(l.product_id.display_name or l.name or '')[:55]}"
@@ -402,7 +434,7 @@ def client_context(env, draft, with_catalog=False):
     if note:
         lines.append("FICHA DE TRATO / notas internas de la cuenta (manda sobre lo demás):\n"
                      + note[:1500])
-    products = bought_products(env, company)
+    products = bought_products(env, company, scope=scope)
     history = env['product.product'].sudo().browse([p[0].id for p in products])
     # Lo que la cuenta nunca compró: los de la tabla de jerga y lo que el catálogo tiene
     # parecido a lo que escribió.
@@ -422,7 +454,7 @@ def client_context(env, draft, with_catalog=False):
         return f" · stock {stock[product.id]:g}" if product.id in stock else ''
 
     if products:
-        counts = purchase_counts(env, company)
+        counts = purchase_counts(env, company, scope=scope)
         lines.append("")
         lines.append("PRODUCTOS QUE ESTA CUENTA YA COMPRÓ, del más reciente al más viejo (id · "
                      "producto · último precio unitario · última cantidad · última compra · en "
@@ -540,7 +572,7 @@ def _ask_claude(env, config, user_text):
         raise RuntimeError("sin API key de Anthropic")
     from .claude_client import _is_modern_model
     model = config.anthropic_model
-    body = {"model": model, "max_tokens": 4000, "system": SYSTEM,
+    body = {"model": model, "max_tokens": 9000, "system": SYSTEM,
             "messages": [{"role": "user", "content": user_text}]}
     if _is_modern_model(model):
         # v1.86 — resolver un pedido contra el historial pide más cuidado que una consulta.
@@ -554,8 +586,14 @@ def _ask_claude(env, config, user_text):
     data = resp.json()
     text = ''.join(b.get('text', '') for b in data.get('content', [])
                    if b.get('type') == 'text')
-    m = re.search(r'\{.*\}', text, re.S)
-    verdict = json.loads(m.group(0)) if m else {}
+    m = re.search(r'{.*}', text, re.S)
+    # v1.89 — Una respuesta cortada o sin JSON es un ERROR (se reintenta y se avisa): antes
+    # volvía vacía y un pedido largo quedaba como «no pide respuesta» (B32, 30/11/2026).
+    if data.get('stop_reason') == 'max_tokens' or not m:
+        raise RuntimeError("la respuesta de Claude vino cortada o sin el formato esperado")
+    verdict = json.loads(m.group(0))
+    if not isinstance(verdict, dict) or not (verdict.get('tipo') or verdict.get('borrador')):
+        raise RuntimeError("la respuesta de Claude vino vacía")
     cost = 0.0
     try:
         cost = env['cristal.agent.run']._call_cost(model, data.get('usage') or {})
