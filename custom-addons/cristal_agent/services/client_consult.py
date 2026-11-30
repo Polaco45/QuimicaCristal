@@ -639,11 +639,17 @@ SYSTEM_OUT = (
     "- items: lo que esta cuenta pide siempre, tomado del listado «PRODUCTOS QUE ESTA CUENTA "
     "YA COMPRÓ», con la cantidad que suele llevar (la última, salvo que el historial muestre "
     "otra más habitual). Solo lo que repite en sus pedidos, no cada cosa que compró una vez.\n"
-    "- sugeridos: de «LO QUE QUEREMOS SUMARLE» (productos nuestros que esta cuenta NO compra), "
-    "elegí como mucho los que te indiquen y solo los que tengan sentido para su rubro y para "
-    "lo que ya lleva (a un bar que lleva detergente, el desengrasante; a una oficina no). "
-    "Cantidad: 1, salvo que el argumento diga otra cosa. Si ninguno tiene sentido, lista vacía. "
-    "Nunca uses un id que no esté en esos dos listados.\n"
+    "- sugeridos: acá vendés con criterio, no con reglas. Mirá el OBJETIVO CON ESTA CUENTA, "
+    "su rubro, lo que lleva hoy y lo que llevó históricamente, y de «LO QUE SE LE PODRÍA "
+    "SUMAR» elegí lo que un buen vendedor le ofrecería a ESE cliente: algo que usa seguro y "
+    "hoy le compra a otro, o que resuelve mejor lo que ya hace (a un bar que lleva detergente, "
+    "el desengrasante; a una oficina, no). Preferí un rubro que todavía no nos compra antes "
+    "que algo parecido a lo que ya lleva. Si nada cierra de verdad, lista vacía: es mejor no "
+    "ofrecer que ofrecer cualquier cosa. Cantidad: 1. Nunca uses un id que no esté en los "
+    "listados.\n"
+    "- NUNCA propongas cambiar el tamaño ni la presentación de lo que ya lleva (del bidón de "
+    "5 L al de 20 L, del pack chico al grande): en estas cuentas la presentación la define la "
+    "comodidad del cliente, no el precio por litro.\n"
     "- En el mensaje decí que le dejás armada la cotización con lo de siempre. Si sumaste un "
     "sugerido, nombralo en una frase corta con su porqué concreto (el argumento) y sin "
     "presión: que lo sumaste para que lo vean y que si no va lo sacás. No digas precios: "
@@ -655,34 +661,120 @@ SYSTEM_OUT = (
 
 
 def push_candidates(env, config, draft, bought):
-    """Productos que queremos sumarle a esta cuenta: los de la lista de la configuración
-    que todavía no compra. Devuelve (productos, texto para el modelo)."""
-    wanted = getattr(config, 'client_draft_push_product_ids', env['product.product'])
-    if not wanted:
-        return env['product.product'], ''
-    have_tmpl = set(p.product_tmpl_id.id for p in bought)
-    cands = wanted.sudo().filtered(
-        lambda p: p.active and p.sale_ok and p.product_tmpl_id.id not in have_tmpl)
-    if not cands:
-        return cands, ''
+    """Qué se le podría sumar a esta cuenta, con el porqué de cada cosa. No es una lista
+    fija: sale de lo que la cuenta lleva y de lo que le falta. Tres fuentes, en este orden:
+
+      1. Lo que otros clientes llevan JUNTO con lo que esta cuenta ya compra (canastas
+         reales de cristal_venta_guiada). Nunca un cambio de tamaño: en estas cuentas la
+         presentación la define la comodidad del cliente.
+      2. Los rubros de fabricación propia que la cuenta todavía no nos compra
+         (res.partner.inst_gaps): lo que más sale de cada uno.
+      3. Lo que Joaco marcó como prioridad en la configuración, si marcó algo.
+
+    Devuelve (productos, texto para el modelo). Elegir entre ellos —o no elegir ninguno—
+    es trabajo del modelo, con el rubro y el objetivo de la cuenta a la vista."""
+    Product = env['product.product'].sudo()
     company = draft.partner_id.commercial_partner_id
+    if not company:
+        return Product, ''
+    have_tmpl = set(p.product_tmpl_id.id for p in bought)
+    skip = re.compile(r'flete|env[ií]o|bid[oó]n vac|muestra|combo|kit', re.IGNORECASE)
+    found, reasons = Product, {}
+
+    def add(product, reason):
+        nonlocal found
+        if (not product or product in found or len(found) >= 10
+                or not product.active or not product.sale_ok
+                or product.product_tmpl_id.id in have_tmpl
+                or product.type == 'service' or skip.search(product.name or '')):
+            return
+        try:
+            if product.is_storable and product.qty_available <= 0:
+                return
+        except Exception:  # noqa: BLE001
+            pass
+        found |= product
+        reasons[product.id] = reason
+
+    # 1) Complementos por canastas reales (sin los de «tamaño mayor»).
+    if 'cristal.vg.suggestion' in env and bought:
+        try:
+            suggestions = env['cristal.vg.suggestion'].sudo().search(
+                [('trigger_product_id', 'in', [p.id for p in bought]), ('active', '=', True),
+                 ('kind', '!=', 'size')], order='manual desc, score desc', limit=30)
+            for sg in suggestions:
+                why = (sg.reason or sg.text or '').strip()
+                add(sg.product_id, "se lleva junto con "
+                    + (sg.trigger_product_id.name or 'lo que ya compra')[:40]
+                    + (f" ({why[:80]})" if why else ''))
+                if len(found) >= 4:
+                    break
+        except Exception:  # noqa: BLE001
+            _logger.exception("Seguimientos: no pude leer la venta guiada")
+
+    # 2) Rubros de fabricación propia que todavía no nos compra.
+    gaps = [g.strip() for g in (getattr(company, 'inst_gaps', '') or '').split(',') if g.strip()]
+    since = fields.Datetime.now() - timedelta(days=180)
+    for gap in gaps[:5]:
+        try:
+            categs = env['product.category'].sudo().search([('name', 'ilike', gap)])
+            if not categs:
+                continue
+            rows = env['sale.order.line'].sudo().read_group(
+                [('product_id.categ_id', 'child_of', categs.ids),
+                 ('order_id.state', 'in', ('sale', 'done')),
+                 ('order_id.date_order', '>=', since), ('display_type', '=', False)],
+                ['product_uom_qty:sum'], ['product_id'], orderby='product_uom_qty desc', limit=4)
+            taken = 0
+            for row in rows:
+                before = len(found)
+                add(Product.browse(row['product_id'][0]),
+                    f"rubro que todavía no nos compra: {gap} (es de lo que más sale)")
+                taken += len(found) - before
+                if taken >= 2:
+                    break
+        except Exception:  # noqa: BLE001
+            _logger.exception("Seguimientos: no pude buscar productos del rubro %s", gap)
+
+    # 3) Prioridades de Joaco (opcional).
+    for product in getattr(config, 'client_draft_push_product_ids', Product).sudo():
+        add(product, "prioridad marcada por Joaco")
+
+    if not found:
+        return found, ''
     last = env['sale.order'].sudo().search(
         [('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done'))],
-        order='date_order desc', limit=1) if company else env['sale.order']
+        order='date_order desc', limit=1)
     lines = []
-    for product in cands[:12]:
+    for product in found:
         price = product.lst_price
         try:
             if last.pricelist_id:
                 price = last.pricelist_id._get_product_price(product, 1.0)
         except Exception:  # noqa: BLE001
             pass
-        lines.append(f"[{product.id}] {product.display_name[:70]} · {_money(price)}")
+        lines.append(f"[{product.id}] {product.display_name[:70]} · {_money(price)} · "
+                     f"por qué: {reasons.get(product.id, '')}")
     text = '\n'.join(lines)
     note = (getattr(config, 'client_draft_push_note', '') or '').strip()
     if note:
         text += "\nArgumentos de venta (de Joaco):\n" + note[:1500]
-    return cands[:12], text
+    return found, text
+
+
+def account_goal(env, draft):
+    """Qué buscamos con esta cuenta según su etapa (las 4 etapas del institucional)."""
+    company = draft.partner_id.commercial_partner_id
+    stage = getattr(company, 'inst_stage', False) if company else False
+    if stage == 'pedido_formal':
+        return ("Compró una sola vez. El objetivo es que haga su SEGUNDO pedido tal cual lo "
+                "necesita: no le sumes nada nuevo (sugeridos vacío).")
+    if stage == 'recurrente':
+        gaps = (getattr(company, 'inst_gaps', '') or '').strip()
+        return ("Cliente que ya compra seguido. El objetivo es AMPLIAR lo que nos compra: que "
+                "sume un producto de un rubro que todavía no lleva"
+                + (f" (hoy no nos compra: {gaps})." if gaps else "."))
+    return "Que repita su pedido habitual. Sumá algo solo si es muy evidente que le sirve."
 
 
 def build_outbound(env, config, draft):
@@ -695,7 +787,9 @@ def build_outbound(env, config, draft):
     user_text = '\n'.join([
         "CONOCIMIENTO DEL RUBRO (cargado por Joaco):", knowledge, "",
         "LO QUE SABEMOS DE LA CUENTA (Odoo):", context, "",
-        f"LO QUE QUEREMOS SUMARLE (id · producto · precio; elegí como mucho {limit}):",
+        "OBJETIVO CON ESTA CUENTA:", account_goal(env, draft), "",
+        f"LO QUE SE LE PODRÍA SUMAR (id · producto · precio · por qué; como mucho {limit}, "
+        f"y puede ser ninguno):",
         (push_text if (push_text and limit) else '(nada: no sugieras ningún producto)'), "",
         "ÚLTIMOS MENSAJES DEL CHAT:", conversation(env, draft.channel_id) or '(sin historial)',
         "", "POR QUÉ LE ESCRIBIMOS HOY:", draft.incoming_text or 'Seguimiento de recompra'])
