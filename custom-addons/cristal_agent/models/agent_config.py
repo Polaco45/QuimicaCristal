@@ -608,6 +608,16 @@ class CristalAgentConfig(models.Model):
         "Empresas: horas sin borradores después de que conteste una persona", default=2,
         help="Si alguien contestó el chat desde Odoo o desde el celular, durante este tiempo "
              "no se arman borradores en ese chat. 0 = nunca se corre.")
+    # v1.84 — seguimientos que arrancamos nosotros (recompra y atraso), siempre con OK
+    client_draft_outbound_enabled = fields.Boolean(
+        "Empresas: armar seguimientos de recompra", default=False,
+        help="Prendido: cada mañana se arma el mensaje para las cuentas de «Mi día» que son "
+             "de recompra o atraso y se le muestran juntos a quien aprueba. No sale ninguno "
+             "sin su OK.")
+    client_draft_outbound_max = fields.Integer(
+        "Empresas: máximo de seguimientos por día", default=8)
+    client_draft_outbound_last = fields.Date(
+        "Empresas: último día con seguimientos armados", readonly=True)
     client_draft_last_template_at = fields.Datetime(
         "Empresas: última plantilla de aviso", readonly=True,
         help="Con la ventana de 24 h cerrada se manda una sola plantilla por día.")

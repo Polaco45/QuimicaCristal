@@ -14,8 +14,10 @@
                 <field name="last_inbound_at" string="Escribió"/>
                 <field name="client_name"/>
                 <field name="kind" widget="badge"
-                       decoration-info="kind == 'pedido'" decoration-danger="kind == 'reclamo'"/>
-                <field name="incoming_text"/>
+                       decoration-info="kind == 'pedido'" decoration-danger="kind == 'reclamo'"
+                       decoration-success="kind == 'seguimiento'"/>
+                <field name="direction" optional="hide"/>
+                <field name="incoming_text" string="Qué escribió / por qué le escribimos"/>
                 <field name="draft_text"/>
                 <field name="order_id" optional="show"/>
                 <field name="currency_id" column_invisible="1"/>
@@ -107,6 +109,7 @@
                 <filter name="pending" string="Esperando el OK" domain="[('state', '=', 'pending')]"/>
                 <filter name="orders" string="Pedidos" domain="[('kind', '=', 'pedido')]"/>
                 <filter name="claims" string="Reclamos" domain="[('kind', '=', 'reclamo')]"/>
+                <filter name="outbound" string="Seguimientos nuestros" domain="[('direction', '=', 'out')]"/>
                 <filter name="sent" string="Enviados" domain="[('state', '=', 'sent')]"/>
                 <filter name="error" string="No se pudo" domain="[('state', '=', 'error')]"/>
                 <group expand="0" string="Agrupar por">
@@ -145,6 +148,25 @@
         <field name="code">model.cron_process()</field>
         <field name="interval_number">5</field>
         <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+    </record>
+
+    <record id="action_cristal_agent_client_draft_outbound" model="ir.actions.server">
+        <field name="name">Armar los seguimientos de hoy</field>
+        <field name="model_id" ref="model_cristal_agent_client_draft"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_outbound_now()</field>
+    </record>
+
+    <!-- Días hábiles a las 8:45 (Argentina): arma los seguimientos de recompra del día. -->
+    <record id="cron_client_draft_outbound" model="ir.cron">
+        <field name="name">Cristal Agent: WhatsApp de empresas — seguimientos del día</field>
+        <field name="model_id" ref="model_cristal_agent_client_draft"/>
+        <field name="state">code</field>
+        <field name="code">model.cron_outbound()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="nextcall" eval="(DateTime.now() + relativedelta(days=1)).strftime('%Y-%m-%d 11:45:00')"/>
         <field name="active" eval="True"/>
     </record>
 

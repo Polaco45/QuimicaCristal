@@ -59,6 +59,9 @@ class CristalAgentClientDraft(models.Model):
     resolution = fields.Char("Resultado")
     cost_usd = fields.Float("Costo (US$)", digits=(10, 4))
     attempts = fields.Integer("Intentos fallidos", default=0)
+    direction = fields.Selection([('in', 'Respuesta a un cliente'),
+                                  ('out', 'Seguimiento nuestro')], "Sentido", default='in',
+                                 required=True, index=True)
 
     @api.depends('create_date')
     def _compute_name(self):
@@ -293,6 +296,11 @@ class CristalAgentClientDraft(models.Model):
         older = self.sudo().search([('id', '!=', self.id), ('state', 'in', ('pending', 'correcting')),
                                     ('channel_id', '=', self.channel_id.id)]) \
             if self.channel_id else self.browse()
+        # Un seguimiento nuestro que esperaba el OK ya no hace falta: el cliente escribió solo.
+        stale = older.filtered(lambda d: d.direction == 'out')
+        for rec in stale:
+            rec._close('superseded', f"El cliente escribió antes de que saliera ({self.name}).")
+        older -= stale
         if self._human_took_over(config):
             for rec in (self | older):
                 rec._close('handled', "Una persona escribió en el chat: no se armó borrador.",
@@ -437,6 +445,8 @@ class CristalAgentClientDraft(models.Model):
             raise UserError(_("El borrador está vacío."))
         account = self.wa_account_id or config.client_draft_wa_account_id
         by_whatsapp = self.notify_via == 'whatsapp'
+        if self.direction == 'out':
+            return self._send_outbound(config, account, text, by_whatsapp)
         if self._answered_after_inbound(config):
             # Alguien ya le contestó a mano después de su mensaje: este borrador quedó viejo.
             self._close('handled', "Ya se le había contestado a mano: no se mandó.",
@@ -475,6 +485,182 @@ class CristalAgentClientDraft(models.Model):
             cc.tell_owner(self.env, config,
                           f"Enviado a {self.client_name} ({self.name}):\n«{text}»")
         return True
+
+    # ───────────────────────── seguimientos nuestros (salientes) ─────────────────────────
+    def _send_outbound(self, config, account, text, by_whatsapp):
+        """Manda un seguimiento que arrancamos nosotros. Si el cliente escribió en las últimas
+        24 h sale como texto común; si no, por la plantilla aprobada de la cuenta."""
+        self.ensure_one()
+        test = pc._test(self.env)
+        one_line = ' '.join((text or '').split())
+        res, via = {}, ''
+        channel = self.channel_id or pc._channel_for(self.env, account, self.mobile_number)
+        if test is not None:
+            test.setdefault('sent', []).append({'to': self.mobile_number, 'text': text})
+            res, via = {'ok': True}, 'prueba'
+        elif channel and pc._window_open(self.env, account, self.mobile_number):
+            res, via = pc.wa_send(self.env, channel, account, self.mobile_number, text), 'texto'
+        else:
+            template = self.env['whatsapp.template'].sudo().search([
+                ('template_name', '=', cc.OUT_TEMPLATE), ('wa_account_id', '=', account.id),
+                ('status', '=', 'approved')], limit=1)
+            if not template:
+                # No es un error del borrador: queda esperando y se le dice por qué.
+                msg = (f"{self.name} todavía no puede salir solo: la plantilla del WhatsApp de "
+                       f"empresas sigue en revisión en Meta. Mandáselo vos a {self.client_name} "
+                       f"({self.mobile_number}):\n«{text}»")
+                if by_whatsapp:
+                    cc.tell_owner(self.env, config, msg)
+                self.resolution = "Esperando la plantilla de Meta: mandarlo a mano."
+                return False
+            try:
+                from ..services.tool_registry import ToolRegistry
+                from ..services import tools  # noqa: F401
+                tool = ToolRegistry.get('send_whatsapp_template')
+                res = tool.execute(
+                    env=self.env(context=dict(self.env.context, from_cristal_agent=True,
+                                              wa_policy_bypass=True, allow_opt_out=True)),
+                    run=None, partner_id=self.partner_id.id, template_name=cc.OUT_TEMPLATE,
+                    variables=[one_line[:900]], wa_account_id=account.id) or {}
+            except Exception as e:  # noqa: BLE001
+                _logger.exception("Seguimiento %s: falló la plantilla", self.name)
+                res = {'ok': False, 'error': str(e)[:200]}
+            via = 'plantilla'
+        now = fields.Datetime.now()
+        if not res.get('ok') or res.get('error'):
+            err = res.get('error') or res.get('message') or 'error de WhatsApp'
+            self.write({'state': 'error', 'resolved_at': now,
+                        'resolution': ("No salió: " + str(err))[:250]})
+            if by_whatsapp:
+                cc.tell_owner(self.env, config, f"{self.name} NO salió a {self.client_name}: "
+                                                f"{str(err)[:200]}. Escribile vos.")
+            return False
+        self.write({'state': 'sent', 'resolved_at': now, 'sent_text': text,
+                    'resolution': f"Seguimiento enviado con el OK de Joaco ({via})."})
+        self.activity_ids.action_done()
+        if test is None:
+            self.env.cr.commit()
+            self._register_inst_contact(text)
+        return True
+
+    def _register_inst_contact(self, text):
+        """Deja asentado en el embudo institucional que se le escribió (si el módulo está):
+        así la cuenta sale de la lista de llamadas y vuelve sola si no contesta."""
+        self.ensure_one()
+        if 'cristal.inst.call.wizard' not in self.env:
+            return
+        company = self.client_id
+        if not company or not getattr(company, 'inst_is', False):
+            return
+        try:
+            with self.env.cr.savepoint():
+                wizard = self.env['cristal.inst.call.wizard'].sudo().create({
+                    'partner_id': company.id, 'channel': 'whatsapp', 'result': 'whatsapp',
+                    'notes': f"Seguimiento por el WhatsApp de empresas ({self.name}): {text}"[:900]})
+                wizard.action_confirm()
+            self.env.cr.commit()
+        except Exception:  # noqa: BLE001
+            _logger.exception("Seguimiento %s: no pude asentarlo en el embudo", self.name)
+
+    @api.model
+    def _outbound_candidates(self, config, limit):
+        """Cuentas de «Mi día» que son de recompra o atraso, con un celular al que escribir y
+        sin un seguimiento reciente. Devuelve [(empresa, contacto, motivo)]."""
+        Partner = self.env['res.partner'].sudo()
+        if 'inst_today' not in Partner._fields:
+            return []
+        companies = Partner.search([
+            ('inst_is', '=', True), ('inst_today', '=', True),
+            ('inst_stage', 'in', ('pedido_formal', 'recurrente')),
+            ('inst_custom_step', '=', False)], order='inst_priority desc')
+        since = fields.Datetime.now() - timedelta(days=5)
+        out = []
+        for company in companies:
+            if self.sudo().search_count([
+                    ('client_id', '=', company.id),
+                    '|', ('state', 'in', OPEN_STATES),
+                    '&', ('direction', '=', 'out'), ('create_date', '>=', since)], limit=1):
+                continue
+            contact = company.inst_decisor_id if (
+                company.inst_decisor_id.mobile or company.inst_decisor_id.phone) else company
+            number = contact.mobile or contact.phone or ''
+            if len(pc.digits(number)) < 10:
+                continue
+            reason = (company.inst_next_step or '').strip()
+            if company.inst_last_order:
+                reason += f" Último pedido: {company.inst_last_order:%d/%m/%Y}."
+            out.append((company, contact, reason))
+            if len(out) >= limit:
+                break
+        return out
+
+    @api.model
+    def _create_outbound(self, config, company, contact, reason):
+        """Arma UN seguimiento saliente (sin enviarlo). Devuelve el borrador o vacío."""
+        number = contact.mobile or contact.phone or ''
+        tail = pc.digits(number)[-10:]
+        account = config.client_draft_wa_account_id
+        draft = self.sudo().create({
+            'direction': 'out', 'kind': 'seguimiento', 'wa_account_id': account.id,
+            'partner_id': contact.id, 'mobile_number': '+549' + tail,
+            'channel_id': pc._channel_for(self.env, account, number).id or False,
+            'incoming_text': reason or 'Seguimiento de recompra',
+            'last_inbound_at': False})
+        verdict, _products = cc.build_outbound(self.env, config, draft)
+        text = ' '.join(str(verdict.get('mensaje') or '').split())
+        if not verdict.get('escribir', True) or not text:
+            draft.write({'state': 'no_reply', 'resolved_at': fields.Datetime.now(),
+                         'note': str(verdict.get('nota') or '')[:250] or False,
+                         'resolution': "No convenía escribirle hoy."})
+            return self.browse()
+        draft.write({'draft_text': text, 'note': str(verdict.get('nota') or '')[:250] or False,
+                     'state': 'pending', 'asked_at': fields.Datetime.now(),
+                     'notify_via': 'screen'})
+        return draft
+
+    @api.model
+    def cron_outbound(self, force=False):
+        """Una vez por día hábil: arma los seguimientos de recompra de «Mi día» y se los
+        muestra a Joaco todos juntos. No manda nada a ningún cliente."""
+        config = self.env['cristal.agent.config'].sudo().get_active()
+        if not cc.is_enabled(config) or not config.client_draft_outbound_enabled:
+            return 0
+        today = fields.Date.context_today(self)
+        if not force and (today.weekday() >= 5 or config.client_draft_outbound_last == today):
+            return 0
+        config.write({'client_draft_outbound_last': today})
+        if pc._test(self.env) is None:
+            self.env.cr.commit()
+        made = self.browse()
+        for company, contact, reason in self._outbound_candidates(
+                config, max(1, config.client_draft_outbound_max or 8)):
+            try:
+                made |= self._create_outbound(config, company, contact, reason)
+                if pc._test(self.env) is None:
+                    self.env.cr.commit()
+            except Exception:  # noqa: BLE001
+                if pc._test(self.env) is not None:
+                    raise
+                self.env.cr.rollback()
+                _logger.exception("Seguimientos: no pude armar el de %s", company.name)
+        if made and config.client_draft_notify_whatsapp:
+            ok, _mail = cc.tell_owner(self.env, config, cc.outbound_digest(made))
+            if ok:
+                made.write({'notify_via': 'whatsapp'})
+            if pc._test(self.env) is None:
+                self.env.cr.commit()
+        return len(made)
+
+    @api.model
+    def action_outbound_now(self):
+        self._check_admin()
+        count = self.sudo().cron_outbound(force=True)
+        return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+            'title': "Seguimientos de hoy",
+            'message': (f"Armé {count} seguimiento(s). Están en la lista esperando tu OK."
+                        if count else "No hay cuentas de recompra para escribir hoy, o el "
+                                      "armado de seguimientos está apagado."),
+            'type': 'success' if count else 'warning', 'sticky': False}}
 
     def _answered_after_inbound(self, config):
         """True si una persona escribió en el chat después del último mensaje del cliente."""
@@ -739,6 +925,20 @@ class CristalAgentClientDraft(models.Model):
                     'res_id': channel.id})
                 d7 = client_says("Dale, gracias. Otra consulta, tienen trapos?")
                 check("una persona escribió: no se arma borrador", d7.state == 'handled', d7.state)
+
+                # 9b) Seguimiento que arrancamos nosotros: espera el OK y sale con «dale todos».
+                box['draft'] = 'Ya pasó un tiempo del último pedido. ¿Les preparo lo de siempre?'
+                box['sent'].clear()
+                out = Draft._create_outbound(config, company, contact, 'Se está atrasando')
+                check("seguimiento nuestro: queda esperando el OK y no sale solo",
+                      out and out.state == 'pending' and out.direction == 'out'
+                      and not box['sent'], out and out.state)
+                if out:
+                    out.notify_via = 'whatsapp'
+                    cc.handle_owner_message(env, config, owner_msg, "dale todos")
+                    check("«dale todos»: sale el seguimiento",
+                          out.state == 'sent' and box['sent']
+                          and box['sent'][-1]['text'] == box['draft'], out.state)
 
                 # 10) Apagado: no registra nada.
                 config.client_draft_enabled = False
