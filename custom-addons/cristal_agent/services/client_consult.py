@@ -590,7 +590,12 @@ def _ask_claude(env, config, user_text):
     # v1.89 — Una respuesta cortada o sin JSON es un ERROR (se reintenta y se avisa): antes
     # volvía vacía y un pedido largo quedaba como «no pide respuesta» (B32, 30/11/2026).
     if data.get('stop_reason') == 'max_tokens' or not m:
-        raise RuntimeError("la respuesta de Claude vino cortada o sin el formato esperado")
+        usage = data.get('usage') or {}
+        kinds = [b.get('type') for b in data.get('content', [])]
+        raise RuntimeError(
+            "la respuesta de Claude vino cortada o sin el formato esperado "
+            f"(stop={data.get('stop_reason')}, salida={usage.get('output_tokens')} tokens, "
+            f"texto={len(text)} caracteres, bloques={kinds}, inicio={text[:120]!r})")
     verdict = json.loads(m.group(0))
     if not isinstance(verdict, dict) or not (verdict.get('tipo') or verdict.get('borrador')):
         raise RuntimeError("la respuesta de Claude vino vacía")
