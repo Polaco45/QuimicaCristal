@@ -43,6 +43,11 @@ class CristalAgentClientDraft(models.Model):
     unmatched_text = fields.Text("Renglones sin identificar")
     suggested_text = fields.Text("Sumado como sugerencia")
     order_id = fields.Many2one('sale.order', "Cotización armada", ondelete='set null')
+    extra_order_ids = fields.Many2many(
+        'sale.order', 'cristal_client_draft_extra_order_rel', 'draft_id', 'order_id',
+        string="Cotizaciones de las otras sedes",
+        help="Cuando un mismo mensaje trae pedidos para más de una sede, va una cotización "
+             "por sede: la primera queda en «Cotización armada» y las demás acá.")
     order_amount = fields.Monetary("Total de la cotización", related='order_id.amount_total',
                                    currency_field='currency_id')
     currency_id = fields.Many2one('res.currency', related='order_id.currency_id')
@@ -127,8 +132,9 @@ class CristalAgentClientDraft(models.Model):
         """Cierra el borrador sin enviar. La cotización que se había armado se cancela,
         salvo cuando una persona tomó el chat (ahí le sirve tenerla cargada)."""
         self.ensure_one()
-        order = self.order_id
-        if order and not keep_order and order.state == 'draft':
+        for order in (self.order_id | self.extra_order_ids):
+            if keep_order or order.state != 'draft':
+                continue
             try:
                 order.sudo().with_context(disable_cancel_warning=True).action_cancel()
             except Exception:  # noqa: BLE001
@@ -341,11 +347,25 @@ class CristalAgentClientDraft(models.Model):
         """Deja una cotización en borrador con los renglones reconocidos. Copia cliente,
         direcciones, lista de precios y posición fiscal del último pedido de la cuenta."""
         self.ensure_one()
-        matched, unknown = cc.split_items(verdict, products)
-        self.unmatched_text = '\n'.join(unknown) or False
-        self._make_order(config, matched, unknown)
+        groups = cc.split_by_site(verdict)
+        if len(groups) <= 1:
+            matched, unknown = cc.split_items(verdict, products)
+            self.unmatched_text = '\n'.join(unknown) or False
+            self._make_order(config, matched, unknown)
+            return
+        # v1.90 — Un mensaje con pedidos para varias sedes: una cotización por sede.
+        orders, missing = self.env['sale.order'], []
+        for site, sub in groups:
+            matched, unknown = cc.split_items(sub, products)
+            missing += [f"{site}: {u}" if site else u for u in unknown]
+            self.order_id = False
+            self._make_order(config, matched, unknown, site=site)
+            orders |= self.order_id
+        self.unmatched_text = '\n'.join(missing) or False
+        self.order_id = orders[:1].id or False
+        self.extra_order_ids = [(6, 0, orders[1:].ids)]
 
-    def _make_order(self, config, matched, unknown=None, suggested=None):
+    def _make_order(self, config, matched, unknown=None, suggested=None, site=None):
         """Crea la cotización en borrador. `matched` es [(producto, cantidad)]: van como renglones.
         `suggested` es [(producto, cantidad, descuento %, motivo)]: van como OPCIONALES
         (sale.order.option), nunca como renglón, para que el cliente los sume si quiere;
@@ -366,6 +386,20 @@ class CristalAgentClientDraft(models.Model):
                          order='date_order desc', limit=1)
         if not last:
             return
+        site_flag = ''
+        if site:
+            # La sede se reconoce por el nombre de la dirección de entrega de sus pedidos.
+            import re as _re
+            words = [w for w in _re.findall(r'[a-zñ]{4,}', cc._norm(site))
+                     if w not in ('para', 'sede', 'local', 'pedido')]
+            recent = SO.search(scope + [('state', 'in', ('sale', 'done'))],
+                               order='date_order desc', limit=60)
+            hit = recent.filtered(lambda o: words and any(
+                w in cc._norm(o.partner_shipping_id.name or '') for w in words))[:1]
+            if hit:
+                last = hit
+            else:
+                site_flag = f"no reconocí la sede «{site}»: revisá la dirección de entrega"
         owner = cc.owner_user(config)
         SO = SO.with_company(last.company_id)
         vals = {
@@ -378,7 +412,7 @@ class CristalAgentClientDraft(models.Model):
             'payment_term_id': last.payment_term_id.id or False,
             'team_id': last.team_id.id or False,
             'user_id': owner.id or last.user_id.id,
-            'origin': f"WhatsApp empresas {self.name}",
+            'origin': f"WhatsApp empresas {self.name}" + (f" ({site})" if site else ''),
             'order_line': [(0, 0, {'product_id': p.id, 'product_uom_qty': q})
                            for p, q in matched],
         }
@@ -407,7 +441,7 @@ class CristalAgentClientDraft(models.Model):
                     _logger.exception("Borradores de empresas: no pude cargar el opcional %s",
                                       product.display_name)
         suggested = offered
-        flags = []
+        flags = [site_flag] if site_flag else []
         try:
             with self.env.cr.savepoint():
                 flags += self._add_shipping(order, last, company)
@@ -940,6 +974,10 @@ class CristalAgentClientDraft(models.Model):
                        'borrador': verdict.get('borrador') or '',
                        'nota': verdict.get('nota') or '',
                        'pedido': [f"{q:g} x {p.display_name}" for p, q in matched],
+                       'sedes': {site or '(una sola)': [
+                           f"{q:g} x {p.display_name}"
+                           for p, q in cc.split_items(sub, products)[0]]
+                           for site, sub in cc.split_by_site(verdict)},
                        'sin_identificar': unknown,
                        'contexto': cc.client_context(env, draft)[0],
                        'costo_usd': draft.cost_usd}
@@ -1125,6 +1163,49 @@ class CristalAgentClientDraft(models.Model):
                 check("local: un contacto sin pedidos propios usa los de toda la empresa",
                       cc.order_scope(env, idle) == [('partner_id', 'child_of', group.id)],
                       cc.order_scope(env, idle))
+
+                # 2d) v1.90 — Un mensaje con pedidos para dos sedes: una cotización por sede,
+                # cada una con la dirección de entrega de esa sede.
+                coop = env['res.partner'].create({'name': 'Cooperativa Autotest',
+                                                  'is_company': True})
+                north = env['res.partner'].create({
+                    'name': 'Sede Zzguardias Autotest', 'parent_id': coop.id, 'type': 'delivery'})
+                south = env['res.partner'].create({
+                    'name': 'Sede Zzpedernera Autotest', 'parent_id': coop.id, 'type': 'delivery'})
+                for sede in (north, south):
+                    env['sale.order'].create({
+                        'partner_id': coop.id, 'partner_shipping_id': sede.id,
+                        'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 1})],
+                    }).write({'state': 'sale'})
+                d_sites = Draft.create({
+                    'wa_account_id': account.id, 'partner_id': coop.id,
+                    'mobile_number': '+5493580000055', 'incoming_text': 'pedido de dos sedes',
+                    'last_inbound_at': fields.Datetime.now()})
+                d_sites._build_order(config, {'items': [
+                    {'texto': '2 detergente', 'cantidad': 2, 'product_id': prod.id,
+                     'sede': 'zzguardias 1380'},
+                    {'texto': '5 detergente', 'cantidad': 5, 'product_id': prod.id,
+                     'sede': 'Para zzpedernera 459'},
+                    {'texto': '1 cosa rara', 'cantidad': 1, 'product_id': None,
+                     'sede': 'Para zzpedernera 459'}]}, [prod])
+                both = d_sites.order_id | d_sites.extra_order_ids
+                check("sedes: arma una cotización por sede con su dirección de entrega",
+                      len(both) == 2
+                      and d_sites.order_id.partner_shipping_id == north
+                      and d_sites.extra_order_ids.partner_shipping_id == south
+                      and d_sites.order_id.order_line[:1].product_uom_qty == 2
+                      and d_sites.extra_order_ids.order_line[:1].product_uom_qty == 5,
+                      [(o.partner_shipping_id.name, o.order_line.mapped('product_uom_qty'))
+                       for o in both])
+                check("sedes: lo no reconocido queda marcado con su sede",
+                      'zzpedernera' in (d_sites.unmatched_text or '').lower()
+                      and 'cosa rara' in (d_sites.unmatched_text or ''), d_sites.unmatched_text)
+                check("sedes: un pedido común sigue siendo una sola cotización",
+                      cc.split_by_site({'items': [{'texto': 'a', 'cantidad': 1}]})[0][0] == '',
+                      'partió un pedido de una sola sede')
+                d_sites._discard("autotest")
+                check("sedes: al descartar se cancelan todas las cotizaciones",
+                      all(o.state == 'cancel' for o in both), both.mapped('state'))
 
                 # 3) Joaco contesta "no" con el código: se descarta y se cancela la cotización.
                 owner_msg = inbound("no", number='+5493580000009')
