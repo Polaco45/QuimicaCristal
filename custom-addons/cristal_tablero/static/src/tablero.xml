@@ -606,7 +606,7 @@
                     <div class="ct-value" t-esc="money(x.stock.valor)"/>
                     <div class="ct-sub" t-if="x.stock.cobertura_dias">Alcanza para <t t-esc="num(x.stock.cobertura_dias)"/> días de venta
                         (costo vendido en 30 días: <t t-esc="money(x.stock.cmv_30)"/>)</div>
-                    <div class="ct-sub mt-2">Sin ventas en 90 días: <b t-esc="money(x.stock.quietos_valor)"/> en <t t-esc="x.stock.quietos_count"/> productos</div>
+                    <div class="ct-sub mt-2">Sin movimiento en 90 días: <b t-esc="money(x.stock.quietos_valor)"/> en <t t-esc="x.stock.quietos_count"/> productos</div>
                     <table class="ct-table mt-2" t-if="x.stock.quietos.length">
                         <tbody>
                             <t t-foreach="x.stock.quietos" t-as="p" t-key="p.id">
@@ -687,7 +687,7 @@
                 <tbody>
                     <t t-foreach="x.rows" t-as="r" t-key="r.month">
                         <tr class="ct-row" t-on-click="() => this.openMonth(r.month)">
-                            <td><t t-esc="r.label"/> <span t-if="r.parcial" class="badge text-bg-secondary">en curso</span></td>
+                            <td><t t-esc="r.label"/> <span t-if="r.parcial" class="badge text-bg-secondary">en curso<t t-if="r.estimado">, con estimados</t></span></td>
                             <td class="ct-num" t-esc="money(r.ventas)"/>
                             <td class="ct-num text-muted" t-esc="usd(r.ventas_usd)"/>
                             <td class="ct-num" t-esc="pct(r.bruto_pct)"/>

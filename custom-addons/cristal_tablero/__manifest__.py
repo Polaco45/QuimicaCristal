@@ -1,6 +1,6 @@
 {
     'name': 'Cristal Tablero',
-    'version': '18.0.1.1.0',
+    'version': '18.0.1.1.1',
     'summary': 'Tablero de ganancia en vivo: estado de resultados del mes, gastos en vivo de Meta Ads, '
                'Anthropic y WhatsApp, canales y clientes, marketing, caja y stock, evolución, '
                'objetivos, alertas e informes automáticos.',
