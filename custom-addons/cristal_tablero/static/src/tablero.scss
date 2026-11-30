@@ -32,4 +32,26 @@
 
     .ct-progress { height: 10px; background: #e5e7eb; border-radius: 6px; overflow: hidden; }
     .ct-progress > div { height: 100%; background: #16a34a; }
+    .ct-progress > div.bg-danger { background: #dc2626; }
+
+    .ct-auto { height: auto; }
+    .ct-pointer { cursor: pointer; }
+    .nav-tabs .nav-link { cursor: pointer; }
+
+    .ct-minibar { width: 60px; height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; }
+    .ct-minibar > div { height: 100%; background: #2563eb; }
+
+    .ct-legend { font-size: 11px; text-transform: none; letter-spacing: 0; }
+    .ct-dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; }
+    .ct-dot-ventas { background: #93b4f5; }
+    .ct-dot-pos { background: #16a34a; }
+    .ct-dot-neg { background: #dc2626; }
+
+    .ct-evo { display: flex; align-items: flex-end; gap: 8px; height: 180px; }
+    .ct-evo-col { flex: 1; display: flex; flex-direction: column; height: 100%; cursor: pointer; min-width: 0; text-align: center; }
+    .ct-evo-bars { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 3px; }
+    .ct-evo-v { width: 45%; background: #93b4f5; border-radius: 3px 3px 0 0; min-height: 1px; }
+    .ct-evo-v.ct-parcial { background: repeating-linear-gradient(45deg, #93b4f5, #93b4f5 4px, #c7d7fb 4px, #c7d7fb 8px); }
+    .ct-evo-n { width: 30%; background: #16a34a; border-radius: 3px 3px 0 0; min-height: 1px; }
+    .ct-evo-n.ct-neg { background: #dc2626; }
 }

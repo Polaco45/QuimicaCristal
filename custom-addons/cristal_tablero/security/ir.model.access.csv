@@ -1,2 +1,6 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_cristal_tablero_rubro,cristal.tablero.rubro tablero,model_cristal_tablero_rubro,cristal_tablero.group_cristal_tablero,1,1,1,1
+access_cristal_tablero_fuente,cristal.tablero.fuente tablero,model_cristal_tablero_fuente,cristal_tablero.group_cristal_tablero,1,1,1,0
+access_cristal_tablero_gasto,cristal.tablero.gasto tablero,model_cristal_tablero_gasto,cristal_tablero.group_cristal_tablero,1,0,0,0
+access_cristal_tablero_objetivo,cristal.tablero.objetivo tablero,model_cristal_tablero_objetivo,cristal_tablero.group_cristal_tablero,1,1,1,1
+access_cristal_tablero_informe,cristal.tablero.informe tablero,model_cristal_tablero_informe,cristal_tablero.group_cristal_tablero,1,1,0,1

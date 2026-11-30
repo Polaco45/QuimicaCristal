@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="cron_sync_fuentes" model="ir.cron">
+        <field name="name">Tablero: traer gastos en vivo (Meta, Anthropic, WhatsApp)</field>
+        <field name="model_id" ref="model_cristal_tablero_fuente"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_sync()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+        <field name="active" eval="True"/>
+    </record>
+
+    <!-- Lunes 8:30 de Argentina = 11:30 UTC -->
+    <record id="cron_informe_semanal" model="ir.cron">
+        <field name="name">Tablero: informe semanal</field>
+        <field name="model_id" ref="model_cristal_tablero_informe"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_weekly()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">weeks</field>
+        <field name="nextcall" eval="(DateTime.now() + relativedelta(weekday=0, days=1)).strftime('%Y-%m-%d 11:30:00')"/>
+        <field name="active" eval="True"/>
+    </record>
+
+    <!-- Día 1 a las 9:00 de Argentina = 12:00 UTC -->
+    <record id="cron_informe_mensual" model="ir.cron">
+        <field name="name">Tablero: cierre mensual</field>
+        <field name="model_id" ref="model_cristal_tablero_informe"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_monthly()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">months</field>
+        <field name="nextcall" eval="(DateTime.now() + relativedelta(months=1, day=1)).strftime('%Y-%m-%d 12:00:00')"/>
+        <field name="active" eval="True"/>
+    </record>
+</odoo>

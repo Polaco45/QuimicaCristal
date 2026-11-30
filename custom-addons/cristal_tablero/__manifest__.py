@@ -1,17 +1,22 @@
 {
     'name': 'Cristal Tablero',
-    'version': '18.0.1.0.0',
-    'summary': 'Tablero de ganancia en vivo: estado de resultados del mes desde la contabilidad, '
-               'con gastos fijos estimados cuando todavía no se cargaron.',
+    'version': '18.0.1.1.0',
+    'summary': 'Tablero de ganancia en vivo: estado de resultados del mes, gastos en vivo de Meta Ads, '
+               'Anthropic y WhatsApp, canales y clientes, marketing, caja y stock, evolución, '
+               'objetivos, alertas e informes automáticos.',
     'author': 'Química Cristal',
     'category': 'Accounting/Accounting',
     'license': 'LGPL-3',
-    'depends': ['account', 'sale'],
+    'depends': ['account', 'sale', 'mail', 'stock_account', 'whatsapp'],
     'data': [
         'security/groups.xml',
         'security/ir.model.access.csv',
         'data/rubros.xml',
+        'data/fuentes.xml',
+        'data/cron.xml',
+        'report/informe_report.xml',
         'views/rubro_views.xml',
+        'views/config_views.xml',
         'views/menu.xml',
     ],
     'assets': {

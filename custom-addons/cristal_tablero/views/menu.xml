@@ -3,9 +3,22 @@
     <menuitem id="menu_tablero_root" name="Tablero" sequence="1"
               groups="cristal_tablero.group_cristal_tablero"
               web_icon="cristal_tablero,static/description/icon.png"/>
-    <menuitem id="menu_tablero_main" name="Ganancia del mes" parent="menu_tablero_root" sequence="10"
+    <menuitem id="menu_tablero_main" name="Tablero" parent="menu_tablero_root" sequence="10"
               action="action_cristal_tablero"/>
+    <menuitem id="menu_tablero_informes" name="Informes" parent="menu_tablero_root" sequence="20"/>
+    <menuitem id="menu_tablero_informes_list" name="Informes enviados" parent="menu_tablero_informes" sequence="10"
+              action="action_cristal_tablero_informe"/>
+    <menuitem id="menu_tablero_informe_semanal" name="Generar informe semanal" parent="menu_tablero_informes"
+              sequence="20" action="action_server_informe_semanal"/>
+    <menuitem id="menu_tablero_informe_mensual" name="Generar cierre del mes anterior" parent="menu_tablero_informes"
+              sequence="30" action="action_server_informe_mensual"/>
+    <menuitem id="menu_tablero_gastos" name="Gastos en vivo" parent="menu_tablero_root" sequence="30"
+              action="action_cristal_tablero_gasto"/>
     <menuitem id="menu_tablero_config" name="Configuración" parent="menu_tablero_root" sequence="90"/>
+    <menuitem id="menu_tablero_objetivos" name="Objetivos del mes" parent="menu_tablero_config" sequence="5"
+              action="action_cristal_tablero_objetivo"/>
+    <menuitem id="menu_tablero_fuentes" name="Conexiones" parent="menu_tablero_config" sequence="8"
+              action="action_cristal_tablero_fuente"/>
     <menuitem id="menu_tablero_rubros" name="Rubros" parent="menu_tablero_config" sequence="10"
               action="action_cristal_tablero_rubro"/>
 </odoo>
