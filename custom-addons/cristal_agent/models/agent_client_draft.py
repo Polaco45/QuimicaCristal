@@ -41,6 +41,7 @@ class CristalAgentClientDraft(models.Model):
     draft_text = fields.Text("Borrador")
     note = fields.Char("Nota para Joaco")
     unmatched_text = fields.Text("Renglones sin identificar")
+    suggested_text = fields.Text("Sumado como sugerencia")
     order_id = fields.Many2one('sale.order', "Cotización armada", ondelete='set null')
     order_amount = fields.Monetary("Total de la cotización", related='order_id.amount_total',
                                    currency_field='currency_id')
@@ -342,8 +343,15 @@ class CristalAgentClientDraft(models.Model):
         self.ensure_one()
         matched, unknown = cc.split_items(verdict, products)
         self.unmatched_text = '\n'.join(unknown) or False
+        self._make_order(config, matched, unknown)
+
+    def _make_order(self, config, matched, unknown=None, suggested=None):
+        """Crea la cotización en borrador. `matched` y `suggested` son [(producto, cantidad)];
+        lo sugerido (venta cruzada) va al final y queda anotado para Joaco."""
+        self.ensure_one()
+        unknown, suggested = unknown or [], suggested or []
         company = self.client_id
-        if not matched or not company:
+        if not (matched or suggested) or not company:
             return
         SO = self.env['sale.order'].sudo()
         last = SO.search([('partner_id', 'child_of', company.id),
@@ -364,11 +372,18 @@ class CristalAgentClientDraft(models.Model):
             'user_id': owner.id or last.user_id.id,
             'origin': f"WhatsApp empresas {self.name}",
             'order_line': [(0, 0, {'product_id': p.id, 'product_uom_qty': q})
-                           for p, q in matched],
+                           for p, q in list(matched) + list(suggested)],
         }
         order = SO.with_context(from_cristal_agent=True, mail_create_nosubscribe=True).create(vals)
-        body = _("Cotización armada desde el WhatsApp de empresas (%s). El cliente escribió:") % self.name
+        if self.direction == 'out':
+            body = _("Cotización armada para un seguimiento nuestro (%s). Motivo:") % self.name
+        else:
+            body = _("Cotización armada desde el WhatsApp de empresas (%s). El cliente escribió:") % self.name
         body += "<br/>" + pc._escape(self.incoming_text or '').replace('\n', '<br/>')
+        if suggested:
+            body += "<br/><b>" + _("Sumado como sugerencia (no lo pidió):") + "</b><br/>" + \
+                    "<br/>".join(pc._escape(f"{q:g} x {p.display_name}") for p, q in suggested)
+            self.suggested_text = '\n'.join(f"{q:g} x {p.display_name}" for p, q in suggested)
         if unknown:
             body += "<br/><b>" + _("Sin identificar (no se cargó):") + "</b><br/>" + \
                     "<br/>".join(pc._escape(u) for u in unknown)
@@ -465,6 +480,7 @@ class CristalAgentClientDraft(models.Model):
                               f"{self.name} NO salió: pasaron más de 24 h desde el último "
                               f"mensaje de {self.client_name}. Contestale desde el celular.")
             return False
+        text = text + self._quote_link_text()
         res = pc.wa_send(self.env, self.channel_id, account, self.mobile_number, text)
         now = fields.Datetime.now()
         if not res.get('ok'):
@@ -492,6 +508,7 @@ class CristalAgentClientDraft(models.Model):
         24 h sale como texto común; si no, por la plantilla aprobada de la cuenta."""
         self.ensure_one()
         test = pc._test(self.env)
+        text = text + self._quote_link_text()
         one_line = ' '.join((text or '').split())
         res, via = {}, ''
         channel = self.channel_id or pc._channel_for(self.env, account, self.mobile_number)
@@ -546,6 +563,17 @@ class CristalAgentClientDraft(models.Model):
             self.env.cr.commit()
             self._register_inst_contact(text)
         return True
+
+    def _quote_link_text(self):
+        """El enlace al PDF de la cotización, para agregar al final del mensaje. Va como
+        enlace porque sirve igual si el mensaje sale por plantilla (que no lleva adjuntos)."""
+        self.ensure_one()
+        order = self.order_id
+        if not order or order.state not in ('draft', 'sent') or not order.order_line:
+            return ''
+        from ..services.owner_confirm import _order_pdf_link
+        link = _order_pdf_link(order.sudo())
+        return f" Te dejo la cotización acá: {link}" if link else ''
 
     def _register_inst_contact(self, text):
         """Deja asentado en el embudo institucional que se le escribió (si el módulo está):
@@ -610,13 +638,25 @@ class CristalAgentClientDraft(models.Model):
             'channel_id': pc._channel_for(self.env, account, number).id or False,
             'incoming_text': reason or 'Seguimiento de recompra',
             'last_inbound_at': False})
-        verdict, _products = cc.build_outbound(self.env, config, draft)
+        verdict, products, push = cc.build_outbound(self.env, config, draft)
         text = ' '.join(str(verdict.get('mensaje') or '').split())
         if not verdict.get('escribir', True) or not text:
             draft.write({'state': 'no_reply', 'resolved_at': fields.Datetime.now(),
                          'note': str(verdict.get('nota') or '')[:250] or False,
                          'resolution': "No convenía escribirle hoy."})
             return self.browse()
+        # Cotización: lo de siempre + lo que queremos sumarle (venta cruzada).
+        try:
+            with self.env.cr.savepoint():
+                matched, _unknown = cc.split_items(verdict, products)
+                suggested, _u = cc.split_items(
+                    {'items': verdict.get('sugeridos')}, push)
+                limit = max(0, config.client_draft_push_max or 0)
+                draft._make_order(config, matched, suggested=suggested[:limit])
+        except Exception:  # noqa: BLE001
+            if pc._test(self.env) is not None:
+                raise
+            _logger.exception("Seguimiento %s: no pude armar la cotización", draft.name)
         draft.write({'draft_text': text, 'note': str(verdict.get('nota') or '')[:250] or False,
                      'state': 'pending', 'asked_at': fields.Datetime.now(),
                      'notify_via': 'screen'})
@@ -870,7 +910,8 @@ class CristalAgentClientDraft(models.Model):
                       box['owner'] and box['draft'] in box['owner'][-1], box['owner'][-1:])
                 cc.handle_owner_message(env, config, owner_msg, f"{d3.name} dale")
                 check("«dale»: sale el corregido y la cotización sigue en borrador",
-                      d3.state == 'sent' and box['sent'][-1]['text'] == box['draft']
+                      d3.state == 'sent' and box['sent'][-1]['text'].startswith(box['draft'])
+                      and 'http' in box['sent'][-1]['text']
                       and d3.order_id.state == 'draft', (d3.state, d3.order_id.state))
 
                 # 4b) Texto libre sin código ni cita, con UN solo borrador avisado: es la corrección.
@@ -895,7 +936,7 @@ class CristalAgentClientDraft(models.Model):
                     box['draft'] = 'Dale, el lunes te los llevamos, con remito.'
                     cc.handle_owner_message(env, config, owner_msg, "agregale el remito y mandalo")
                     check("«cambiale esto y mandalo»: corrige y sale sin segundo OK",
-                          d3b.state == 'sent' and box['sent'][-1]['text'] == box['draft'],
+                          d3b.state == 'sent' and box['sent'][-1]['text'].startswith(box['draft']),
                           d3b.state)
                     box['owner_verdict'] = None
 
@@ -933,16 +974,34 @@ class CristalAgentClientDraft(models.Model):
                 # 9b) Seguimiento que arrancamos nosotros: espera el OK y sale con «dale todos».
                 box['draft'] = 'Ya pasó un tiempo del último pedido. ¿Les preparo lo de siempre?'
                 box['sent'].clear()
+                push1 = env['product.product'].create({
+                    'name': 'Desengrasante autotest 5 L', 'list_price': 900.0, 'sale_ok': True})
+                push2 = env['product.product'].create({
+                    'name': 'Limpiador autotest 5 L', 'list_price': 800.0, 'sale_ok': True})
+                config.write({'client_draft_push_product_ids': [(6, 0, [push1.id, push2.id, prod.id])],
+                              'client_draft_push_max': 1})
+                box['out_items'] = [{'texto': 'detergente', 'cantidad': 2, 'product_id': prod.id}]
+                box['out_sugeridos'] = [
+                    {'texto': 'desengrasante', 'cantidad': 1, 'product_id': push1.id},
+                    {'texto': 'limpiador', 'cantidad': 1, 'product_id': push2.id},
+                    {'texto': 'ya lo compra', 'cantidad': 1, 'product_id': prod.id}]
                 out = Draft._create_outbound(config, company, contact, 'Se está atrasando')
                 check("seguimiento nuestro: queda esperando el OK y no sale solo",
                       out and out.state == 'pending' and out.direction == 'out'
                       and not box['sent'], out and out.state)
+                oline = out.order_id.order_line if out else env['sale.order.line']
+                check("seguimiento: cotización con lo de siempre + UN sugerido que no compraba",
+                      out and out.order_id.state == 'draft'
+                      and oline.mapped('product_id') == (prod | push1)
+                      and 'Desengrasante autotest' in (out.suggested_text or ''),
+                      oline.mapped('product_id.name'))
                 if out:
                     out.notify_via = 'whatsapp'
                     cc.handle_owner_message(env, config, owner_msg, "dale todos")
-                    check("«dale todos»: sale el seguimiento",
+                    check("«dale todos»: sale el seguimiento con el enlace a la cotización",
                           out.state == 'sent' and box['sent']
-                          and box['sent'][-1]['text'] == box['draft'], out.state)
+                          and box['sent'][-1]['text'].startswith(box['draft'])
+                          and 'http' in box['sent'][-1]['text'], out.state)
 
                 # 10) Apagado: no registra nada.
                 config.client_draft_enabled = False

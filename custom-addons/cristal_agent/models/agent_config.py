@@ -616,6 +616,19 @@ class CristalAgentConfig(models.Model):
              "sin su OK.")
     client_draft_outbound_max = fields.Integer(
         "Empresas: máximo de seguimientos por día", default=8)
+    # v1.85 — venta cruzada en los seguimientos
+    client_draft_push_product_ids = fields.Many2many(
+        'product.product', 'cristal_agent_config_push_product_rel', 'config_id', 'product_id',
+        string="Empresas: productos que queremos sumar",
+        help="Lo que queremos venderle a quien todavía no lo compra. En cada seguimiento se "
+             "elige, de esta lista, lo que tenga sentido para esa cuenta y se suma a la "
+             "cotización como sugerencia.")
+    client_draft_push_note = fields.Text(
+        "Empresas: argumentos de venta",
+        help="Por qué conviene cada producto y a quién ofrecérselo. Un renglón por producto.")
+    client_draft_push_max = fields.Integer(
+        "Empresas: sugeridos por cotización", default=1,
+        help="Cuántos productos nuevos se suman como máximo a cada cotización. 0 = ninguno.")
     client_draft_outbound_last = fields.Date(
         "Empresas: último día con seguimientos armados", readonly=True)
     client_draft_last_template_at = fields.Datetime(
