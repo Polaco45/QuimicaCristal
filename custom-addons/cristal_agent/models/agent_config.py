@@ -627,8 +627,15 @@ class CristalAgentConfig(models.Model):
         "Empresas: argumentos de venta",
         help="Por qué conviene cada producto y a quién ofrecérselo. Un renglón por producto.")
     client_draft_push_max = fields.Integer(
-        "Empresas: sugeridos por cotización", default=1,
-        help="Cuántos productos nuevos se suman como máximo a cada cotización. 0 = ninguno.")
+        "Empresas: opcionales fuertes por cotización", default=2,
+        help="Cuántos opcionales (sin descuento) se ofrecen como máximo en cada cotización. "
+             "0 = ninguno. Nunca se rellena: si no hay nada que cierre, no se ofrece.")
+    client_draft_chiche_enabled = fields.Boolean(
+        "Empresas: ofrecer un chiche", default=True,
+        help="Un opcional con descuento, válido solo sumándolo a ese pedido. Uno por cliente "
+             "por mes. Solo si respeta el piso de margen (precio / 1,21 ≥ costo × 1,25).")
+    client_draft_chiche_max_discount = fields.Integer(
+        "Empresas: descuento máximo del chiche (%)", default=15)
     client_draft_outbound_last = fields.Date(
         "Empresas: último día con seguimientos armados", readonly=True)
     client_draft_last_template_at = fields.Datetime(
