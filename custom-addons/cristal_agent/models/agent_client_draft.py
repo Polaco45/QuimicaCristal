@@ -1169,9 +1169,11 @@ class CristalAgentClientDraft(models.Model):
                 box['draft'] = 'Ya pasó un tiempo del último pedido. ¿Les preparo lo de siempre?'
                 box['sent'].clear()
                 push1 = env['product.product'].create({
-                    'name': 'Desengrasante autotest 5 L', 'list_price': 900.0, 'sale_ok': True})
+                    'name': 'Desengrasante autotest 5 L', 'list_price': 900.0, 'sale_ok': True,
+                    'is_storable': False})
                 push2 = env['product.product'].create({
-                    'name': 'Limpiador autotest 5 L', 'list_price': 800.0, 'sale_ok': True})
+                    'name': 'Limpiador autotest 5 L', 'list_price': 800.0, 'sale_ok': True,
+                    'is_storable': False})
                 push2.standard_price = 100.0
                 config.write({'client_draft_push_product_ids': [(6, 0, [push1.id, push2.id, prod.id])],
                               'client_draft_push_max': 1, 'client_draft_chiche_enabled': True,
