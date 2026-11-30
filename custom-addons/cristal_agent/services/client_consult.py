@@ -887,7 +887,13 @@ def push_candidates(env, config, draft, bought):
                 [('product_id.categ_id', 'child_of', categs.ids),
                  ('order_id.state', 'in', ('sale', 'done')),
                  ('order_id.date_order', '>=', since), ('display_type', '=', False)],
-                ['product_uom_qty:sum'], ['product_id'], orderby='product_uom_qty desc', limit=4)
+                ['product_uom_qty:sum'], ['product_id'], orderby='product_uom_qty desc', limit=6)
+            # Regla de Joaco: nada de «set favorito». De lo que más sale del rubro no se
+            # ofrece siempre lo primero: cada cuenta arranca en un producto distinto.
+            rows = list(rows)
+            if rows:
+                start = company.id % len(rows)
+                rows = rows[start:] + rows[:start]
             taken = 0
             for row in rows:
                 before = len(found)
@@ -980,7 +986,7 @@ def build_outbound(env, config, draft):
         f"y puede ser ninguno):",
         (push_text if (push_text and limit) else '(nada: no sugieras ningún producto)'), "",
         "ÚLTIMOS MENSAJES DEL CHAT:", conversation(env, draft.channel_id) or '(sin historial)',
-        "", "POR QUÉ LE ESCRIBIMOS HOY:", draft.incoming_text or 'Seguimiento de recompra'])
+        "", "POR QUÉ LE ESCRIBIMOS HOY (el atraso es de su RECOMPRA habitual, no de un pago):", draft.incoming_text or 'Seguimiento de recompra'])
     test = pc._test(env)
     if test is not None:
         verdict, cost = {'escribir': test.get('escribir', True),
