@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_tablero_root" name="Tablero" sequence="1"
+              groups="cristal_tablero.group_cristal_tablero"
+              web_icon="cristal_tablero,static/description/icon.png"/>
+    <menuitem id="menu_tablero_main" name="Ganancia del mes" parent="menu_tablero_root" sequence="10"
+              action="action_cristal_tablero"/>
+    <menuitem id="menu_tablero_config" name="Configuración" parent="menu_tablero_root" sequence="90"/>
+    <menuitem id="menu_tablero_rubros" name="Rubros" parent="menu_tablero_config" sequence="10"
+              action="action_cristal_tablero_rubro"/>
+</odoo>

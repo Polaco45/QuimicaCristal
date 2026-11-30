@@ -1,0 +1,2 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_cristal_tablero_rubro,cristal.tablero.rubro tablero,model_cristal_tablero_rubro,cristal_tablero.group_cristal_tablero,1,1,1,1

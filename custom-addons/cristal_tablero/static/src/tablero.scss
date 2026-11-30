@@ -1,0 +1,35 @@
+.o_cristal_tablero {
+    height: 100%;
+    overflow: auto;
+    background: #f5f6f8;
+
+    .ct-wrap { max-width: 1180px; margin: 0 auto; padding: 16px; }
+    .ct-card { background: #fff; border: 1px solid #e3e6ea; border-radius: 10px; padding: 14px 16px; height: 100%; }
+    .ct-label { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #6b7280; }
+    .ct-value { font-size: 26px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+    .ct-sub { font-size: 12px; color: #6b7280; }
+    .ct-main { border-left: 5px solid #16a34a; }
+    .ct-main.ct-neg { border-left-color: #dc2626; }
+
+    .ct-table { width: 100%; font-size: 14px; }
+    .ct-table td, .ct-table th { padding: 6px 8px; }
+    .ct-table th { font-size: 12px; color: #6b7280; font-weight: 600; border-bottom: 1px solid #e3e6ea; }
+    .ct-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .ct-head td { font-size: 12px; text-transform: uppercase; color: #6b7280; padding-top: 14px; }
+    .ct-row { cursor: pointer; }
+    .ct-row:hover { background: #f3f4f6; }
+    .ct-row td:first-child { padding-left: 20px; }
+    .ct-total td { font-weight: 700; border-top: 1px solid #cbd0d6; background: #fafafa; }
+    .ct-final td { font-size: 16px; background: #eef7f0; }
+    .ct-est { color: #b45309; }
+    .ct-hint { font-weight: 400; font-size: 12px; color: #6b7280; margin-left: 6px; }
+
+    .ct-bars { display: flex; align-items: flex-end; gap: 3px; height: 120px; }
+    .ct-bar-col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-align: center; min-width: 0; }
+    .ct-bar { background: #2563eb; border-radius: 3px 3px 0 0; min-height: 1px; }
+    .ct-bar.ct-weekend { background: #93b4f5; }
+    .ct-bar-day { font-size: 10px; color: #6b7280; }
+
+    .ct-progress { height: 10px; background: #e5e7eb; border-radius: 6px; overflow: hidden; }
+    .ct-progress > div { height: 100%; background: #16a34a; }
+}
