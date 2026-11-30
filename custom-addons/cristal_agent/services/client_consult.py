@@ -96,6 +96,11 @@ ORDER_CRITERIA = (
     "- Stock: si de un producto hay menos de lo pedido (columna stock), cargá igual la "
     "cantidad completa y avisalo en la nota («falta stock de…»). No se lo digas al cliente ni "
     "cambies el producto por otro.\n"
+    "- GRANEL: si en el historial la cuenta lleva ese líquido «a granel» (se vende por "
+    "litro), es ese y la cantidad son los LITROS: «40 lavandina líquida» = 40 del granel, «20 "
+    "lts detergente» = 20 del granel. Un número suelto al lado de un líquido que la cuenta "
+    "lleva a granel son litros. Solo va en bidón si lo aclara («en bidones de 5») o si la "
+    "cuenta nunca llevó granel.\n"
     "- Si la FICHA DE TRATO de la cuenta dice otra cosa, manda la ficha.")
 
 JERGA = (
@@ -119,7 +124,12 @@ JERGA = (
     "- «caja de servilletas de baño» = Toalla Intercalada Blanca [5048].\n"
     "- «jabón líquido para la ropa» = Jabón Ropa Fina 5 L [5447]. «Jabón con suavizante y "
     "desmanchador» = Jabón B/E Extra c/Desmanchador, no el Premium.\n"
-    "- «esponja amarilla» = Esponja Dos en Uno [4408]; «esponja de acero» = [4394].\n"
+    "- «jabón blanco» = jabón en PAN (Seiseme [4976]), no el jabón líquido de manos; más "
+    "todavía si la cuenta ya lo llevó.\n"
+    "- «papel higiénico bobina grande», «higiénico grande», «el rollo grande de baño» = papel "
+    "higiénico de 300 m (el que la cuenta lleve; viene en paquete de 8).\n"
+    "- «Off», «repelente» = Off Aerosol [4714].\n"
+    "- «esponja amarilla» =Esponja Dos en Uno [4408]; «esponja de acero» = [4394].\n"
     "- «cera incolora» = Cera Autobrillo Natural (1 L [5279], 5 L [5280]).\n"
     "- «desengrasante cáustico» = 5 L [5316], 1 L [5315], 20 L [11908]; «industrial» o "
     "«profesional» = 5 L [5319], 20 L [11909].\n"
@@ -136,7 +146,9 @@ _STOP = {'para', 'por', 'con', 'sin', 'del', 'los', 'las', 'una', 'uno', 'unos',
          'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'dejo', 'solo',
          'pack', 'packs', 'bidon', 'bidones', 'litro', 'litros', 'unidad', 'unidades', 'uni',
          'caja', 'cajas', 'paquete', 'paquetes', 'bolson', 'necesito', 'quiero', 'mandame',
-         'tambien', 'como', 'esta', 'este', 'esto', 'tengo', 'podes', 'pasar', 'seria'}
+         'tambien', 'como', 'esta', 'este', 'esto', 'tengo', 'podes', 'pasar', 'seria',
+         'lts', 'mts', 'cms', 'kgs', 'grs', 'mas', 'muy', 'son', 'hay', 'dos', 'tres', 'par',
+         'pares', 'ese', 'esa', 'eso', 'nos', 'mes', 'dia'}
 
 
 # ───────────────────────── configuración ─────────────────────────
@@ -337,7 +349,29 @@ def stock_by_product(env, products):
         return {}
 
 
-def catalog_candidates(env, text, exclude_ids=(), per_fragment=4, total=30):
+def _order_words(text):
+    """Palabras con contenido de un texto (sin acentos, sin plurales), para cruzar lo que
+    pide el mensaje con los nombres de los productos."""
+    out = set()
+    for w in re.findall(r'[a-zñ]{3,}', _norm(text or '')):
+        if w in _STOP:
+            continue
+        if w.endswith('s') and len(w) > 4:
+            w = w[:-1]
+        out.add(w[:6])
+    return out
+
+
+def is_long_order(text):
+    """Un pedido largo o en varios bloques (sedes, personas): conviene el modelo avanzado."""
+    text = text or ''
+    rows = [r for r in re.split(r'\n', text) if re.search(r'[A-Za-zÁÉÍÓÚáéíóúñÑ]{3,}', r)]
+    numbered = len(re.findall(r'(?:^|\n|(?<=\D))\d{1,3}\s*(?:lts?|litros?|x|pares?|cajas?|packs?)?\s+'
+                              r'[A-Za-zÁÉÍÓÚáéíóúñÑ]{3,}', text))
+    return len(rows) >= 15 or numbered >= 15 or len(text) > 900 or bool(re.search(r'[-_‐=]{6,}', text))
+
+
+def catalog_candidates(env, text, exclude_ids=(), per_fragment=4, total=45):
     """Productos del catálogo que podrían ser lo que pide el mensaje, para lo que la cuenta
     nunca compró. Se busca por las palabras de cada renglón; no decide nada: solo le acerca
     opciones al modelo."""
@@ -345,9 +379,10 @@ def catalog_candidates(env, text, exclude_ids=(), per_fragment=4, total=30):
     base = [('sale_ok', '=', True), ('type', '!=', 'service')]
     fragments = re.split(r'\n|(?<=\D)(?=\d{1,3}\s*[-–).]\s*[A-Za-zÁÉÍÓÚáéíóúñÑ])|[;,]', text or '')
     found = Product.browse()
-    for fragment in fragments[:20]:
+    for fragment in fragments[:45]:
         words = []
-        for w in re.findall(r'[a-zñ]{4,}', _norm(fragment)):
+        # v1.91 — desde 3 letras: «Off», «Cif», «Ayu» son marcas (B51: no encontraba el Off).
+        for w in re.findall(r'[a-zñ]{3,}', _norm(fragment)):
             if w in _STOP:
                 continue
             if w.endswith('s') and len(w) > 4:
@@ -463,7 +498,20 @@ def client_context(env, draft, with_catalog=False):
         lines.append("FICHA DE TRATO / notas internas de la cuenta (manda sobre lo demás):\n"
                      + note[:1500])
     products = bought_products(env, company, scope=scope)
-    history = env['product.product'].sudo().browse([p[0].id for p in products])
+    if with_catalog:
+        # v1.91 — El listado corta en 60 productos y 12 meses. Lo que el mensaje NOMBRA y la
+        # cuenta llevó alguna vez (hasta 24 meses) entra igual: el historial manda sobre el
+        # catálogo (B56: «jabón blanco» era el jabón en pan que ya llevaba).
+        try:
+            words = _order_words(draft.incoming_text)
+            have = {p[0].id for p in products}
+            older = [row for row in bought_products(env, company, months=24, limit=400,
+                                                    scope=scope) if row[0].id not in have]
+            products += [row for row in older
+                         if words & _order_words(row[0].display_name)][:40]
+        except Exception:  # noqa: BLE001
+            _logger.exception("Borradores de empresas: no pude ampliar el historial")
+    history =env['product.product'].sudo().browse([p[0].id for p in products])
     # Lo que la cuenta nunca compró: los de la tabla de jerga y lo que el catálogo tiene
     # parecido a lo que escribió.
     extra = env['product.product'].sudo().browse()
@@ -582,7 +630,10 @@ SYSTEM = (
     "producto es nuevo para la cuenta, si falta stock de algo y qué quedó sin identificar.\n"
     "Si el mensaje trae pedidos para MÁS DE UNA sede, local o dirección («para Guardias "
     "Nacionales… para Pedernera…»), agregá a cada item el campo sede con el nombre tal como "
-    "lo escribió: se arma una cotización por sede. Si es una sola, no pongas ese campo.\n"
+    "lo escribió: se arma una cotización por sede. Si es una sola, no pongas ese campo. Si el "
+    "mensaje viene partido en bloques con el nombre de una PERSONA o un sector («Fede», «para "
+    "Lety», «cocina») poné ese nombre en sede igual: el sistema se fija si es una dirección de "
+    "la cuenta y, si no lo es, lo deja como un título dentro del mismo pedido.\n"
     "No le des vueltas: resolvé cada renglón una vez con las reglas de arriba y contestá.\n\n"
     "Respondé SOLO un JSON: {\"tipo\": \"pedido|consulta|pago|reclamo|derivar|otro\", "
     "\"responder\": true|false, \"borrador\": \"texto para el cliente\", \"nota\": \"para Joaco, "
@@ -608,8 +659,9 @@ def split_by_site(verdict):
     return [(groups[k][0], {'items': groups[k][1]}) for k in order]
 
 
-def _ask_claude(env, config, user_text):
-    """Una llamada sin herramientas. Devuelve (dict, costo_usd)."""
+def _ask_claude(env, config, user_text, model=None):
+    """Una llamada sin herramientas. Devuelve (dict, costo_usd). `model`: para los pedidos
+    largos se pasa el modelo avanzado; si no, el de siempre."""
     test = pc._test(env)
     if test is not None:
         return {'tipo': test.get('tipo', 'consulta'),
@@ -621,7 +673,7 @@ def _ask_claude(env, config, user_text):
     if not key:
         raise RuntimeError("sin API key de Anthropic")
     from .claude_client import _is_modern_model
-    model = config.anthropic_model
+    model = model or config.anthropic_model
     body = {"model": model, "max_tokens": 12000, "system": SYSTEM,
             "messages": [{"role": "user", "content": user_text}]}
     modern = _is_modern_model(model)
@@ -689,7 +741,17 @@ def build_draft(env, config, draft, correction=None):
                   "", "Con una corrección de Joaco siempre responder=true. Mantené el mismo "
                       "tipo y los mismos items salvo que la corrección los cambie, y reescribí "
                       "la nota con lo que quedó resuelto."]
-    verdict, cost = _ask_claude(env, config, '\n'.join(parts))
+    # v1.91 — Un pedido largo o en bloques (B32: 33 renglones y dos sedes; B58: tres listas)
+    # va con el modelo avanzado: el de siempre se equivoca de producto y corta el JSON.
+    strong = (getattr(config, 'anthropic_model_complex', '') or '').strip()
+    model = strong if strong and is_long_order(draft.incoming_text) else None
+    try:
+        verdict, cost = _ask_claude(env, config, '\n'.join(parts), model=model)
+    except Exception:  # noqa: BLE001
+        if not model or pc._test(env) is not None:
+            raise
+        _logger.exception("Borradores de empresas: falló el modelo avanzado; va el de siempre")
+        verdict, cost = _ask_claude(env, config, '\n'.join(parts))
     draft.cost_usd = (draft.cost_usd or 0.0) + cost
     return verdict, products
 
