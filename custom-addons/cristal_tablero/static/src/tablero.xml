@@ -490,10 +490,18 @@
                             <tr><td>Claudio (agente de WhatsApp)</td>
                                 <td class="ct-num"><t t-esc="usd(x.ia.claudio_usd, 2)"/> · <t t-esc="num(x.ia.claudio_runs)"/> respuestas</td></tr>
                             <tr><td>Costo por respuesta</td><td class="ct-num" t-esc="usd(x.ia.por_respuesta_usd, 3)"/></tr>
-                            <tr><td>Anthropic, toda la cuenta</td>
+                            <tr><td>Uso de la API (cuenta conectada)</td>
                                 <td class="ct-num">
-                                    <t t-if="x.ia.anthropic_vivo" t-esc="usd(x.ia.anthropic_usd, 2)"/>
+                                    <t t-if="x.ia.anthropic_vivo">
+                                        <t t-esc="usd(x.ia.anthropic_usd, 2)"/>
+                                        <div class="ct-sub">créditos incluidos <t t-esc="usd(x.ia.anthropic_credit_usd)"/></div>
+                                    </t>
                                     <span t-else="" class="ct-sub">Falta conectar la clave de administrador</span>
+                                </td></tr>
+                            <tr t-if="x.ia.anthropic_vivo"><td><b>Costo real de Anthropic</b>
+                                <div class="ct-sub">membresías + uso por encima de los créditos</div></td>
+                                <td class="ct-num"><b t-esc="usd(x.ia.anthropic_real_usd, 2)"/>
+                                    <div class="ct-sub"><t t-esc="usd(x.ia.anthropic_fee_usd)"/> + <t t-esc="usd(x.ia.anthropic_over_usd, 2)"/></div>
                                 </td></tr>
                             <tr><td>Pedidos confirmados del mes</td><td class="ct-num" t-esc="num(x.ia.pedidos)"/></tr>
                             <tr><td>Costo de IA por pedido</td><td class="ct-num" t-esc="usd(x.ia.por_pedido_usd, 2)"/></tr>
