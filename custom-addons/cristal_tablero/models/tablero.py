@@ -172,6 +172,7 @@ class CristalTablero(models.AbstractModel):
             return adj
         AML = self.env['account.move.line'].sudo()
         expense_accounts = [a for a in mapping]
+        removed_ids = set()
         for fuente in fuentes:
             first = max(date_from, fuente.history_from)
             if first > date_to:
@@ -212,15 +213,18 @@ class CristalTablero(models.AbstractModel):
             if not keywords or not expense_accounts:
                 continue
             kw_domain = ['|'] * (len(keywords) - 1) + [('name', 'ilike', k) for k in keywords]
-            removed = AML._read_group(
+            lines = AML.search(
                 self._base(company) + [('account_id', 'in', expense_accounts),
                                        ('account_id.account_type', 'in', EXPENSE_TYPES),
-                                       ('date', '>=', first_month), ('date', '<=', date_to)] + kw_domain,
-                ['account_id', 'date:month'], ['balance:sum'])
-            for account, month_start, balance in removed:
-                key = mapping.get(account.id)
-                s = slot(_as_date(month_start), key)
-                s['remove'] += balance or 0.0
+                                       ('date', '>=', first_month), ('date', '<=', date_to)] + kw_domain)
+            # Un mismo renglón de la Visa se descuenta una sola vez aunque lo cubran varias
+            # conexiones (por ejemplo, dos cuentas de Anthropic).
+            for line in lines:
+                if line.id in removed_ids:
+                    continue
+                removed_ids.add(line.id)
+                s = slot(line.date.replace(day=1), mapping.get(line.account_id.id))
+                s['remove'] += line.balance or 0.0
                 if fuente.name not in s['labels']:
                     s['labels'].append(fuente.name)
         return adj
@@ -824,17 +828,22 @@ class CristalTablero(models.AbstractModel):
                  ('create_date', '<=', datetime.combine(cutoff, time.max))], [], ['cost_usd:sum', '__count'])
             if rows:
                 ia['claudio_usd'], ia['claudio_runs'] = rows[0][0] or 0.0, rows[0][1] or 0
-        anth = fuente('anthropic')
-        if covered(anth):
-            rows = Gasto._read_group([('fuente_id', '=', anth.id), ('date', '>=', start), ('date', '<=', cutoff)],
+        # Puede haber varias cuentas de Anthropic conectadas (por ejemplo, la de Joaco y la de Sergio).
+        anths = Fuente.search([('company_id', '=', company.id), ('code', '=', 'anthropic')])
+        anth = anths[:1]
+        ia['anthropic_cuentas'] = []
+        for acc in anths.filtered(covered):
+            rows = Gasto._read_group([('fuente_id', '=', acc.id), ('date', '>=', start), ('date', '<=', cutoff)],
                                      [], ['amount_usd:sum'])
-            ia['anthropic_usd'] = rows[0][0] or 0.0 if rows else 0.0
+            used = rows[0][0] or 0.0 if rows else 0.0
+            real = self._anthropic_real(company, acc, start, cutoff).get(start, {})
             ia['anthropic_vivo'] = True
-            real = self._anthropic_real(company, anth, start, cutoff).get(start, {})
-            ia['anthropic_real_usd'] = real.get('real_usd', 0.0)
-            ia['anthropic_over_usd'] = real.get('over_usd', 0.0)
-            ia['anthropic_fee_usd'] = anth.monthly_fee_usd
-            ia['anthropic_credit_usd'] = anth.monthly_credit_usd
+            ia['anthropic_usd'] += used
+            ia['anthropic_real_usd'] = ia.get('anthropic_real_usd', 0.0) + real.get('real_usd', 0.0)
+            ia['anthropic_over_usd'] = ia.get('anthropic_over_usd', 0.0) + real.get('over_usd', 0.0)
+            ia['anthropic_fee_usd'] = ia.get('anthropic_fee_usd', 0.0) + (acc.monthly_fee_usd or 0.0)
+            ia['anthropic_credit_usd'] = ia.get('anthropic_credit_usd', 0.0) + (acc.monthly_credit_usd or 0.0)
+            ia['anthropic_cuentas'].append({'name': acc.name, 'uso': used, 'real': real.get('real_usd', 0.0)})
         pedidos = self.env['sale.order'].sudo().search_count(
             [('company_id', '=', company.id), ('state', '=', 'sale'),
              ('date_order', '>=', datetime.combine(start, time.min)),
