@@ -259,6 +259,12 @@
               sequence="10"
               action="action_cristal_agent_client_draft"/>
 
+    <menuitem id="menu_empresas_outbound"
+              name="Armar los seguimientos de hoy"
+              parent="menu_empresas_root"
+              sequence="15"
+              action="action_cristal_agent_client_draft_outbound"/>
+
     <menuitem id="menu_empresas_selftest"
               name="🧪 Autotest"
               parent="menu_empresas_root"

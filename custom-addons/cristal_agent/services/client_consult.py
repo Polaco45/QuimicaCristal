@@ -31,7 +31,9 @@ _logger = logging.getLogger(__name__)
 
 _RE_CODE = re.compile(r'\bB\s?(\d{1,7})\b', re.IGNORECASE)
 KINDS = [('pedido', 'Pedido'), ('consulta', 'Consulta'), ('pago', 'Pago o cuenta'),
-         ('reclamo', 'Reclamo'), ('derivar', 'No es de empresas (derivar)'), ('otro', 'Otro')]
+         ('reclamo', 'Reclamo'), ('derivar', 'No es de empresas (derivar)'), ('otro', 'Otro'),
+         ('seguimiento', 'Seguimiento nuestro')]
+OUT_TEMPLATE = 'hola_empresas_seguimiento'   # "Hola {{1}}, ¿cómo estás? {{2}}" en la cuenta de empresas
 NOTIFY_KINDS = ('pedido', 'reclamo')     # lo demás espera en la pantalla, sin WhatsApp
 MAYORISTA_NUMBER = '3586091684'
 
@@ -426,9 +428,96 @@ def split_items(verdict, products):
     return matched, unknown
 
 
+# ───────────────────────── seguimientos nuestros ─────────────────────────
+SYSTEM_OUT = (
+    "Sos el asistente de atención a empresas de Química Cristal (frente a estas cuentas, "
+    "«Cristal Limpieza Profesional»). Joaco le va a escribir PRIMERO por WhatsApp a un "
+    "cliente que ya compra y que hace rato no pide. Vos preparás ese mensaje; Joaco lo "
+    "aprueba, lo corrige o lo descarta antes de que salga.\n\n"
+    "Reglas:\n"
+    "- UN solo párrafo, sin saltos de línea, de 2 a 3 oraciones, en español rioplatense, de "
+    "vos, cordial y directo, sin emojis ni firma. NO empieces con «Hola» ni con el nombre: "
+    "el saludo «Hola <nombre>, ¿cómo estás?» ya lo pone la plantilla y tu texto va después.\n"
+    "- Presentate como Joaco de Cristal solo si el contexto no muestra pedidos recientes.\n"
+    "- Nombrá lo que esa cuenta suele pedir (dos o tres productos, como les dicen ellos) y "
+    "preguntá si se lo preparás igual o si cambian algo. Si la ficha dice que piden por sede "
+    "o sucursal, preguntá por la sede que hace más que no pide.\n"
+    "- No des precios, descuentos ni promociones. No reclames pagos ni nombres saldos. No "
+    "digas cuántos días hace que no compran ni suenes a reproche.\n"
+    "- Si por el contexto NO conviene escribirle (ya hay una conversación abierta en el "
+    "historial de estos días, hay un reclamo sin resolver, la cuenta cerró, o no hay ningún "
+    "pedido para tomar como referencia), poné escribir=false y explicá por qué en la nota.\n\n"
+    "Respondé SOLO un JSON: {\"escribir\": true|false, \"mensaje\": \"...\", \"nota\": \"para "
+    "Joaco, máximo 30 palabras: por qué hoy y qué mirar\"}")
+
+
+def build_outbound(env, config, draft):
+    """Arma el mensaje de un seguimiento saliente. Devuelve (dict del modelo, productos)."""
+    context, products = client_context(env, draft)
+    knowledge = (getattr(config, 'client_draft_knowledge', '') or '').strip() or DEFAULT_KNOWLEDGE
+    user_text = '\n'.join([
+        "CONOCIMIENTO DEL RUBRO (cargado por Joaco):", knowledge, "",
+        "LO QUE SABEMOS DE LA CUENTA (Odoo):", context, "",
+        "ÚLTIMOS MENSAJES DEL CHAT:", conversation(env, draft.channel_id) or '(sin historial)',
+        "", "POR QUÉ LE ESCRIBIMOS HOY:", draft.incoming_text or 'Seguimiento de recompra'])
+    test = pc._test(env)
+    if test is not None:
+        verdict, cost = {'escribir': test.get('escribir', True),
+                         'mensaje': test.get('draft', 'Seguimiento de prueba'),
+                         'nota': ''}, 0.0
+    else:
+        import requests
+        key = env['cristal.agent.config'].sudo().get_api_key()
+        if not key:
+            raise RuntimeError("sin API key de Anthropic")
+        from .claude_client import _is_modern_model
+        model = config.anthropic_model
+        body = {"model": model, "max_tokens": 1200, "system": SYSTEM_OUT,
+                "messages": [{"role": "user", "content": user_text}]}
+        if _is_modern_model(model):
+            body["output_config"] = {"effort": "low"}
+        resp = requests.post(
+            config.anthropic_api_url, timeout=90,
+            headers={"x-api-key": key, "anthropic-version": config.anthropic_version,
+                     "content-type": "application/json"},
+            json=body)
+        resp.raise_for_status()
+        data = resp.json()
+        text = ''.join(b.get('text', '') for b in data.get('content', [])
+                       if b.get('type') == 'text')
+        m = re.search(r'\{.*\}', text, re.S)
+        verdict = json.loads(m.group(0)) if m else {}
+        cost = 0.0
+        try:
+            cost = env['cristal.agent.run']._call_cost(model, data.get('usage') or {})
+        except Exception:  # noqa: BLE001
+            pass
+    if not isinstance(verdict, dict):
+        verdict = {}
+    draft.cost_usd = (draft.cost_usd or 0.0) + cost
+    return verdict, products
+
+
+def outbound_digest(drafts):
+    """Un solo mensaje para Joaco con todos los seguimientos del día."""
+    lines = [f"Seguimientos de hoy por el WhatsApp de empresas ({len(drafts)}). Les escribiría:"]
+    for d in drafts.sorted('id'):
+        lines.append(f"\n{d.name} · {d.client_name}:\n«{(d.draft_text or '')[:420]}»")
+    lines.append("\nDecime *dale todos* y salen. También podés decirme «"
+                 f"{drafts.sorted('id')[0].name} no», o contarme qué le cambio a cuál.")
+    return '\n'.join(lines)
+
+
+_RE_ALL = re.compile(r'\btod[oa]s\b', re.IGNORECASE)
+
+
 # ───────────────────────── textos para Joaco ─────────────────────────
 def owner_text(draft, corrected=False):
     kind = dict(KINDS).get(draft.kind, 'Mensaje')
+    if getattr(draft, 'direction', 'in') == 'out' and not corrected:
+        return (f"Seguimiento {draft.name} para {draft.client_name}. Le escribiría:\n"
+                f"«{draft.draft_text}»\n\nDecime *dale* y lo mando, *no* y lo descarto, o "
+                f"contame qué le cambio.")
     if corrected:
         order = (f"\n\nOjo: la cotización {draft.order_id.name} no la toqué; si cambia el "
                  f"pedido, corregila en Odoo." if draft.order_id else '')
@@ -577,6 +666,23 @@ def owner_turn(env, config, text, hint=None):
         return
     # «dale» / «no» cortos con el borrador identificado (cita, código, o uno solo avisado
     # hace menos de 2 h) se resuelven sin llamar a Claude: más rápido y anda con la API caída.
+    # «dale todos»: salen todos los seguimientos nuestros que esperan (nunca las respuestas
+    # a clientes, que se aprueban de a una).
+    if _RE_ALL.search(text) and pc._RE_YES.match(text) and len(text.split()) <= 6:
+        batch = pending.filtered(lambda d: d.direction == 'out').sorted('id')
+        if batch:
+            sent, failed = [], []
+            for d in batch:
+                try:
+                    (sent if d.send_to_client() else failed).append(d.client_name)
+                except Exception:  # noqa: BLE001
+                    _logger.exception("Seguimiento %s: falló el envío", d.name)
+                    failed.append(d.client_name)
+            msg = f"Listo, salieron {len(sent)}: {', '.join(sent)}." if sent else ''
+            if failed:
+                msg += f" No salieron {len(failed)}: {', '.join(failed)}."
+            tell_owner(env, config, msg.strip() or "No salió ninguno.")
+            return
     typed0 = _RE_CODE.search(text)
     body = (text[:typed0.start()] + text[typed0.end():]).strip(' ,.:-') if typed0 else text
     words = len(body.split())
