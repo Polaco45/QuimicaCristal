@@ -499,7 +499,10 @@ class CristalAgentClientDraft(models.Model):
             test.setdefault('sent', []).append({'to': self.mobile_number, 'text': text})
             res, via = {'ok': True}, 'prueba'
         elif channel and pc._window_open(self.env, account, self.mobile_number):
-            res, via = pc.wa_send(self.env, channel, account, self.mobile_number, text), 'texto'
+            # Como texto común el saludo no lo pone ninguna plantilla: va adelante.
+            res = pc.wa_send(self.env, channel, account, self.mobile_number,
+                             f"Hola {cc.greeting_name(self)}, ¿cómo estás? {text}")
+            via = 'texto'
         else:
             template = self.env['whatsapp.template'].sudo().search([
                 ('template_name', '=', cc.OUT_TEMPLATE), ('wa_account_id', '=', account.id),
@@ -521,7 +524,8 @@ class CristalAgentClientDraft(models.Model):
                     env=self.env(context=dict(self.env.context, from_cristal_agent=True,
                                               wa_policy_bypass=True, allow_opt_out=True)),
                     run=None, partner_id=self.partner_id.id, template_name=cc.OUT_TEMPLATE,
-                    variables=[one_line[:900]], wa_account_id=account.id) or {}
+                    variables=[cc.greeting_name(self), one_line[:900]],
+                    wa_account_id=account.id) or {}
             except Exception as e:  # noqa: BLE001
                 _logger.exception("Seguimiento %s: falló la plantilla", self.name)
                 res = {'ok': False, 'error': str(e)[:200]}
