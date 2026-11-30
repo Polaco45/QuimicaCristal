@@ -346,12 +346,14 @@ class CristalAgentClientDraft(models.Model):
         self._make_order(config, matched, unknown)
 
     def _make_order(self, config, matched, unknown=None, suggested=None):
-        """Crea la cotización en borrador. `matched` y `suggested` son [(producto, cantidad)];
-        lo sugerido (venta cruzada) va al final y queda anotado para Joaco."""
+        """Crea la cotización en borrador. `matched` es [(producto, cantidad)]: van como renglones.
+        `suggested` es [(producto, cantidad, descuento %, motivo)]: van como OPCIONALES
+        (sale.order.option), nunca como renglón, para que el cliente los sume si quiere;
+        quedan anotados para Joaco."""
         self.ensure_one()
         unknown, suggested = unknown or [], suggested or []
         company = self.client_id
-        if not (matched or suggested) or not company:
+        if not matched or not company:
             return
         SO = self.env['sale.order'].sudo()
         last = SO.search([('partner_id', 'child_of', company.id),
@@ -372,9 +374,33 @@ class CristalAgentClientDraft(models.Model):
             'user_id': owner.id or last.user_id.id,
             'origin': f"WhatsApp empresas {self.name}",
             'order_line': [(0, 0, {'product_id': p.id, 'product_uom_qty': q})
-                           for p, q in list(matched) + list(suggested)],
+                           for p, q in matched],
         }
         order = SO.with_context(from_cristal_agent=True, mail_create_nosubscribe=True).create(vals)
+        offered = []
+        if suggested and 'sale.order.option' in self.env:
+            Option = self.env['sale.order.option'].sudo().with_company(last.company_id)
+            for product, qty, discount, why in suggested:
+                try:
+                    with self.env.cr.savepoint():
+                        price = product.lst_price
+                        try:
+                            if order.pricelist_id:
+                                price = order.pricelist_id._get_product_price(product, qty)
+                        except Exception:  # noqa: BLE001
+                            pass
+                        Option.create({
+                            'order_id': order.id, 'product_id': product.id,
+                            'name': product.display_name, 'quantity': qty,
+                            'uom_id': product.uom_id.id, 'price_unit': price,
+                            'discount': discount or 0.0})
+                    offered.append((product, qty, discount, why))
+                except Exception:  # noqa: BLE001
+                    if pc._test(self.env) is not None:
+                        raise
+                    _logger.exception("Borradores de empresas: no pude cargar el opcional %s",
+                                      product.display_name)
+        suggested = offered
         flags = []
         try:
             with self.env.cr.savepoint():
@@ -402,9 +428,12 @@ class CristalAgentClientDraft(models.Model):
             body = _("Cotización armada desde el WhatsApp de empresas (%s). El cliente escribió:") % self.name
         body += "<br/>" + pc._escape(self.incoming_text or '').replace('\n', '<br/>')
         if suggested:
-            body += "<br/><b>" + _("Sumado como sugerencia (no lo pidió):") + "</b><br/>" + \
-                    "<br/>".join(pc._escape(f"{q:g} x {p.display_name}") for p, q in suggested)
-            self.suggested_text = '\n'.join(f"{q:g} x {p.display_name}" for p, q in suggested)
+            rows = [f"{q:g} x {p.display_name}"
+                    + (f" · CHICHE {d:g}% off" if d else '') + (f" · {w}" if w else '')
+                    for p, q, d, w in suggested]
+            body += "<br/><b>" + _("Ofrecido como opcional (no lo pidió):") + "</b><br/>" + \
+                    "<br/>".join(pc._escape(r) for r in rows)
+            self.suggested_text = '\n'.join(rows)
         if flags:
             body += "<br/><b>" + _("A revisar:") + "</b> " + pc._escape('; '.join(flags))
         if unknown:
@@ -615,6 +644,16 @@ class CristalAgentClientDraft(models.Model):
             self._register_inst_contact(text)
         return True
 
+    @api.model
+    def _promo_allowed(self, company):
+        """Un solo mensaje con promoción (chiche) por cliente por mes."""
+        if not company:
+            return False
+        since = fields.Datetime.now() - timedelta(days=30)
+        return not self.sudo().search_count([
+            ('client_id', '=', company.id), ('direction', '=', 'out'), ('state', '=', 'sent'),
+            ('suggested_text', 'ilike', 'CHICHE'), ('resolved_at', '>=', since)], limit=1)
+
     def _quote_link_text(self):
         """El enlace al PDF de la cotización, para agregar al final del mensaje. Va como
         enlace porque sirve igual si el mensaje sale por plantilla (que no lleva adjuntos)."""
@@ -689,7 +728,7 @@ class CristalAgentClientDraft(models.Model):
             'channel_id': pc._channel_for(self.env, account, number).id or False,
             'incoming_text': reason or 'Seguimiento de recompra',
             'last_inbound_at': False})
-        verdict, products, push = cc.build_outbound(self.env, config, draft)
+        verdict, products, push, chiche = cc.build_outbound(self.env, config, draft)
         text = ' '.join(str(verdict.get('mensaje') or '').split())
         if not verdict.get('escribir', True) or not text:
             draft.write({'state': 'no_reply', 'resolved_at': fields.Datetime.now(),
@@ -700,10 +739,39 @@ class CristalAgentClientDraft(models.Model):
         try:
             with self.env.cr.savepoint():
                 matched, _unknown = cc.split_items(verdict, products)
-                suggested, _u = cc.split_items(
-                    {'items': verdict.get('sugeridos')}, push)
+                # Una reposición vencida es un opcional, no un renglón: si el modelo la puso
+                # en los dos lados, queda como opcional.
+                raw = [s for s in (verdict.get('sugeridos') or []) if isinstance(s, dict)]
+                picked, _u = cc.split_items({'items': raw}, push)
+                why = {}
+                for s in raw:
+                    try:
+                        why[int(s.get('product_id'))] = str(s.get('motivo') or '')[:120]
+                    except (TypeError, ValueError):
+                        pass
                 limit = max(0, config.client_draft_push_max or 0)
-                draft._make_order(config, matched, suggested=suggested[:limit])
+                options = [(p, q, 0.0, why.get(p.id, '')) for p, q in picked[:limit]]
+                # El chiche: uno solo, con descuento validado contra el piso de margen.
+                ch = verdict.get('chiche') if isinstance(verdict.get('chiche'), dict) else None
+                if ch and chiche and self._promo_allowed(draft.client_id):
+                    try:
+                        pid = int(ch.get('product_id'))
+                    except (TypeError, ValueError):
+                        pid = 0
+                    info = chiche.get(pid)
+                    product = push.filtered(lambda p: p.id == pid)[:1]
+                    if info and product and pid not in [o[0].id for o in options]:
+                        try:
+                            disc = float(ch.get('descuento') or 0)
+                        except (TypeError, ValueError):
+                            disc = 0.0
+                        disc = max(0.0, min(disc, float(info['max'])))
+                        if disc >= 5:
+                            options.append((product, float(info['qty']), disc,
+                                            str(ch.get('motivo') or '')[:120]))
+                offered_ids = {o[0].id for o in options}
+                matched = [(p, q) for p, q in matched if p.id not in offered_ids]
+                draft._make_order(config, matched, suggested=options)
         except Exception:  # noqa: BLE001
             if pc._test(self.env) is not None:
                 raise
@@ -1070,23 +1138,35 @@ class CristalAgentClientDraft(models.Model):
                     'name': 'Desengrasante autotest 5 L', 'list_price': 900.0, 'sale_ok': True})
                 push2 = env['product.product'].create({
                     'name': 'Limpiador autotest 5 L', 'list_price': 800.0, 'sale_ok': True})
+                push2.standard_price = 100.0
                 config.write({'client_draft_push_product_ids': [(6, 0, [push1.id, push2.id, prod.id])],
-                              'client_draft_push_max': 1})
+                              'client_draft_push_max': 1, 'client_draft_chiche_enabled': True,
+                              'client_draft_chiche_max_discount': 15})
                 box['out_items'] = [{'texto': 'detergente', 'cantidad': 2, 'product_id': prod.id}]
                 box['out_sugeridos'] = [
-                    {'texto': 'desengrasante', 'cantidad': 1, 'product_id': push1.id},
-                    {'texto': 'limpiador', 'cantidad': 1, 'product_id': push2.id},
+                    {'texto': 'desengrasante', 'cantidad': 1, 'product_id': push1.id,
+                     'motivo': 'lo usa en la cocina'},
                     {'texto': 'ya lo compra', 'cantidad': 1, 'product_id': prod.id}]
+                box['out_chiche'] = {'product_id': push2.id, 'cantidad': 9, 'descuento': 50,
+                                     'motivo': 'rubro que no compra'}
                 out = Draft._create_outbound(config, company, contact, 'Se está atrasando')
                 check("seguimiento nuestro: queda esperando el OK y no sale solo",
                       out and out.state == 'pending' and out.direction == 'out'
                       and not box['sent'], out and out.state)
-                oline = out.order_id.order_line if out else env['sale.order.line']
-                check("seguimiento: cotización con lo de siempre + UN sugerido que no compraba",
+                oline = out.order_id.order_line.filtered(
+                    lambda l: not l.display_type and l.product_id.type != 'service') \
+                    if out else env['sale.order.line']
+                opts = out.order_id.sale_order_option_ids if out else env['sale.order.option']
+                check("seguimiento: lo de siempre va como renglón y lo ofrecido como opcional",
                       out and out.order_id.state == 'draft'
-                      and oline.mapped('product_id') == (prod | push1)
-                      and 'Desengrasante autotest' in (out.suggested_text or ''),
-                      oline.mapped('product_id.name'))
+                      and oline.mapped('product_id') == prod
+                      and opts.mapped('product_id') == (push1 | push2),
+                      (oline.mapped('product_id.name'), opts.mapped('product_id.name')))
+                ch = opts.filtered(lambda o: o.product_id == push2)
+                check("chiche: uno solo, con el descuento topeado por el piso de margen",
+                      len(ch) == 1 and ch.discount == 15
+                      and not opts.filtered(lambda o: o.product_id == push1).discount
+                      and 'CHICHE' in (out.suggested_text or ''), ch.mapped('discount'))
                 if out:
                     out.notify_via = 'whatsapp'
                     cc.handle_owner_message(env, config, owner_msg, "dale todos")

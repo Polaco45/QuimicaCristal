@@ -622,14 +622,14 @@ SYSTEM_OUT = (
     "cliente que ya compra y que hace rato no pide. Vos preparás ese mensaje; Joaco lo "
     "aprueba, lo corrige o lo descarta antes de que salga.\n\n"
     "Reglas:\n"
-    "- UN solo párrafo, sin saltos de línea, de 2 a 3 oraciones, en español rioplatense, de "
+    "- UN solo párrafo, sin saltos de línea, de 2 a 3 oraciones (hasta 5 si ofrecés opcionales), en español rioplatense, de "
     "vos, cordial y directo, sin emojis ni firma. NO empieces con «Hola» ni con el nombre: "
     "el saludo «Hola <nombre>, ¿cómo estás?» ya lo pone la plantilla y tu texto va después.\n"
     "- Presentate como Joaco de Cristal solo si el contexto no muestra pedidos recientes.\n"
     "- Nombrá lo que esa cuenta suele pedir (dos o tres productos, como les dicen ellos) y "
     "preguntá si se lo preparás igual o si cambian algo. Si la ficha dice que piden por sede "
     "o sucursal, preguntá por la sede que hace más que no pide.\n"
-    "- No des precios, descuentos ni promociones. No reclames pagos ni nombres saldos. No "
+    "- No des el precio de lo que ya lleva ni inventes descuentos: solo podés nombrar el precio de los opcionales y del chiche, tal como figuran en los listados. No reclames pagos ni nombres saldos. No "
     "digas cuántos días hace que no compran ni suenes a reproche: nada de «hace tiempo que "
     "no nos hacen un pedido», «hace rato que no sabemos de ustedes» ni parecido.\n"
     "- Si por el contexto NO conviene escribirle (ya hay una conversación abierta en el "
@@ -650,14 +650,32 @@ SYSTEM_OUT = (
     "- NUNCA propongas cambiar el tamaño ni la presentación de lo que ya lleva (del bidón de "
     "5 L al de 20 L, del pack chico al grande): en estas cuentas la presentación la define la "
     "comodidad del cliente, no el precio por litro.\n"
-    "- En el mensaje decí que le dejás armada la cotización con lo de siempre. Si sumaste un "
-    "sugerido, nombralo en una frase corta con su porqué concreto (el argumento) y sin "
-    "presión: que lo sumaste para que lo vean y que si no va lo sacás. No digas precios: "
-    "están en la cotización. No pegues ningún enlace: lo agrega el sistema al final.\n\n"
+    "- Una REPOSICIÓN VENCIDA (algo que llevaba seguido y dejó de pedir) va como sugerido, "
+    "no en items, y es la primera opción: es el «sí» más probable.\n"
+    "- Los sugeridos van en la cotización como OPCIONALES: el cliente los ve aparte y los "
+    "suma si quiere. Elegí los de más probabilidad de «sí», nunca para rellenar.\n"
+    "- chiche: si hay «CHICHE POSIBLE», podés elegir UNO (distinto de los sugeridos): un "
+    "insumo que esa cuenta consume sí o sí, con un descuento que no pase el máximo indicado, "
+    "y que vale solo sumándolo a este pedido. Para una institución no puede ser algo banal "
+    "(nada de aromatizantes sueltos ni unidades chicas de hogar): tiene que poder "
+    "justificarse como necesidad del lugar. Usá la cantidad indicada. Si ninguno cumple, "
+    "chiche: null.\n"
+    "- El mensaje, estilo vendedor B2B y no promo de supermercado: abrí con un dato "
+    "específico de ESA cuenta (lo que lleva, lo que dejó de llevar), decí que le dejás la "
+    "cotización con lo de siempre y nombrá cada opcional en una frase con su porqué según el "
+    "rubro (gastronomía: rendimiento y no quedarse sin insumos en pleno servicio; industria "
+    "o taller: costo por uso; instituciones y cooperativas: continuidad y presupuesto "
+    "previsible). De los opcionales SÍ podés decir el precio que figura en el listado. Si hay "
+    "chiche, una oración aparte: precio de lista, precio especial y que vale solo con este "
+    "pedido. Cerrá con «¿Te lo sumo al pedido?» o parecido. Sin presión y sin exclamaciones "
+    "de liquidación. Si ese mismo mensaje se le pudiera mandar a otro cliente sin cambiar una "
+    "palabra, está mal: rehacelo desde el dato específico. Hasta 5 oraciones cuando hay "
+    "opcionales. No pegues ningún enlace: lo agrega el sistema al final.\n\n"
     "Respondé SOLO un JSON: {\"escribir\": true|false, \"mensaje\": \"...\", \"items\": "
     "[{\"texto\": \"...\", \"cantidad\": 1, \"product_id\": 123}], \"sugeridos\": [{\"texto\": "
-    "\"...\", \"cantidad\": 1, \"product_id\": 456}], \"nota\": \"para Joaco, máximo 30 "
-    "palabras: por qué hoy, qué le sumaste y qué mirar\"}")
+    "\"...\", \"cantidad\": 1, \"product_id\": 456, \"motivo\": \"una línea\"}], \"chiche\": "
+    "{\"product_id\": 789, \"cantidad\": 2, \"descuento\": 10, \"motivo\": \"una línea\"} o null, "
+    "\"nota\": \"para Joaco, máximo 40 palabras: por qué hoy, qué le ofreciste y por qué\"}")
 
 
 def push_candidates(env, config, draft, bought):
@@ -676,16 +694,29 @@ def push_candidates(env, config, draft, bought):
     Product = env['product.product'].sudo()
     company = draft.partner_id.commercial_partner_id
     if not company:
-        return Product, ''
+        return Product, '', {}
     have_tmpl = set(p.product_tmpl_id.id for p in bought)
     skip = re.compile(r'flete|env[ií]o|bid[oó]n vac|muestra|combo|kit', re.IGNORECASE)
     found, reasons = Product, {}
 
-    def add(product, reason):
+    # Anti-repetición (regla de Joaco): lo que ya se le ofreció 2 veces como opcional en
+    # cotizaciones anteriores y nunca tomó, no se le vuelve a ofrecer.
+    burned = set()
+    if 'sale.order.option' in env:
+        try:
+            rows = env['sale.order.option'].sudo().read_group(
+                [('order_id.partner_id', 'child_of', company.id), ('line_id', '=', False)],
+                ['product_id'], ['product_id'])
+            burned = {r['product_id'][0] for r in rows
+                      if r.get('product_id') and r.get('product_id_count', 0) >= 2}
+        except Exception:  # noqa: BLE001
+            _logger.exception("Seguimientos: no pude leer los opcionales ya ofrecidos")
+
+    def add(product, reason, lapsed=False):
         nonlocal found
         if (not product or product in found or len(found) >= 10
-                or not product.active or not product.sale_ok
-                or product.product_tmpl_id.id in have_tmpl
+                or not product.active or not product.sale_ok or product.id in burned
+                or (product.product_tmpl_id.id in have_tmpl and not lapsed)
                 or product.type == 'service' or skip.search(product.name or '')):
             return
         try:
@@ -695,6 +726,33 @@ def push_candidates(env, config, draft, bought):
             pass
         found |= product
         reasons[product.id] = reason
+
+    # 0) Reposición vencida: lo que llevaba seguido y dejó de llevar mientras siguió
+    #    comprando otras cosas. Es el «sí» más probable.
+    stats, last_any = {}, False
+    try:
+        year = fields.Datetime.now() - timedelta(days=365)
+        for line in env['sale.order.line'].sudo().search(
+                [('order_id.partner_id', 'child_of', company.id),
+                 ('order_id.state', 'in', ('sale', 'done')),
+                 ('order_id.date_order', '>=', year), ('display_type', '=', False),
+                 ('product_id', '!=', False)], limit=1500):
+            when = line.order_id.date_order
+            orders, last_at = stats.get(line.product_id, (set(), when))
+            orders.add(line.order_id.id)
+            stats[line.product_id] = (orders, max(last_at, when))
+            last_any = max(last_any, when) if last_any else when
+        cycle = max(1, int(getattr(company, 'inst_cycle_days', 0) or 0))
+        gap_days = max(45, int(cycle * 2.5))
+        for product, (orders, last_at) in sorted(stats.items(), key=lambda kv: -len(kv[1][0])):
+            if (len(orders) >= 2 and last_any and last_at < last_any - timedelta(days=20)
+                    and last_at < fields.Datetime.now() - timedelta(days=gap_days)):
+                add(product, f"REPOSICIÓN VENCIDA: lo llevó {len(orders)} veces y no lo pide "
+                             f"desde el {last_at:%d/%m/%Y}", lapsed=True)
+            if len(found) >= 3:
+                break
+    except Exception:  # noqa: BLE001
+        _logger.exception("Seguimientos: no pude calcular la reposición vencida")
 
     # 1) Complementos por canastas reales (sin los de «tamaño mayor»).
     if 'cristal.vg.suggestion' in env and bought:
@@ -741,11 +799,20 @@ def push_candidates(env, config, draft, bought):
         add(product, "prioridad marcada por Joaco")
 
     if not found:
-        return found, ''
-    last = env['sale.order'].sudo().search(
+        return found, '', {}
+    SO = env['sale.order'].sudo()
+    last = SO.search(
         [('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done'))],
         order='date_order desc', limit=1)
-    lines = []
+    recent = SO.search(
+        [('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done')),
+         ('date_order', '>=', fields.Datetime.now() - timedelta(days=180))])
+    ticket = (sum(recent.mapped('amount_total')) / len(recent)) if recent else 0.0
+    # El chiche: UN opcional con descuento, válido solo con este pedido. Piso de margen duro
+    # (regla de Joaco): precio con descuento / 1,21 >= costo x 1,25. Sin costo cargado, no sirve.
+    cap = max(0, int(getattr(config, 'client_draft_chiche_max_discount', 0) or 0)) \
+        if getattr(config, 'client_draft_chiche_enabled', False) else 0
+    lines, chiche, chiche_lines = [], {}, []
     for product in found:
         price = product.lst_price
         try:
@@ -755,11 +822,27 @@ def push_candidates(env, config, draft, bought):
             pass
         lines.append(f"[{product.id}] {product.display_name[:70]} · {_money(price)} · "
                      f"por qué: {reasons.get(product.id, '')}")
+        cost = product.standard_price or 0.0
+        if cap and cost > 0 and price > 0 and not reasons.get(product.id, '').startswith('REPOSICIÓN'):
+            room = int((1.0 - (cost * 1.25 * 1.21) / price) * 100)
+            disc = min(cap, room)
+            if disc >= 5:
+                qty = max(1, min(12, int(round((ticket * 0.135) / price)))) if ticket else 1
+                chiche[product.id] = {'max': disc, 'qty': qty, 'price': price}
+                chiche_lines.append(
+                    f"[{product.id}] {product.display_name[:60]} · lista {_money(price)} · hasta "
+                    f"{disc}% de descuento · cantidad para que pese: {qty}")
     text = '\n'.join(lines)
+    if ticket:
+        text += (f"\nTicket promedio de esta cuenta (6 meses): {_money(ticket)}. Objetivo: "
+                 f"subirlo un 10 %.")
+    if chiche_lines:
+        text += ("\nCHICHE POSIBLE (uno solo, con descuento, vale únicamente sumándolo a este "
+                 "pedido):\n" + '\n'.join(chiche_lines))
     note = (getattr(config, 'client_draft_push_note', '') or '').strip()
     if note:
         text += "\nArgumentos de venta (de Joaco):\n" + note[:1500]
-    return found, text
+    return found, text, chiche
 
 
 def account_goal(env, draft):
@@ -782,7 +865,7 @@ def build_outbound(env, config, draft):
     modelo, productos que ya compra, productos que queremos sumarle)."""
     context, products = client_context(env, draft)
     knowledge = (getattr(config, 'client_draft_knowledge', '') or '').strip() or DEFAULT_KNOWLEDGE
-    push, push_text = push_candidates(env, config, draft, products)
+    push, push_text, chiche = push_candidates(env, config, draft, products)
     limit = max(0, getattr(config, 'client_draft_push_max', 0) or 0)
     user_text = '\n'.join([
         "CONOCIMIENTO DEL RUBRO (cargado por Joaco):", knowledge, "",
@@ -798,7 +881,8 @@ def build_outbound(env, config, draft):
         verdict, cost = {'escribir': test.get('escribir', True),
                          'mensaje': test.get('draft', 'Seguimiento de prueba'),
                          'items': test.get('out_items', []),
-                         'sugeridos': test.get('out_sugeridos', []), 'nota': ''}, 0.0
+                         'sugeridos': test.get('out_sugeridos', []),
+                         'chiche': test.get('out_chiche'), 'nota': ''}, 0.0
     else:
         import requests
         key = env['cristal.agent.config'].sudo().get_api_key()
@@ -829,7 +913,7 @@ def build_outbound(env, config, draft):
     if not isinstance(verdict, dict):
         verdict = {}
     draft.cost_usd = (draft.cost_usd or 0.0) + cost
-    return verdict, products, push
+    return verdict, products, push, chiche
 
 
 def greeting_name(draft):
