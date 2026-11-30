@@ -443,7 +443,8 @@ SYSTEM_OUT = (
     "preguntá si se lo preparás igual o si cambian algo. Si la ficha dice que piden por sede "
     "o sucursal, preguntá por la sede que hace más que no pide.\n"
     "- No des precios, descuentos ni promociones. No reclames pagos ni nombres saldos. No "
-    "digas cuántos días hace que no compran ni suenes a reproche.\n"
+    "digas cuántos días hace que no compran ni suenes a reproche: nada de «hace tiempo que "
+    "no nos hacen un pedido», «hace rato que no sabemos de ustedes» ni parecido.\n"
     "- Si por el contexto NO conviene escribirle (ya hay una conversación abierta en el "
     "historial de estos días, hay un reclamo sin resolver, la cuenta cerró, o no hay ningún "
     "pedido para tomar como referencia), poné escribir=false y explicá por qué en la nota.\n\n"
@@ -498,11 +499,23 @@ def build_outbound(env, config, draft):
     return verdict, products
 
 
+def greeting_name(draft):
+    """Cómo se saluda al contacto de un seguimiento: su nombre de pila si es una persona;
+    si lo que tenemos es la empresa o el local, «buen día»."""
+    partner = draft.partner_id
+    name = (partner.name or '').split(',')[-1].strip()
+    if not name or partner.is_company or not partner.parent_id or len(name.split()) > 3:
+        return 'buen día'
+    first = name.split()[0]
+    return first[:1].upper() + first[1:].lower() if first.isalpha() else 'buen día'
+
+
 def outbound_digest(drafts):
     """Un solo mensaje para Joaco con todos los seguimientos del día."""
     lines = [f"Seguimientos de hoy por el WhatsApp de empresas ({len(drafts)}). Les escribiría:"]
     for d in drafts.sorted('id'):
-        lines.append(f"\n{d.name} · {d.client_name}:\n«{(d.draft_text or '')[:420]}»")
+        lines.append(f"\n{d.name} · {d.client_name}:\n«Hola {greeting_name(d)}, ¿cómo estás? "
+                     f"{(d.draft_text or '')[:420]}»")
     lines.append("\nDecime *dale todos* y salen. También podés decirme «"
                  f"{drafts.sorted('id')[0].name} no», o contarme qué le cambio a cuál.")
     return '\n'.join(lines)
