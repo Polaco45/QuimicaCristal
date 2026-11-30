@@ -356,8 +356,14 @@ class CristalAgentClientDraft(models.Model):
         if not matched or not company:
             return
         SO = self.env['sale.order'].sudo()
-        last = SO.search([('partner_id', 'child_of', company.id),
-                          ('state', 'in', ('sale', 'done'))], order='date_order desc', limit=1)
+        # v1.89 — En un grupo con varios locales (Dill), el pedido es del local que escribe:
+        # se copia SU último pedido, no el último de toda la empresa (B27 del 30/11 salió a
+        # nombre de Fishy siendo de Parla). Los seguimientos nuestros van a la empresa.
+        scope = [('partner_id', 'child_of', company.id)]
+        if self.direction != 'out' and self.partner_id:
+            scope = cc.order_scope(self.env, self.partner_id)
+        last = SO.search(scope + [('state', 'in', ('sale', 'done'))],
+                         order='date_order desc', limit=1)
         if not last:
             return
         owner = cc.owner_user(config)
@@ -409,7 +415,7 @@ class CristalAgentClientDraft(models.Model):
             _logger.exception("Borradores de empresas: no pude sumar el envío a %s", order.name)
         # Avisos que no dependen del modelo: producto nuevo para la cuenta y falta de stock.
         try:
-            bought = cc.purchase_counts(self.env, company, months=24)
+            bought = cc.purchase_counts(self.env, company, months=24, scope=scope)
             stock = cc.stock_by_product(self.env, self.env['product.product'].sudo().browse(
                 [p.id for p, _q in matched]))
             for product, qty in matched:
@@ -456,7 +462,7 @@ class CristalAgentClientDraft(models.Model):
             or Product.browse(int(ICP.get_param('cristal_agent.client_draft_shipping_product_id') or 5)).exists()
         if not ship or ship not in last.order_line.mapped('product_id'):
             return []
-        free_from = float(ICP.get_param('cristal_agent.client_draft_free_shipping_from') or 49000)
+        free_from = float(ICP.get_param('cristal_agent.client_draft_free_shipping_from') or 65000)
         if order.amount_total >= free_from:
             price = 0.0
         else:
@@ -1049,6 +1055,34 @@ class CristalAgentClientDraft(models.Model):
                     no_ship = Draft._add_shipping(d2.order_id, old, company)
                     check("criterio: si la cuenta no recibe a domicilio, no agrega envío",
                           not no_ship and len(d2.order_id.order_line) == 1, no_ship)
+
+                # 2c) v1.89 — Grupo con varios locales: cada contacto pide para SU local.
+                group = env['res.partner'].create({'name': 'Grupo Autotest', 'is_company': True})
+                loc_a = env['res.partner'].create({'name': 'Local A Autotest',
+                                                   'parent_id': group.id, 'type': 'invoice'})
+                loc_b = env['res.partner'].create({'name': 'Local B Autotest',
+                                                   'parent_id': group.id, 'type': 'invoice'})
+                idle = env['res.partner'].create({'name': 'Sin pedidos Autotest',
+                                                  'parent_id': group.id})
+                so_a = env['sale.order'].create({
+                    'partner_id': loc_a.id,
+                    'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 1})]})
+                so_b = env['sale.order'].create({
+                    'partner_id': loc_b.id,
+                    'order_line': [(0, 0, {'product_id': nuevo.id, 'product_uom_qty': 1})]})
+                (so_a | so_b).write({'state': 'sale'})
+                so_b.write({'date_order': fields.Datetime.now() + timedelta(minutes=5)})
+                scope_a = cc.order_scope(env, loc_a)
+                last_a = env['sale.order'].search(
+                    scope_a + [('state', 'in', ('sale', 'done'))],
+                    order='date_order desc', limit=1)
+                bought_a = [p[0] for p in cc.bought_products(env, group, scope=scope_a)]
+                check("local: el pedido y el historial son del local que escribe, no del grupo",
+                      last_a == so_a and prod in bought_a and nuevo not in bought_a,
+                      (last_a.name, [p.name for p in bought_a]))
+                check("local: un contacto sin pedidos propios usa los de toda la empresa",
+                      cc.order_scope(env, idle) == [('partner_id', 'child_of', group.id)],
+                      cc.order_scope(env, idle))
 
                 # 3) Joaco contesta "no" con el código: se descarta y se cancela la cotización.
                 owner_msg = inbound("no", number='+5493580000009')
