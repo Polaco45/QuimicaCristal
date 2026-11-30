@@ -551,11 +551,33 @@ SYSTEM = (
     "claramente ese producto y esa presentación. Si no está en ninguno de los tres, null. "
     "Nunca uses un id que no aparezca escrito en este mensaje.\n"
     "En la nota para Joaco decí en pocas palabras qué resolviste por historial o jerga, qué "
-    "producto es nuevo para la cuenta, si falta stock de algo y qué quedó sin identificar.\n\n"
+    "producto es nuevo para la cuenta, si falta stock de algo y qué quedó sin identificar.\n"
+    "Si el mensaje trae pedidos para MÁS DE UNA sede, local o dirección («para Guardias "
+    "Nacionales… para Pedernera…»), agregá a cada item el campo sede con el nombre tal como "
+    "lo escribió: se arma una cotización por sede. Si es una sola, no pongas ese campo.\n"
+    "No le des vueltas: resolvé cada renglón una vez con las reglas de arriba y contestá.\n\n"
     "Respondé SOLO un JSON: {\"tipo\": \"pedido|consulta|pago|reclamo|derivar|otro\", "
     "\"responder\": true|false, \"borrador\": \"texto para el cliente\", \"nota\": \"para Joaco, "
     "máximo 40 palabras: qué pide y qué tendría que mirar o decidir\", \"items\": [{\"texto\": "
-    "\"...\", \"cantidad\": 1, \"product_id\": 123}]}")
+    "\"...\", \"cantidad\": 1, \"product_id\": 123, \"sede\": \"solo si hay más de una\"}]}")
+
+
+def split_by_site(verdict):
+    """[(sede, veredicto con los items de esa sede)], en el orden en que aparecen. Un pedido
+    común devuelve una sola entrada con sede ''."""
+    groups, order = {}, []
+    for item in (verdict.get('items') or []):
+        if not isinstance(item, dict):
+            continue
+        site = re.sub(r'\s+', ' ', str(item.get('sede') or '')).strip()[:60]
+        key = _norm(site)
+        if key not in groups:
+            groups[key] = (site, [])
+            order.append(key)
+        groups[key][1].append(item)
+    if len(order) <= 1:
+        return [('', verdict)]
+    return [(groups[k][0], {'items': groups[k][1]}) for k in order]
 
 
 def _ask_claude(env, config, user_text):
@@ -572,20 +594,37 @@ def _ask_claude(env, config, user_text):
         raise RuntimeError("sin API key de Anthropic")
     from .claude_client import _is_modern_model
     model = config.anthropic_model
-    body = {"model": model, "max_tokens": 9000, "system": SYSTEM,
+    body = {"model": model, "max_tokens": 12000, "system": SYSTEM,
             "messages": [{"role": "user", "content": user_text}]}
-    if _is_modern_model(model):
-        # v1.86 — resolver un pedido contra el historial pide más cuidado que una consulta.
-        body["output_config"] = {"effort": "medium"}
-    resp = requests.post(
-        config.anthropic_api_url, timeout=90,
-        headers={"x-api-key": key, "anthropic-version": config.anthropic_version,
-                 "content-type": "application/json"},
-        json=body)
-    resp.raise_for_status()
-    data = resp.json()
-    text = ''.join(b.get('text', '') for b in data.get('content', [])
-                   if b.get('type') == 'text')
+    modern = _is_modern_model(model)
+    # v1.86 — resolver un pedido contra el historial pide más cuidado que una consulta.
+    # v1.90 — pero con un pedido largo (33 renglones, dos sedes) el modelo se gastaba TODOS
+    # los tokens razonando y no llegaba a escribir la respuesta (B32, 30/11/2026). Si pasa,
+    # se reintenta una vez pidiéndole que razone poco y con más lugar para contestar.
+    data, text, spent = {}, '', 0.0
+    for effort, max_tokens in (("medium", 12000), ("low", 20000)):
+        body["max_tokens"] = max_tokens
+        if modern:
+            body["output_config"] = {"effort": effort}
+        resp = requests.post(
+            config.anthropic_api_url, timeout=240,
+            headers={"x-api-key": key, "anthropic-version": config.anthropic_version,
+                     "content-type": "application/json"},
+            json=body)
+        resp.raise_for_status()
+        data = resp.json()
+        text = ''.join(b.get('text', '') for b in data.get('content', [])
+                       if b.get('type') == 'text')
+        try:
+            spent += env['cristal.agent.run']._call_cost(model, data.get('usage') or {})
+        except Exception:  # noqa: BLE001
+            pass
+        if data.get('stop_reason') != 'max_tokens' and '{' in text:
+            break
+        _logger.warning("Borradores de empresas: respuesta cortada con effort=%s (%s tokens); "
+                        "reintento.", effort, (data.get('usage') or {}).get('output_tokens'))
+        if not modern:
+            break
     m = re.search(r'{.*}', text, re.S)
     # v1.89 — Una respuesta cortada o sin JSON es un ERROR (se reintenta y se avisa): antes
     # volvía vacía y un pedido largo quedaba como «no pide respuesta» (B32, 30/11/2026).
@@ -599,12 +638,7 @@ def _ask_claude(env, config, user_text):
     verdict = json.loads(m.group(0))
     if not isinstance(verdict, dict) or not (verdict.get('tipo') or verdict.get('borrador')):
         raise RuntimeError("la respuesta de Claude vino vacía")
-    cost = 0.0
-    try:
-        cost = env['cristal.agent.run']._call_cost(model, data.get('usage') or {})
-    except Exception:  # noqa: BLE001
-        pass
-    return verdict, cost
+    return verdict, spent
 
 
 def build_draft(env, config, draft, correction=None):
@@ -1002,11 +1036,17 @@ def owner_text(draft, corrected=False):
         return (f"{draft.name} · para {draft.client_name} quedó así:\n«{draft.draft_text}»"
                 f"{order}\n\n¿Lo mando? Decime *dale*, o contame qué le cambio.")
     extra = ''
-    if draft.order_id:
-        extra += f"\n\nCotización armada: {draft.order_id.name} ({_money(draft.order_id.amount_total)})"
-        for line in draft.order_id.order_line.filtered(lambda l: not l.display_type)[:15]:
+    orders = draft.order_id | draft.extra_order_ids
+    for order in orders:
+        where = f" · entrega: {order.partner_shipping_id.name}" if len(orders) > 1 else ''
+        extra += f"\n\nCotización armada: {order.name} ({_money(order.amount_total)}){where}"
+        # Con varias sedes el detalle completo no entra en un mensaje: se ve en Odoo.
+        for line in order.order_line.filtered(lambda l: not l.display_type)[
+                :15 if len(orders) == 1 else 6]:
             extra += (f"\n· {line.product_uom_qty:g} × "
                       f"{(line.product_id.display_name or line.name or '')[:55]}")
+        if len(orders) > 1 and len(order.order_line) > 6:
+            extra += f"\n· … y {len(order.order_line) - 6} renglones más"
     if draft.unmatched_text:
         extra += f"\nSin identificar: {draft.unmatched_text[:300]}"
     if draft.note:
