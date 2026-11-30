@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Conexiones -->
+    <record id="view_cristal_tablero_fuente_list" model="ir.ui.view">
+        <field name="name">cristal.tablero.fuente.list</field>
+        <field name="model">cristal.tablero.fuente</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="state" widget="badge" decoration-success="state == 'ok'"
+                       decoration-warning="state == 'estimated'" decoration-danger="state == 'error'"/>
+                <field name="history_from"/>
+                <field name="last_sync"/>
+                <field name="month_amount"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_cristal_tablero_fuente_form" model="ir.ui.view">
+        <field name="name">cristal.tablero.fuente.form</field>
+        <field name="model">cristal.tablero.fuente</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_sync" type="object" string="Actualizar ahora" class="btn-primary"/>
+                    <button name="action_backfill" type="object" string="Traer últimos 12 meses"
+                            confirm="Trae el gasto de los últimos 12 meses y, desde el primer mes con datos, el tablero usa estos montos en lugar del resumen de tarjeta. ¿Seguir?"/>
+                    <field name="state" widget="statusbar" statusbar_visible="off,ok"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_gastos" type="object" class="oe_stat_button" icon="fa-list">
+                            <field name="month_amount" widget="statinfo" string="Este mes"/>
+                        </button>
+                    </div>
+                    <div class="oe_title"><h1><field name="name"/></h1></div>
+                    <group>
+                        <group string="Acceso">
+                            <field name="code"/>
+                            <field name="token" password="True"
+                                   placeholder="Pegá acá la clave (no se muestra después)"/>
+                            <field name="account_ref" invisible="code != 'meta_ads'"
+                                   placeholder="Ej.: 1234567890"/>
+                            <field name="api_version" invisible="code == 'anthropic'"/>
+                            <field name="currency" invisible="code == 'anthropic'"/>
+                        </group>
+                        <group string="Cómo entra al tablero">
+                            <field name="rubro_id"/>
+                            <field name="keywords"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="history_from"/>
+                            <field name="last_sync"/>
+                        </group>
+                    </group>
+                    <group string="Tarifas para estimar (US$ por mensaje)" invisible="code != 'whatsapp'">
+                        <field name="wa_price_marketing"/>
+                        <field name="wa_price_utility"/>
+                        <field name="wa_price_authentication"/>
+                    </group>
+                    <group string="Último error" invisible="not last_error">
+                        <field name="last_error" nolabel="1" colspan="2"/>
+                    </group>
+                    <div class="text-muted small">
+                        <p invisible="code != 'meta_ads'">Meta Ads: en el Business Manager, Usuarios del sistema → generar
+                            un token con permiso <b>ads_read</b> para la cuenta publicitaria. El número de cuenta está en
+                            el Administrador de anuncios (sin "act_").</p>
+                        <p invisible="code != 'anthropic'">Anthropic: en la Consola de Claude, Configuración →
+                            Claves de administrador → crear una clave (empieza con sk-ant-admin). Trae el costo de toda
+                            la organización desde enero de 2026; los datos llegan con 4 a 24 horas de atraso.</p>
+                        <p invisible="code != 'whatsapp'">WhatsApp: si la dejás vacía usa el token de las cuentas de
+                            WhatsApp de Odoo. Si Meta no devuelve costos, estima con los mensajes de plantilla enviados
+                            por las tarifas de abajo (el estado queda en "Estimando").</p>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_cristal_tablero_fuente" model="ir.actions.act_window">
+        <field name="name">Conexiones de gastos en vivo</field>
+        <field name="res_model">cristal.tablero.fuente</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- Gastos en vivo -->
+    <record id="view_cristal_tablero_gasto_list" model="ir.ui.view">
+        <field name="name">cristal.tablero.gasto.list</field>
+        <field name="model">cristal.tablero.gasto</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0">
+                <field name="date"/>
+                <field name="fuente_id"/>
+                <field name="detail"/>
+                <field name="volume" sum="Total"/>
+                <field name="amount_usd" sum="Total"/>
+                <field name="amount" sum="Total"/>
+                <field name="estimated"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_cristal_tablero_gasto_pivot" model="ir.ui.view">
+        <field name="name">cristal.tablero.gasto.pivot</field>
+        <field name="model">cristal.tablero.gasto</field>
+        <field name="arch" type="xml">
+            <pivot>
+                <field name="fuente_id" type="row"/>
+                <field name="date" interval="month" type="col"/>
+                <field name="amount" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_cristal_tablero_gasto_graph" model="ir.ui.view">
+        <field name="name">cristal.tablero.gasto.graph</field>
+        <field name="model">cristal.tablero.gasto</field>
+        <field name="arch" type="xml">
+            <graph type="bar" stacked="1">
+                <field name="date" interval="month"/>
+                <field name="fuente_id"/>
+                <field name="amount" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_cristal_tablero_gasto_search" model="ir.ui.view">
+        <field name="name">cristal.tablero.gasto.search</field>
+        <field name="model">cristal.tablero.gasto</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="detail"/>
+                <field name="fuente_id"/>
+                <filter name="this_month" string="Este mes"
+                        domain="[('date', '&gt;=', context_today().strftime('%Y-%m-01'))]"/>
+                <group>
+                    <filter name="by_fuente" string="Conexión" context="{'group_by': 'fuente_id'}"/>
+                    <filter name="by_detail" string="Detalle" context="{'group_by': 'detail'}"/>
+                    <filter name="by_month" string="Mes" context="{'group_by': 'date:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_cristal_tablero_gasto" model="ir.actions.act_window">
+        <field name="name">Gastos en vivo</field>
+        <field name="res_model">cristal.tablero.gasto</field>
+        <field name="view_mode">list,pivot,graph</field>
+    </record>
+
+    <!-- Objetivos -->
+    <record id="view_cristal_tablero_objetivo_list" model="ir.ui.view">
+        <field name="name">cristal.tablero.objetivo.list</field>
+        <field name="model">cristal.tablero.objetivo</field>
+        <field name="arch" type="xml">
+            <list editable="top">
+                <field name="month" widget="date"/>
+                <field name="ventas"/>
+                <field name="ganancia"/>
+                <field name="margen_bruto_pct"/>
+                <field name="pauta_max"/>
+                <field name="clientes_nuevos"/>
+                <field name="notes" optional="hide"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="currency_id" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_cristal_tablero_objetivo" model="ir.actions.act_window">
+        <field name="name">Objetivos del mes</field>
+        <field name="res_model">cristal.tablero.objetivo</field>
+        <field name="view_mode">list</field>
+    </record>
+
+    <!-- Informes -->
+    <record id="view_cristal_tablero_informe_list" model="ir.ui.view">
+        <field name="name">cristal.tablero.informe.list</field>
+        <field name="model">cristal.tablero.informe</field>
+        <field name="arch" type="xml">
+            <list create="0">
+                <field name="date"/>
+                <field name="name"/>
+                <field name="kind"/>
+                <field name="ventas"/>
+                <field name="ganancia"/>
+                <field name="currency_id" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_cristal_tablero_informe_form" model="ir.ui.view">
+        <field name="name">cristal.tablero.informe.form</field>
+        <field name="model">cristal.tablero.informe</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0">
+                <header>
+                    <button name="action_download_pdf" type="object" string="Descargar PDF" class="btn-primary"/>
+                    <button name="action_regenerate" type="object" string="Recalcular"/>
+                </header>
+                <sheet>
+                    <field name="body_html" nolabel="1"/>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_cristal_tablero_informe" model="ir.actions.act_window">
+        <field name="name">Informes</field>
+        <field name="res_model">cristal.tablero.informe</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="action_server_informe_semanal" model="ir.actions.server">
+        <field name="name">Generar informe semanal ahora</field>
+        <field name="model_id" ref="model_cristal_tablero_informe"/>
+        <field name="state">code</field>
+        <field name="code">informe = model.generate('semanal', notify=False)
+action = {'type': 'ir.actions.act_window', 'res_model': 'cristal.tablero.informe', 'res_id': informe.id, 'view_mode': 'form', 'views': [(False, 'form')]}</field>
+    </record>
+
+    <record id="action_server_informe_mensual" model="ir.actions.server">
+        <field name="name">Generar cierre del mes anterior ahora</field>
+        <field name="model_id" ref="model_cristal_tablero_informe"/>
+        <field name="state">code</field>
+        <field name="code">informe = model.generate('mensual', notify=False)
+action = {'type': 'ir.actions.act_window', 'res_model': 'cristal.tablero.informe', 'res_id': informe.id, 'view_mode': 'form', 'views': [(False, 'form')]}</field>
+    </record>
+</odoo>

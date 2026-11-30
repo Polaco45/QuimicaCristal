@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="fuente_meta_ads" model="cristal.tablero.fuente">
+        <field name="name">Meta Ads (pauta)</field>
+        <field name="code">meta_ads</field>
+        <field name="sequence">10</field>
+        <field name="rubro_id" ref="rubro_publicidad"/>
+        <field name="keywords">Facebook, Meta Ads, Meta/Facebook</field>
+    </record>
+    <record id="fuente_anthropic" model="cristal.tablero.fuente">
+        <field name="name">Anthropic (Claude)</field>
+        <field name="code">anthropic</field>
+        <field name="sequence">20</field>
+        <field name="rubro_id" ref="rubro_ia"/>
+        <field name="keywords">Anthropic, Claude</field>
+    </record>
+    <record id="fuente_whatsapp" model="cristal.tablero.fuente">
+        <field name="name">WhatsApp Business</field>
+        <field name="code">whatsapp</field>
+        <field name="sequence">30</field>
+        <field name="rubro_id" ref="rubro_whatsapp"/>
+    </record>
+
+    <!-- Informes automáticos: solo Crilim S.A.S. (se puede cambiar en Parámetros del sistema) -->
+    <record id="param_report_company_ids" model="ir.config_parameter">
+        <field name="key">cristal_tablero.report_company_ids</field>
+        <field name="value">1</field>
+    </record>
+</odoo>

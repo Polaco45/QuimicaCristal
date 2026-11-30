@@ -51,6 +51,14 @@
         <field name="name">Tarjetas y Mercado Pago</field><field name="sequence">40</field>
         <field name="section">variable</field><field name="code_prefixes">5.6.1.01.061</field>
     </record>
+    <record id="rubro_whatsapp" model="cristal.tablero.rubro">
+        <field name="name">WhatsApp Business (Meta)</field><field name="sequence">41</field>
+        <field name="section">variable</field>
+    </record>
+    <record id="rubro_ia" model="cristal.tablero.rubro">
+        <field name="name">Inteligencia artificial (Anthropic)</field><field name="sequence">41</field>
+        <field name="section">variable</field>
+    </record>
     <record id="rubro_muestras" model="cristal.tablero.rubro">
         <field name="name">Muestras y uso interno</field><field name="sequence">42</field>
         <field name="section">variable</field><field name="code_prefixes">5.2.1.01.140, 5.2.1.01.150</field>

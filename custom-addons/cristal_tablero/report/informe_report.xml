@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_report_informe" model="ir.actions.report">
+        <field name="name">Informe del tablero</field>
+        <field name="model">cristal.tablero.informe</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">cristal_tablero.report_informe</field>
+        <field name="report_file">cristal_tablero.report_informe</field>
+        <field name="print_report_name">object.name</field>
+        <field name="binding_model_id" ref="model_cristal_tablero_informe"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <template id="report_informe">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="web.external_layout">
+                    <div class="page">
+                        <t t-out="o.body_html"/>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>
