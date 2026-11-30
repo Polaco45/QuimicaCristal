@@ -73,7 +73,16 @@ ORDER_CRITERIA = (
     "ya compró; si no compró ninguna, la primera que nombra. Tampoco se pregunta.\n"
     "- Lo que está en la TABLA DE JERGA o en el conocimiento del rubro se da por resuelto: no "
     "se le pide confirmación a nadie.\n"
-    "- Cantidades exactas, sin inflar. Ojo con packs y bolsones (ver jerga).\n"
+    "- Cantidades exactas, sin inflar. Ojo con packs y bolsones (ver jerga): si pide por "
+    "pack, bolsón o caja algo que se carga por unidad, convertilo. La última cantidad que "
+    "llevó es la referencia: si siempre lleva 24 de un papel y pide «2 packs», son 24, no 2.\n"
+    "- Los clientes nombran las cosas a su manera. Antes de ir al catálogo, fijate si en el "
+    "historial hay algo que lleva SIEMPRE y que por uso y cantidad es lo que pide (pide «3 "
+    "perfumes para difusor» y todos los meses lleva 3 aromatizantes de ambiente: son esos, "
+    "con las mismas fragancias). El catálogo es solo para lo que de verdad nunca llevó.\n"
+    "- Si la cuenta pide por sede y abajo figura el último pedido de cada sede, cada sede "
+    "lleva lo SUYO: el producto que esa sede viene llevando, aunque otra sede lleve uno "
+    "parecido.\n"
     "- Si pide algo que la cuenta nunca compró, buscalo en CANDIDATOS DEL CATÁLOGO: si hay "
     "uno que claramente es eso (misma presentación), usá su id y avisá en la nota que es "
     "nuevo para esa cuenta.\n"
@@ -409,11 +418,30 @@ def client_context(env, draft, with_catalog=False):
         items = '; '.join(
             f"{l.product_uom_qty:g} x {(l.product_id.display_name or l.name or '')[:55]}"
             for l in so.order_line.filtered(
-                lambda l: not l.display_type and l.product_id.type != 'service')[:14])
+                lambda l: not l.display_type and l.product_id.type != 'service')[:22])
         lines.append(f"Pedido {so.name} · {fields.Date.to_string(so.date_order.date())} · "
                      f"{_money(so.amount_total)} · {items}")
     if not orders:
         lines.append("Nunca compró (no hay pedidos confirmados).")
+    # v1.90 — Cuentas que piden por sede (una cooperativa con dos direcciones): el último
+    # pedido de CADA dirección de entrega, para que cada sede lleve lo suyo.
+    recent = SO.search(scope + [('state', 'in', ('sale', 'done'))],
+                       order='date_order desc', limit=16)
+    by_site = {}
+    for so in recent:
+        by_site.setdefault(so.partner_shipping_id.id, so)
+    if len(by_site) > 1:
+        for so in list(by_site.values())[:4]:
+            if so in orders:
+                where = so.partner_shipping_id.name or 'sin nombre'
+                lines.append(f"(El pedido {so.name} de arriba es el último de la sede «{where}».)")
+                continue
+            items = '; '.join(
+                f"{l.product_uom_qty:g} x {(l.product_id.display_name or l.name or '')[:55]}"
+                for l in so.order_line.filtered(
+                    lambda l: not l.display_type and l.product_id.type != 'service')[:20])
+            lines.append(f"Último pedido de la sede «{so.partner_shipping_id.name}» · {so.name} · "
+                         f"{fields.Date.to_string(so.date_order.date())} · {items}")
     quotes = SO.search([('partner_id', 'child_of', company.id),
                         ('state', 'in', ('draft', 'sent'))], order='id desc', limit=3)
     if quotes:
