@@ -503,6 +503,12 @@
                                 <td class="ct-num"><b t-esc="usd(x.ia.anthropic_real_usd, 2)"/>
                                     <div class="ct-sub"><t t-esc="usd(x.ia.anthropic_fee_usd)"/> + <t t-esc="usd(x.ia.anthropic_over_usd, 2)"/></div>
                                 </td></tr>
+                            <t t-if="x.ia.anthropic_cuentas and x.ia.anthropic_cuentas.length &gt; 1">
+                                <t t-foreach="x.ia.anthropic_cuentas" t-as="ac" t-key="ac_index">
+                                    <tr><td class="ct-sub ps-3" t-esc="ac.name"/>
+                                        <td class="ct-num ct-sub">uso <t t-esc="usd(ac.uso, 2)"/> · real <t t-esc="usd(ac.real, 2)"/></td></tr>
+                                </t>
+                            </t>
                             <tr><td>Pedidos confirmados del mes</td><td class="ct-num" t-esc="num(x.ia.pedidos)"/></tr>
                             <tr><td>Costo de IA por pedido</td><td class="ct-num" t-esc="usd(x.ia.por_pedido_usd, 2)"/></tr>
                         </tbody>
