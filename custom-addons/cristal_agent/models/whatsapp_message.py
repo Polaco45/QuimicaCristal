@@ -164,7 +164,10 @@ class WhatsAppMessage(models.Model):
             try:
                 # savepoint: si algo falla acá, la recepción del mensaje no se pierde.
                 with self.env.cr.savepoint():
-                    self._client_consult_inbound(config, wa_message, plain_body, phone_raw)
+                    # v1.86 — con los saltos de línea: un pedido es una lista de renglones.
+                    self._client_consult_inbound(
+                        config, wa_message,
+                        cc.pc.plain(wa_message.body or '') or plain_body, phone_raw)
             except Exception as e:  # noqa: BLE001
                 _logger.exception("Borradores de empresas: falló el mensaje %s: %s",
                                   wa_message.id, e)

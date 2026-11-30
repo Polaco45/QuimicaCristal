@@ -7,6 +7,20 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.86.0] — 2026-11-30
+
+### Changed — Empresas en modo borrador: los pedidos se pasan con el criterio de Joaco
+Joaco (30/11): "necesito que la pasada de pedidos sea con criterio… me pregunta boludeces que
+están en el registro del cliente". Se llevó al borrador el criterio de la habilidad con la que
+Joaco carga los pedidos a mano: el historial de la cuenta resuelve producto, tamaño y fragancia
+(entre dos parecidos, el de compra más reciente; si el cliente da opciones, la que ya compró); la
+tabla de jerga se da por resuelta; lo que la cuenta nunca compró se busca en el catálogo; al
+cliente solo se le pregunta lo irresoluble y las dudas menores van en la nota. El historial ahora
+trae fecha de última compra, cantidad de pedidos y stock; entra la ficha de trato (notas internas).
+La cotización suma el renglón de envío como lo viene pagando la cuenta y avisa producto nuevo o
+falta de stock. El aviso a Joaco lista los renglones cargados. El mensaje del cliente conserva
+los saltos de línea.
+
 ## [18.0.1.82.7] — 2026-11-27
 
 ### Fixed — Nada sale por la cuenta Info: se manda por Cristal Mayorista
