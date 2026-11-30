@@ -448,24 +448,76 @@ SYSTEM_OUT = (
     "- Si por el contexto NO conviene escribirle (ya hay una conversación abierta en el "
     "historial de estos días, hay un reclamo sin resolver, la cuenta cerró, o no hay ningún "
     "pedido para tomar como referencia), poné escribir=false y explicá por qué en la nota.\n\n"
-    "Respondé SOLO un JSON: {\"escribir\": true|false, \"mensaje\": \"...\", \"nota\": \"para "
-    "Joaco, máximo 30 palabras: por qué hoy y qué mirar\"}")
+    "Además armás la COTIZACIÓN que va con el mensaje:\n"
+    "- items: lo que esta cuenta pide siempre, tomado del listado «PRODUCTOS QUE ESTA CUENTA "
+    "YA COMPRÓ», con la cantidad que suele llevar (la última, salvo que el historial muestre "
+    "otra más habitual). Solo lo que repite en sus pedidos, no cada cosa que compró una vez.\n"
+    "- sugeridos: de «LO QUE QUEREMOS SUMARLE» (productos nuestros que esta cuenta NO compra), "
+    "elegí como mucho los que te indiquen y solo los que tengan sentido para su rubro y para "
+    "lo que ya lleva (a un bar que lleva detergente, el desengrasante; a una oficina no). "
+    "Cantidad: 1, salvo que el argumento diga otra cosa. Si ninguno tiene sentido, lista vacía. "
+    "Nunca uses un id que no esté en esos dos listados.\n"
+    "- En el mensaje decí que le dejás armada la cotización con lo de siempre. Si sumaste un "
+    "sugerido, nombralo en una frase corta con su porqué concreto (el argumento) y sin "
+    "presión: que lo sumaste para que lo vean y que si no va lo sacás. No digas precios: "
+    "están en la cotización. No pegues ningún enlace: lo agrega el sistema al final.\n\n"
+    "Respondé SOLO un JSON: {\"escribir\": true|false, \"mensaje\": \"...\", \"items\": "
+    "[{\"texto\": \"...\", \"cantidad\": 1, \"product_id\": 123}], \"sugeridos\": [{\"texto\": "
+    "\"...\", \"cantidad\": 1, \"product_id\": 456}], \"nota\": \"para Joaco, máximo 30 "
+    "palabras: por qué hoy, qué le sumaste y qué mirar\"}")
+
+
+def push_candidates(env, config, draft, bought):
+    """Productos que queremos sumarle a esta cuenta: los de la lista de la configuración
+    que todavía no compra. Devuelve (productos, texto para el modelo)."""
+    wanted = getattr(config, 'client_draft_push_product_ids', env['product.product'])
+    if not wanted:
+        return env['product.product'], ''
+    have_tmpl = set(p.product_tmpl_id.id for p in bought)
+    cands = wanted.sudo().filtered(
+        lambda p: p.active and p.sale_ok and p.product_tmpl_id.id not in have_tmpl)
+    if not cands:
+        return cands, ''
+    company = draft.partner_id.commercial_partner_id
+    last = env['sale.order'].sudo().search(
+        [('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done'))],
+        order='date_order desc', limit=1) if company else env['sale.order']
+    lines = []
+    for product in cands[:12]:
+        price = product.lst_price
+        try:
+            if last.pricelist_id:
+                price = last.pricelist_id._get_product_price(product, 1.0)
+        except Exception:  # noqa: BLE001
+            pass
+        lines.append(f"[{product.id}] {product.display_name[:70]} · {_money(price)}")
+    text = '\n'.join(lines)
+    note = (getattr(config, 'client_draft_push_note', '') or '').strip()
+    if note:
+        text += "\nArgumentos de venta (de Joaco):\n" + note[:1500]
+    return cands[:12], text
 
 
 def build_outbound(env, config, draft):
-    """Arma el mensaje de un seguimiento saliente. Devuelve (dict del modelo, productos)."""
+    """Arma el mensaje y la cotización de un seguimiento saliente. Devuelve (dict del
+    modelo, productos que ya compra, productos que queremos sumarle)."""
     context, products = client_context(env, draft)
     knowledge = (getattr(config, 'client_draft_knowledge', '') or '').strip() or DEFAULT_KNOWLEDGE
+    push, push_text = push_candidates(env, config, draft, products)
+    limit = max(0, getattr(config, 'client_draft_push_max', 0) or 0)
     user_text = '\n'.join([
         "CONOCIMIENTO DEL RUBRO (cargado por Joaco):", knowledge, "",
         "LO QUE SABEMOS DE LA CUENTA (Odoo):", context, "",
+        f"LO QUE QUEREMOS SUMARLE (id · producto · precio; elegí como mucho {limit}):",
+        (push_text if (push_text and limit) else '(nada: no sugieras ningún producto)'), "",
         "ÚLTIMOS MENSAJES DEL CHAT:", conversation(env, draft.channel_id) or '(sin historial)',
         "", "POR QUÉ LE ESCRIBIMOS HOY:", draft.incoming_text or 'Seguimiento de recompra'])
     test = pc._test(env)
     if test is not None:
         verdict, cost = {'escribir': test.get('escribir', True),
                          'mensaje': test.get('draft', 'Seguimiento de prueba'),
-                         'nota': ''}, 0.0
+                         'items': test.get('out_items', []),
+                         'sugeridos': test.get('out_sugeridos', []), 'nota': ''}, 0.0
     else:
         import requests
         key = env['cristal.agent.config'].sudo().get_api_key()
@@ -496,7 +548,7 @@ def build_outbound(env, config, draft):
     if not isinstance(verdict, dict):
         verdict = {}
     draft.cost_usd = (draft.cost_usd or 0.0) + cost
-    return verdict, products
+    return verdict, products, push
 
 
 def greeting_name(draft):
@@ -516,6 +568,11 @@ def outbound_digest(drafts):
     for d in drafts.sorted('id'):
         lines.append(f"\n{d.name} · {d.client_name}:\n«Hola {greeting_name(d)}, ¿cómo estás? "
                      f"{(d.draft_text or '')[:420]}»")
+        if d.order_id:
+            extra = f"   Cotización {d.order_id.name}: {_money(d.order_id.amount_total)}"
+            if d.suggested_text:
+                extra += " · le sumé: " + d.suggested_text.replace('\n', ', ')[:160]
+            lines.append(extra)
     lines.append("\nDecime *dale todos* y salen. También podés decirme «"
                  f"{drafts.sorted('id')[0].name} no», o contarme qué le cambio a cuál.")
     return '\n'.join(lines)

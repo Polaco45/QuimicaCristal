@@ -86,6 +86,9 @@
                            invisible="not unmatched_text">
                         <field name="unmatched_text" nolabel="1" colspan="2" readonly="1"/>
                     </group>
+                    <group string="Sumado a la cotización como sugerencia" invisible="not suggested_text">
+                        <field name="suggested_text" nolabel="1" colspan="2" readonly="1"/>
+                    </group>
                     <group string="Borrador (se puede editar antes de enviar)">
                         <field name="draft_text" nolabel="1" colspan="2"
                                readonly="state != 'pending'"/>

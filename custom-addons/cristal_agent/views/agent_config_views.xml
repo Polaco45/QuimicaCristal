@@ -295,6 +295,10 @@
                                 <field name="client_draft_quiet_hours"/>
                                 <field name="client_draft_outbound_enabled"/>
                                 <field name="client_draft_outbound_max"/>
+                                <field name="client_draft_push_product_ids" widget="many2many_tags"
+                                       options="{'no_create': True}"/>
+                                <field name="client_draft_push_max"/>
+                                <field name="client_draft_push_note"/>
                                 <field name="client_draft_knowledge"/>
                                 <field name="client_draft_selftest_log"/>
                             </group>
