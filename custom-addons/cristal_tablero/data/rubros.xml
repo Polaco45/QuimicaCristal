@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Ventas -->
+    <record id="rubro_ventas" model="cristal.tablero.rubro">
+        <field name="name">Ventas netas</field><field name="sequence">10</field>
+        <field name="section">ventas</field><field name="code_prefixes">4.1</field>
+    </record>
+
+    <!-- Costo de mercadería -->
+    <record id="rubro_cmv" model="cristal.tablero.rubro">
+        <field name="name">Costo de la mercadería vendida</field><field name="sequence">20</field>
+        <field name="section">costo</field><field name="code_prefixes">5.1.1.01.010, 5.1.1.01.030</field>
+    </record>
+    <record id="rubro_fletes_compra" model="cristal.tablero.rubro">
+        <field name="name">Fletes de compras</field><field name="sequence">22</field>
+        <field name="section">costo</field><field name="code_prefixes">5.1.1.01.040</field>
+    </record>
+    <record id="rubro_descuentos" model="cristal.tablero.rubro">
+        <field name="name">Descuentos y diferencias en pagos</field><field name="sequence">24</field>
+        <field name="section">costo</field><field name="code_prefixes">5.1.1.01.02</field>
+    </record>
+    <record id="rubro_dif_inventario" model="cristal.tablero.rubro">
+        <field name="name">Diferencias de inventario</field><field name="sequence">26</field>
+        <field name="section">costo</field><field name="code_prefixes">5.2.1.01.031</field>
+    </record>
+
+    <!-- Costos variables -->
+    <record id="rubro_publicidad" model="cristal.tablero.rubro">
+        <field name="name">Publicidad (Meta y otros)</field><field name="sequence">30</field>
+        <field name="section">variable</field><field name="code_prefixes">5.2.1.01.060</field>
+        <field name="estimate" eval="True"/>
+    </record>
+    <record id="rubro_comisiones" model="cristal.tablero.rubro">
+        <field name="name">Comisiones</field><field name="sequence">32</field>
+        <field name="section">variable</field><field name="code_prefixes">5.2.1.01.070</field>
+    </record>
+    <record id="rubro_reparto" model="cristal.tablero.rubro">
+        <field name="name">Reparto: combustible, fletes y cadetería</field><field name="sequence">34</field>
+        <field name="section">variable</field>
+        <field name="code_prefixes">5.2.1.01.160, 5.2.1.01.180, 5.3.1.01.100</field>
+    </record>
+    <record id="rubro_iibb" model="cristal.tablero.rubro">
+        <field name="name">Ingresos Brutos y tasa municipal</field><field name="sequence">36</field>
+        <field name="section">variable</field><field name="code_prefixes">5.4.1, 5.4.2</field>
+    </record>
+    <record id="rubro_imp_cheque" model="cristal.tablero.rubro">
+        <field name="name">Impuesto a débitos y créditos</field><field name="sequence">38</field>
+        <field name="section">variable</field><field name="code_prefixes">5.4.3</field>
+    </record>
+    <record id="rubro_tarjetas" model="cristal.tablero.rubro">
+        <field name="name">Tarjetas y Mercado Pago</field><field name="sequence">40</field>
+        <field name="section">variable</field><field name="code_prefixes">5.6.1.01.061</field>
+    </record>
+    <record id="rubro_muestras" model="cristal.tablero.rubro">
+        <field name="name">Muestras y uso interno</field><field name="sequence">42</field>
+        <field name="section">variable</field><field name="code_prefixes">5.2.1.01.140, 5.2.1.01.150</field>
+    </record>
+
+    <!-- Gastos fijos -->
+    <record id="rubro_fab_personal" model="cristal.tablero.rubro">
+        <field name="name">Fábrica: sueldos y honorarios</field><field name="sequence">50</field>
+        <field name="section">fijo</field>
+        <field name="code_prefixes">5.1.2.01.010, 5.1.2.01.020, 5.1.2.01.110</field>
+        <field name="estimate" eval="True"/>
+    </record>
+    <record id="rubro_fab_servicios" model="cristal.tablero.rubro">
+        <field name="name">Fábrica: alquiler y servicios</field><field name="sequence">52</field>
+        <field name="section">fijo</field>
+        <field name="code_prefixes">5.1.2.01.040, 5.1.2.01.050, 5.1.2.01.060, 5.1.2.01.070, 5.1.2.01.080</field>
+        <field name="estimate" eval="True"/>
+    </record>
+    <record id="rubro_fab_otros" model="cristal.tablero.rubro">
+        <field name="name">Fábrica: mantenimiento y otros</field><field name="sequence">54</field>
+        <field name="section">fijo</field><field name="code_prefixes">5.1.2</field>
+    </record>
+    <record id="rubro_com_personal" model="cristal.tablero.rubro">
+        <field name="name">Equipo comercial: sueldos y honorarios</field><field name="sequence">60</field>
+        <field name="section">fijo</field>
+        <field name="code_prefixes">5.2.1.01.010, 5.2.1.01.020, 5.2.1.01.110</field>
+        <field name="estimate" eval="True"/>
+    </record>
+    <record id="rubro_com_servicios" model="cristal.tablero.rubro">
+        <field name="name">Local: alquiler y servicios</field><field name="sequence">62</field>
+        <field name="section">fijo</field>
+        <field name="code_prefixes">5.2.1.01.040, 5.2.1.01.080, 5.2.1.01.090, 5.2.1.01.100</field>
+        <field name="estimate" eval="True"/>
+    </record>
+    <record id="rubro_rodados" model="cristal.tablero.rubro">
+        <field name="name">Movilidad y rodados</field><field name="sequence">64</field>
+        <field name="section">fijo</field>
+        <field name="code_prefixes">5.2.1.01.050, 5.2.1.01.120, 5.2.1.01.130, 5.2.1.01.170</field>
+    </record>
+    <record id="rubro_com_otros" model="cristal.tablero.rubro">
+        <field name="name">Otros gastos comerciales</field><field name="sequence">66</field>
+        <field name="section">fijo</field><field name="code_prefixes">5.2.1</field>
+    </record>
+    <record id="rubro_adm_personal" model="cristal.tablero.rubro">
+        <field name="name">Administración: honorarios y sueldos</field><field name="sequence">70</field>
+        <field name="section">fijo</field>
+        <field name="code_prefixes">5.3.1.01.010, 5.3.1.01.020, 5.3.1.01.110, 5.3.1.01.115, 5.3.1.01.116</field>
+        <field name="estimate" eval="True"/>
+    </record>
+    <record id="rubro_software" model="cristal.tablero.rubro">
+        <field name="name">Software e inteligencia artificial</field><field name="sequence">72</field>
+        <field name="section">fijo</field><field name="code_prefixes">5.3.1.01.090</field>
+        <field name="estimate" eval="True"/>
+    </record>
+    <record id="rubro_adm_servicios" model="cristal.tablero.rubro">
+        <field name="name">Administración: alquiler, internet y servicios</field><field name="sequence">74</field>
+        <field name="section">fijo</field>
+        <field name="code_prefixes">5.3.1.01.040, 5.3.1.01.050, 5.3.1.01.060, 5.3.1.01.070, 5.3.1.01.080</field>
+        <field name="estimate" eval="True"/>
+    </record>
+    <record id="rubro_adm_otros" model="cristal.tablero.rubro">
+        <field name="name">Seguros y otros administrativos</field><field name="sequence">76</field>
+        <field name="section">fijo</field><field name="code_prefixes">5.3.1</field>
+    </record>
+
+    <!-- Debajo del resultado operativo -->
+    <record id="rubro_amortizaciones" model="cristal.tablero.rubro">
+        <field name="name">Amortizaciones</field><field name="sequence">80</field>
+        <field name="section">amortizacion</field><field name="code_prefixes">5.7</field>
+        <field name="estimate" eval="True"/>
+    </record>
+    <record id="rubro_financieros" model="cristal.tablero.rubro">
+        <field name="name">Intereses y gastos bancarios</field><field name="sequence">85</field>
+        <field name="section">financiero</field><field name="code_prefixes">5.6</field>
+    </record>
+    <record id="rubro_dif_caja" model="cristal.tablero.rubro">
+        <field name="name">Diferencias de caja</field><field name="sequence">87</field>
+        <field name="section">financiero</field><field name="code_prefixes">999000000002, 999998</field>
+    </record>
+    <record id="rubro_ganancias" model="cristal.tablero.rubro">
+        <field name="name">Impuesto a las ganancias</field><field name="sequence">90</field>
+        <field name="section">impuesto</field><field name="code_prefixes">5.5</field>
+    </record>
+    <record id="rubro_otros_ingresos" model="cristal.tablero.rubro">
+        <field name="name">Otros ingresos</field><field name="sequence">95</field>
+        <field name="section">otros_ingresos</field>
+        <field name="code_prefixes">4.2, 4.3, 999000000001, 999997</field>
+    </record>
+</odoo>

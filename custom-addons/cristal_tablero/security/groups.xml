@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="group_cristal_tablero" model="res.groups">
+        <field name="name">Tablero de ganancia</field>
+        <field name="comment">Ve el tablero con ventas, costos, gastos y ganancia de la empresa.</field>
+    </record>
+</odoo>

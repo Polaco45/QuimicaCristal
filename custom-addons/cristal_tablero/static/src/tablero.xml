@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="cristal_tablero.Tablero">
+        <div class="o_cristal_tablero">
+            <div class="ct-wrap">
+                <div t-if="state.error" class="alert alert-danger" t-esc="state.error"/>
+                <div t-if="!state.data and !state.error" class="text-muted p-4">Cargando…</div>
+
+                <t t-if="state.data">
+                    <t t-set="d" t-value="state.data"/>
+                    <t t-set="k" t-value="state.data.kpi"/>
+
+                    <!-- Encabezado -->
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                        <h2 class="m-0 me-2">Ganancia · <t t-esc="d.month_label"/></h2>
+                        <button class="btn btn-light btn-sm" t-on-click="() => this.goMonth(d.prev_month)">‹ Mes anterior</button>
+                        <button class="btn btn-light btn-sm" t-att-disabled="!d.next_month"
+                                t-on-click="() => this.goMonth(d.next_month)">Mes siguiente ›</button>
+                        <select t-if="d.companies.length > 1" class="form-select form-select-sm w-auto"
+                                t-on-change="onCompanyChange">
+                            <t t-foreach="d.companies" t-as="c" t-key="c.id">
+                                <option t-att-value="c.id" t-att-selected="c.id === d.company_id" t-esc="c.name"/>
+                            </t>
+                        </select>
+                        <div class="ms-auto d-flex align-items-center gap-2">
+                            <span class="ct-sub">
+                                <t t-if="d.is_current">Día <t t-esc="d.day"/> de <t t-esc="d.days_in_month"/> · </t>
+                                Actualizado <t t-esc="state.updatedAt"/>
+                            </span>
+                            <button class="btn btn-primary btn-sm" t-att-disabled="state.loading"
+                                    t-on-click="() => this.load()">Actualizar</button>
+                        </div>
+                    </div>
+
+                    <!-- Indicadores principales -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-12 col-md-6 col-lg-3">
+                            <div t-attf-class="ct-card ct-main {{ k.neto_hoy &lt; 0 ? 'ct-neg' : '' }}">
+                                <div class="ct-label"><t t-if="d.is_current">Ganancia neta a hoy</t><t t-else="">Ganancia neta</t></div>
+                                <div t-attf-class="ct-value {{ signClass(k.neto_hoy) }}" t-esc="money(k.neto_hoy)"/>
+                                <div class="ct-sub">
+                                    <t t-esc="pct(k.neto_hoy_pct)"/> de las ventas
+                                    <t t-if="k.usd_rate"> · <t t-esc="usd(k.neto_hoy_usd)"/></t>
+                                </div>
+                                <div t-if="d.is_current" class="ct-sub">Gastos fijos contados hasta hoy</div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-6 col-lg-3">
+                            <div class="ct-card">
+                                <div class="ct-label">Ventas del mes (sin IVA)</div>
+                                <div class="ct-value" t-esc="money(k.ventas)"/>
+                                <div class="ct-sub" t-if="k.ventas_prev_to_date">
+                                    <span t-att-class="signClass(k.ventas_vs_prev_pct)">
+                                        <t t-if="k.ventas_vs_prev_pct &gt; 0">+</t><t t-esc="pct(k.ventas_vs_prev_pct)"/>
+                                    </span>
+                                    contra <t t-esc="d.prev_month_label"/> al mismo día
+                                </div>
+                                <div class="ct-sub" t-if="d.is_current">Hoy: <t t-esc="money(k.ventas_hoy)"/></div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-6 col-lg-3">
+                            <div class="ct-card">
+                                <div class="ct-label">Margen bruto</div>
+                                <div class="ct-value" t-esc="pct(k.bruto_pct)"/>
+                                <div class="ct-sub"><t t-esc="money(k.bruto)"/></div>
+                                <div class="ct-sub">Contribución: <t t-esc="pct(k.contrib_pct)"/> · <t t-esc="money(k.contrib)"/></div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-6 col-lg-3">
+                            <div class="ct-card">
+                                <t t-if="d.is_current">
+                                    <div class="ct-label">Proyección de cierre</div>
+                                    <div t-attf-class="ct-value {{ signClass(k.neto_proj) }}" t-esc="money(k.neto_proj)"/>
+                                    <div class="ct-sub">Ventas estimadas: <t t-esc="money(k.ventas_proj)"/></div>
+                                </t>
+                                <t t-else="">
+                                    <div class="ct-label">Mes anterior</div>
+                                    <div t-attf-class="ct-value {{ signClass(k.neto_prev) }}" t-esc="money(k.neto_prev)"/>
+                                    <div class="ct-sub">Ganancia neta de <t t-esc="d.prev_month_label"/></div>
+                                </t>
+                                <div class="ct-sub" t-if="k.usd_rate">Dólar: <t t-esc="money(k.usd_rate)"/></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Punto de equilibrio y pedidos en camino -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-12 col-lg-6">
+                            <div class="ct-card">
+                                <div class="ct-label">Punto de equilibrio</div>
+                                <t t-if="k.breakeven &gt; 0">
+                                    <div class="d-flex justify-content-between align-items-baseline">
+                                        <div><b t-esc="money(k.breakeven)"/> de venta cubren todos los gastos fijos</div>
+                                        <div class="ct-sub" t-esc="pct(k.breakeven_pct)"/>
+                                    </div>
+                                    <div class="ct-progress my-2"><div t-attf-style="width: {{ k.breakeven_pct }}%"/></div>
+                                    <div class="ct-sub">
+                                        <t t-if="k.breakeven_day">Se cubrió el día <t t-esc="k.breakeven_day"/>: desde ahí lo que queda es ganancia.</t>
+                                        <t t-else="">Todavía no se cubrió: faltan <t t-esc="money(k.breakeven - k.ventas)"/> de venta.</t>
+                                    </div>
+                                </t>
+                                <div t-else="" class="ct-sub">Sin datos suficientes para calcularlo.</div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-6">
+                            <div class="ct-card">
+                                <div class="ct-label">Pedidos confirmados sin facturar</div>
+                                <div><b t-esc="money(k.pending_amount)"/> en <t t-esc="k.pending_count"/> pedidos</div>
+                                <div class="ct-sub">Todavía no cuentan como venta en la ganancia.</div>
+                                <div class="ct-sub mt-2" t-if="d.last_expense_date">
+                                    Último gasto cargado: <t t-esc="shortDate(d.last_expense_date)"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Aviso de estimados -->
+                    <div t-if="d.estimated.length" class="alert alert-warning">
+                        <b>Hay <t t-esc="money(k.missing)"/> de gastos estimados</b> que todavía no se cargaron
+                        (promedio de los últimos 3 meses):
+                        <t t-foreach="d.estimated" t-as="e" t-key="e.label">
+                            <span><t t-esc="e.label"/> <t t-esc="money(e.missing)"/><t t-if="!e_last">; </t></span>
+                        </t>.
+                    </div>
+
+                    <!-- Ventas por día -->
+                    <div class="ct-card mb-3" style="height:auto">
+                        <div class="ct-label mb-2">Ventas por día</div>
+                        <div class="ct-bars">
+                            <t t-foreach="d.daily" t-as="day" t-key="day.date">
+                                <div class="ct-bar-col" t-att-title="day.day + ': ' + money(day.amount)">
+                                    <div t-attf-class="ct-bar {{ day.weekday &gt;= 5 ? 'ct-weekend' : '' }}"
+                                         t-attf-style="height: {{ day.pct }}%"/>
+                                    <div class="ct-bar-day" t-esc="day.day"/>
+                                </div>
+                            </t>
+                        </div>
+                    </div>
+
+                    <!-- Cascada -->
+                    <div class="ct-card" style="height:auto">
+                        <div class="ct-label mb-2">De la venta a la ganancia</div>
+                        <table class="ct-table">
+                            <thead>
+                                <tr>
+                                    <th>Concepto</th>
+                                    <th class="ct-num">Cargado</th>
+                                    <th class="ct-num" t-if="d.is_current">Falta cargar (estimado)</th>
+                                    <th class="ct-num">% de ventas</th>
+                                    <th class="ct-num"><t t-esc="d.prev_month_label"/> completo</th>
+                                    <th class="ct-num">Último</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <t t-foreach="d.lines" t-as="line" t-key="line.key">
+                                    <tr t-if="line.kind === 'head'" class="ct-head">
+                                        <td t-att-colspan="d.is_current ? 6 : 5" t-esc="line.label"/>
+                                    </tr>
+                                    <tr t-elif="line.kind === 'row'" class="ct-row" t-on-click="() => this.openLine(line)">
+                                        <td><t t-if="line.plus">+ </t><t t-esc="line.label"/></td>
+                                        <td class="ct-num" t-esc="money(line.amount)"/>
+                                        <td class="ct-num ct-est" t-if="d.is_current">
+                                            <t t-if="line.missing &gt; 0" t-esc="money(line.missing)"/>
+                                        </td>
+                                        <td class="ct-num" t-esc="pct(line.pct)"/>
+                                        <td class="ct-num text-muted" t-esc="money(line.prev)"/>
+                                        <td class="ct-num text-muted" t-esc="shortDate(line.last_date)"/>
+                                    </tr>
+                                    <tr t-else="" t-attf-class="ct-total {{ line.key === 't_neto' ? 'ct-final' : '' }} {{ line.account_ids.length ? 'ct-row' : '' }}"
+                                        t-on-click="() => this.openLine(line)">
+                                        <td>
+                                            <t t-esc="line.label"/>
+                                            <span class="ct-hint" t-if="line.hint" t-esc="line.hint"/>
+                                        </td>
+                                        <td t-attf-class="ct-num {{ line.amount &lt; 0 ? 'text-danger' : '' }}" t-esc="money(line.amount)"/>
+                                        <td t-if="d.is_current"/>
+                                        <td class="ct-num" t-esc="pct(line.pct)"/>
+                                        <td class="ct-num text-muted" t-esc="money(line.prev)"/>
+                                        <td/>
+                                    </tr>
+                                </t>
+                            </tbody>
+                        </table>
+                        <div class="ct-sub mt-2">
+                            Tocá un renglón para ver los movimientos contables que lo forman.
+                            Los totales incluyen lo estimado; la columna "Cargado" de cada rubro, no.
+                        </div>
+                    </div>
+                </t>
+            </div>
+        </div>
+    </t>
+</templates>
