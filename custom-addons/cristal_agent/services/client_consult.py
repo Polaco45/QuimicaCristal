@@ -247,7 +247,28 @@ def site_matches(site, name):
     return bool(own) and distinctive and all(w in tokens for w in own)
 
 
-def find_site(env, company, scope, site):
+def linked_accounts(env, draft):
+    """Empresas para las que pide quien escribe: la suya y las de las cotizaciones que ya se
+    armaron desde este mismo chat (Magda es contacto de Arena Club y también pide para A2).
+    Una sola = el caso común."""
+    found = draft.partner_id.commercial_partner_id.sudo()
+    Draft = env['cristal.agent.client.draft'].sudo()
+    if draft.channel_id:
+        key = [('channel_id', '=', draft.channel_id.id)]
+    elif draft.mobile_number:
+        key = [('mobile_number', '=', draft.mobile_number)]
+    else:
+        return found
+    since = fields.Datetime.now() - timedelta(days=180)
+    for other in Draft.search(key + [('id', '!=', draft.id or 0), ('order_id', '!=', False),
+                                     ('create_date', '>=', since)], order='id desc', limit=40):
+        for order in (other.order_id | other.extra_order_ids):
+            if order.state != 'cancel':
+                found |= order.partner_id.commercial_partner_id
+    return found
+
+
+def find_site(env, company, scope, site, linked=None):
     """Para quién es el pedido cuando el mensaje lo nombra. Devuelve (último pedido de ese
     lugar o vacío, contacto de ese lugar o vacío, 'own' | 'company' | 'other' | '').
 
@@ -281,6 +302,19 @@ def find_site(env, company, scope, site):
             and site_matches(site, p.name))
         if len(kids) == 1:
             return SO, kids, 'company'
+    # v1.94 — Primero las otras cuentas para las que este contacto YA pidió: ahí alcanza con
+    # una palabra («para A2», «para Arena»).
+    if linked:
+        others = (linked - company) if company else linked
+        known = others.filtered(lambda c: site_matches(site, c.name))
+        if len(known) == 1:
+            order = SO.search([('partner_id', 'child_of', known.id)] + done,
+                              order='date_order desc', limit=1)
+            return order, known, 'other'
+        if (company and company in linked and len(linked) > 1
+                and site_matches(site, company.name)):
+            order = SO.search(scope + done, order='date_order desc', limit=1)
+            return order, company, 'own'
     # Otra cuenta: solo si el nombre apunta a UNA sola empresa.
     # Con una sola palabra («cocina», «Fede») no se salta a otra empresa.
     words = [t for t in _site_tokens(site) if not t.isdigit() and len(t) >= 4]
@@ -625,6 +659,23 @@ def client_context(env, draft, with_catalog=False):
                          + ' | '.join(n[:40] for n in names[:45]))
     except Exception:  # noqa: BLE001
         _logger.exception("Borradores de empresas: no pude listar las sedes")
+    # v1.94 — Joaco (01/12/2026): «tiene que entender que esa persona escribe para A2 y
+    # para Arena»; si no queda claro para cuál es, se le pregunta al cliente.
+    try:
+        accounts = linked_accounts(env, draft)
+        if len(accounts) > 1:
+            names = ' | '.join(a.name for a in accounts)
+            lines.append(
+                f"OJO — ESTE CONTACTO PIDE PARA MÁS DE UNA CUENTA: {names}. Si el mensaje dice "
+                f"para cuál es, poné ese nombre (exacto, de esta lista) en sede; si nombra dos, "
+                f"cada renglón con la suya. Si es un pedido y NO dice para cuál, no lo asumas "
+                f"por pedidos anteriores: cargá los items sin sede y que el borrador se lo "
+                f"pregunte de forma cerrada («¿Esto es para {accounts[0].name} o para "
+                f"{accounts[1].name}?»). Si en este mensaje CONTESTA esa pregunta por un pedido "
+                f"que mandó antes (está en los últimos mensajes del chat), es tipo pedido: "
+                f"tomá los renglones de aquel mensaje y poné la cuenta en sede.")
+    except Exception:  # noqa: BLE001
+        _logger.exception("Borradores de empresas: no pude ver las cuentas del contacto")
     if len(by_site) > 1:
         for so in list(by_site.values())[:(30 if has_images else 4)]:
             if so in orders:
@@ -754,6 +805,10 @@ SYSTEM = (
     "- pedido: seguí el CRITERIO PARA PASAR PEDIDOS. Confirmá que lo tomaste; preguntale al "
     "cliente solo lo que ese criterio deja sin resolver. No prometas día ni hora de entrega "
     "ni des el total.\n"
+    "- Armá cada borrador como si fuera a salir SOLO, sin que Joaco lo toque: lo que falta "
+    "para cerrar se lo preguntás al CLIENTE en el mismo borrador (para qué cuenta es, cuál "
+    "de dos productos, qué cantidad), de forma cerrada. La nota para Joaco informa lo que "
+    "resolviste; no le deja a él preguntas que puede contestar el cliente.\n"
     "- ESTRUCTURA DE ATENCIÓN (sos un vendedor, no un contestador). Antes de escribir, "
     "ubicá en qué momento está la conversación mirando ÚLTIMOS MENSAJES DEL CHAT, y que el "
     "borrador haga avanzar la venta un paso:\n"
