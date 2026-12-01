@@ -384,8 +384,8 @@ class CristalAgentClientDraft(models.Model):
         except Exception:  # noqa: BLE001
             _logger.exception("Borradores de empresas: no pude buscar la cuenta nombrada")
             return verdict, products
-        if where not in ('other', 'company') or not order or not partner \r
-                or partner == self.partner_id:
+        if (where not in ('other', 'company') or not order or not partner
+                or partner == self.partner_id):
             return verdict, products
         writer, original = self.partner_id.name or '', self.partner_id
         try:
@@ -1544,6 +1544,8 @@ class CristalAgentClientDraft(models.Model):
                       and not cc.site_matches("Dispensario 2", "Dispensario 12")
                       and cc.site_matches("A2 Padel Indoor: Sarmiento 1989",
                                           "Administración A2PadelIndoor")
+                      and cc.site_matches("A2 Padel Indoor: Sarmiento 1989", "Complejo A2")
+                      and not cc.site_matches("A2 Padel Indoor", "Complejo Arena Club")
                       and not cc.site_matches("Fede", "Centro De Dia Proyectar S.A.S"))
 
                 # 9) Una persona escribió en el chat: por un rato no se arman borradores.

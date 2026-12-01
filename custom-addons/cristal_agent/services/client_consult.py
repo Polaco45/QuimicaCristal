@@ -229,7 +229,15 @@ def site_matches(site, name):
            for t in tokens):
         return True
     a, b = _squash(re.split(r'[:\n]', str(site), maxsplit=1)[0]), _squash(name)
-    return len(a) >= 6 and a in b
+    if len(a) >= 6 and a in b:
+        return True
+    # Al revés: el nombre de Odoo es más corto que lo que escribió («Complejo A2» y el
+    # cliente dice «A2 Padel Indoor»). Vale si el nombre tiene algo distintivo: dos
+    # palabras, o una con número.
+    own = [w for w in re.findall(r'[a-z]+\d+[a-z]*|\d+|[a-z]{3,}', target)
+           if w not in _SITE_STOP]
+    distinctive = len(own) >= 2 or any(re.search(r'[a-z]\d|\d[a-z]', w) for w in own)
+    return bool(own) and distinctive and all(w in tokens for w in own)
 
 
 def find_site(env, company, scope, site):
@@ -271,14 +279,16 @@ def find_site(env, company, scope, site):
     words = [t for t in _site_tokens(site) if not t.isdigit() and len(t) >= 4]
     if not words or len(_site_tokens(site)) < 2:
         return SO, Partner, ''
-    longest = max(words, key=len)
-    found = Partner.search([('name', 'ilike', longest), ('active', '=', True)], limit=60)
-    if len(found) < 1:
-        sq = _squash(re.split(r'[:\n]', str(site), maxsplit=1)[0])
-        if len(sq) >= 6:
-            found = Partner.search([('name', 'ilike', sq[:12])], limit=60)
+    found = Partner
+    for token in sorted(set(_site_tokens(site)), key=len, reverse=True)[:4]:
+        if token.isdigit() or len(token) < 2:
+            continue
+        found |= Partner.search([('name', 'ilike', token), ('active', '=', True)], limit=80)
     found = found.filtered(lambda p: site_matches(site, p.name))
-    companies = found.mapped('commercial_partner_id')
+    # Primero las empresas cuyo PROPIO nombre coincide; si no, las de un contacto que coincide
+    # (una misma administración puede figurar en dos empresas: ahí no se adivina).
+    direct = found.filtered(lambda p: p == p.commercial_partner_id)
+    companies = direct if len(direct) == 1 else found.mapped('commercial_partner_id')
     if len(companies) != 1 or companies == company:
         return SO, Partner, ''
     target = found.filtered(lambda p: p == companies)[:1] or found[:1]
@@ -298,6 +308,20 @@ def resolve_partner(env, partner, number):
     tail = pc.digits(number)[-10:]
     if len(tail) < 10:
         return partner
+    # v1.93 — Un mismo celular cargado en muchas direcciones de entrega (la encargada de una
+    # cooperativa figura en cada dispensario): quien escribe es la PERSONA de contacto con
+    # ese número, no una de las sedes elegida al azar.
+    try:
+        if partner and partner.parent_id and partner.type in ('delivery', 'invoice', 'other'):
+            people = Partner.search([
+                ('parent_id', 'child_of', partner.commercial_partner_id.id),
+                ('type', '=', 'contact'), ('is_company', '=', False),
+                '|', ('mobile', '!=', False), ('phone', '!=', False)], limit=80).filtered(
+                lambda p: tail in (pc.digits(p.phone) + ' ' + pc.digits(p.mobile)))
+            if len(people) == 1:
+                return people
+    except Exception:  # noqa: BLE001
+        _logger.exception("Borradores de empresas: no pude buscar la persona de contacto")
     SO = env['sale.order'].sudo()
     if partner and (partner.parent_id or partner.is_company
                     or SO.search_count([('partner_id', 'child_of', partner.id)], limit=1)):
@@ -595,7 +619,7 @@ def client_context(env, draft, with_catalog=False):
     except Exception:  # noqa: BLE001
         _logger.exception("Borradores de empresas: no pude listar las sedes")
     if len(by_site) > 1:
-        for so in list(by_site.values())[:(10 if has_images else 4)]:
+        for so in list(by_site.values())[:(30 if has_images else 4)]:
             if so in orders:
                 where = so.partner_shipping_id.name or 'sin nombre'
                 lines.append(f"(El pedido {so.name} de arriba es el último de la sede «{where}».)")
