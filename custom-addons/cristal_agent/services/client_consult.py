@@ -225,8 +225,11 @@ def site_matches(site, name):
         return False
     target = _plain_norm(name)
     words = set(re.findall(r'[a-z]+\d+[a-z]*|\d+|[a-z]{3,}', target))
-    if all((t in words) if t.isdigit() else (t in words or any(w.startswith(t) for w in words))
-           for t in tokens):
+    # Un número corto es el de la sede (Dispensario 12) y tiene que estar; uno largo es la
+    # altura de la calle (Sarmiento 1989) y puede no figurar en el nombre.
+    if (all((t in words or len(t) >= 3) if t.isdigit()
+                else (t in words or any(w.startswith(t) for w in words)) for t in tokens)
+            and any(not t.isdigit() for t in tokens)):
         return True
     a, b = _squash(re.split(r'[:\n]', str(site), maxsplit=1)[0]), _squash(name)
     if len(a) >= 6 and a in b:

@@ -1287,12 +1287,13 @@ class CristalAgentClientDraft(models.Model):
                     Draft.cron_process()
                     return Draft.search([('channel_id', '=', channel.id)], order='id desc', limit=1)
 
-                # 1) Consulta: borrador pendiente, solo en pantalla (sin WhatsApp a Joaco).
+                # 1) Consulta: borrador pendiente; desde 1.93 también se le avisa a Joaco.
                 box.update(tipo='consulta', items=[])
                 d1 = client_says("Hola, tienen cera para pisos de goma?")
                 check("consulta: queda esperando el OK", d1.state == 'pending', d1.state)
-                check("consulta: no le suena el teléfono a Joaco",
-                      d1.notify_via == 'screen' and not box['owner'], (d1.notify_via, box['owner']))
+                check("consulta: también se le avisa a Joaco",
+                      d1.notify_via == 'whatsapp' and bool(box['owner']), d1.notify_via)
+                box['owner'] = []
                 check("nada sale al cliente sin OK", not box['sent'], box['sent'])
                 d1.action_send()
                 check("botón Enviar: sale el borrador", d1.state == 'sent'
