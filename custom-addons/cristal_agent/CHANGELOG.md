@@ -7,6 +7,17 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.95.0] — 2026-12-01
+
+### Changed — Empresas, camino a la autonomía (etapa 1): facturas y pagos resueltos
+Joaco: "si te piden una factura, que puedas resolver todo con inteligencia". El borrador ya no
+dice «ya te la paso» cuando el dato está en Odoo: ve las facturas y notas de crédito emitidas
+de la cuenta, el saldo, los pedidos sin facturar y los datos para transferir (parámetro
+`cristal_agent.client_draft_transfer_data`). Si piden una factura, va el PDF adjunto
+(`invoice_ids`, `cc.invoice_pdf`, `pc.wa_send(attachments=)`); si preguntan cuánto deben, el
+saldo detallado y el alias; si mandan un comprobante, queda en la ficha con la foto y una tarea
+para quien verifica cobros (`_log_receipt`). Sigue saliendo con el OK de Joaco.
+
 ## [18.0.1.94.0] — 2026-12-01
 
 ### Changed — Empresas: un contacto que pide para más de una cuenta
