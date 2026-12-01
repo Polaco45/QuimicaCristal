@@ -1171,7 +1171,7 @@ class CristalAgentClientDraft(models.Model):
 
     # ───────────────────────── prueba sin enviar ─────────────────────────
     @api.model
-    def preview_draft(self, mobile_number, text):
+    def preview_draft(self, mobile_number, text, attachment_ids=None):
         """Arma el borrador que saldría para ese celular y ese texto, con el contexto real y
         una llamada real a Claude. No guarda nada y no manda nada."""
         self._check_admin()
@@ -1190,7 +1190,16 @@ class CristalAgentClientDraft(models.Model):
                     'partner_id': partner.id or False,
                     'mobile_number': mobile_number, 'incoming_text': text,
                     'last_inbound_at': fields.Datetime.now()})
+                if attachment_ids:
+                    draft.image_attachment_ids = [(6, 0, [int(a) for a in attachment_ids])]
                 verdict, products = cc.build_draft(env, config, draft)
+                verdict, products = draft._retarget(config, verdict, products)
+                scope = draft._order_scope()
+                where = {}
+                for site, _sub in cc.split_by_site(verdict):
+                    if site:
+                        o, p, w = cc.find_site(env, draft.client_id, scope, site)
+                        where[site] = [w or 'no reconocida', p.display_name or '', o.name or '']
                 matched, unknown = cc.split_items(verdict, products)
                 out = {'quien': draft.client_name, 'tipo': verdict.get('tipo'),
                        'responder': bool(verdict.get('responder')),
@@ -1201,6 +1210,9 @@ class CristalAgentClientDraft(models.Model):
                            f"{q:g} x {p.display_name}"
                            for p, q in cc.split_items(sub, products)[0]]
                            for site, sub in cc.split_by_site(verdict)},
+                       'destino': where,
+                       'sugeridos': verdict.get('sugeridos') or [],
+                       'suma_al_anterior': bool(verdict.get('suma_al_anterior')),
                        'sin_identificar': unknown,
                        'contexto': cc.client_context(env, draft)[0],
                        'costo_usd': draft.cost_usd}
