@@ -1645,8 +1645,15 @@ def auto_text(draft, sent):
            f"Le mandé: «{sent[:500]}»")
     orders = draft.order_id | draft.extra_order_ids
     for order in orders:
-        out += (f"\nCotización {order.name} ({_money(order.amount_total)}) armada en borrador: "
-                f"falta que la confirmes.")
+        if order.state in ('sale', 'done'):
+            out += (f"\nPedido {order.name} ({_money(order.amount_total)}) CONFIRMADO solo: "
+                    f"pasó la lista de control.")
+        else:
+            out += (f"\nCotización {order.name} ({_money(order.amount_total)}) armada en "
+                    f"borrador: falta que la confirmes.")
+    why = getattr(draft, 'confirm_block', False)
+    if why and any(o.state not in ('sale', 'done') for o in orders):
+        out += f"\nNo la confirmé solo porque: {why}"
     if draft.invoice_ids:
         out += "\nAdjunté: " + ', '.join(draft.invoice_ids.mapped('name'))
     if draft.receipt_logged:

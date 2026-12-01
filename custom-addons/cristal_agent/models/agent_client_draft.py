@@ -75,6 +75,7 @@ class CristalAgentClientDraft(models.Model):
     resolution = fields.Char("Resultado")
     auto_sent = fields.Boolean("Salió solo", default=False, index=True)
     auto_block = fields.Char("Por qué no salió solo")
+    confirm_block = fields.Char("Por qué no se confirmó solo")
     cost_usd = fields.Float("Costo (US$)", digits=(10, 4))
     attempts = fields.Integer("Intentos fallidos", default=0)
     direction = fields.Selection([('in', 'Respuesta a un cliente'),
@@ -469,6 +470,84 @@ class CristalAgentClientDraft(models.Model):
                 if mark in note:
                     return f"la cotización tiene un aviso («{mark}»)"
         return ''
+
+    def _confirm_block(self, config, order):
+        """v1.98 — Por qué esta cotización NO se confirma sola ('' = se confirma). Reglas
+        fijas sobre datos de Odoo; el modelo no interviene."""
+        self.ensure_one()
+        if not getattr(config, 'client_draft_confirm_enabled', False):
+            return "la confirmación automática está apagada"
+        if order.state not in ('draft', 'sent'):
+            return f"la cotización está en estado {order.state}"
+        note = (self.note or '').lower()
+        if 'falta stock' in note:
+            return "falta stock de algo: se le ofreció una alternativa al cliente"
+        if self.unmatched_text:
+            return "hay renglones sin identificar"
+        if self.suggested_text:
+            return "se le ofreció un opcional: se confirma cuando conteste"
+        company = order.partner_id.commercial_partner_id
+        SO = self.env['sale.order'].sudo()
+        scope = [('partner_shipping_id', '=', order.partner_shipping_id.id)]
+        done = [('state', 'in', ('sale', 'done')), ('id', '!=', order.id)]
+        past = SO.search(scope + done, order='date_order desc', limit=6)
+        if len(past) < 2:
+            # La sede pide poco: se compara con toda la empresa.
+            past = SO.search([('partner_id', 'child_of', company.id)] + done,
+                             order='date_order desc', limit=6)
+        need = max(1, config.client_draft_confirm_min_orders or 0)
+        if len(past) < need:
+            return f"la cuenta tiene menos de {need} pedidos confirmados"
+        usual = sum(past.mapped('amount_total')) / len(past)
+        factor = config.client_draft_confirm_factor or 1.5
+        if usual and order.amount_total > usual * factor:
+            return (f"el total ({cc._money(order.amount_total)}) supera {factor:g} veces su "
+                    f"pedido habitual ({cc._money(usual)})")
+        # Cantidades: ningún renglón puede duplicar lo máximo que llevó de ese producto.
+        since = fields.Datetime.now() - timedelta(days=365)
+        for line in order.order_line.filtered(
+                lambda l: not l.display_type and l.product_id.type != 'service'):
+            old = self.env['sale.order.line'].sudo().search([
+                ('order_id.partner_id', 'child_of', company.id),
+                ('order_id.state', 'in', ('sale', 'done')),
+                ('order_id.date_order', '>=', since), ('order_id', '!=', order.id),
+                ('product_id', '=', line.product_id.id)], limit=40)
+            name = (line.product_id.display_name or '')[:40]
+            if not old:
+                return f"producto que la cuenta no llevó en el último año: {name}"
+            top = max(old.mapped('product_uom_qty'))
+            if line.product_uom_qty > top * 2:
+                return (f"cantidad inusual de {name}: pide {line.product_uom_qty:g} y lo "
+                        f"máximo que llevó fue {top:g}")
+        if config.client_draft_confirm_block_overdue:
+            st = cc.account_statement(self.env, company)
+            if st['overdue'] > 1:
+                return f"la cuenta tiene {cc._money(st['overdue'])} vencido"
+        return ''
+
+    def _auto_confirm(self, config):
+        """Confirma las cotizaciones de este borrador que pasan la lista de control. Deja
+        en `confirm_block` el motivo de las que no."""
+        self.ensure_one()
+        if self.kind != 'pedido':
+            return False
+        orders = (self.order_id | self.extra_order_ids).sudo()
+        reasons, done = [], self.env['sale.order']
+        for order in orders:
+            why = self._confirm_block(config, order)
+            if why:
+                reasons.append(f"{order.name}: {why}" if len(orders) > 1 else why)
+                continue
+            order.with_context(from_cristal_agent=True).action_confirm()
+            try:
+                order.message_post(
+                    body=_("Confirmado solo por el agente de empresas (%s): pasó la lista de "
+                           "control.") % self.name, subtype_xmlid='mail.mt_note')
+            except Exception:  # noqa: BLE001
+                _logger.exception("Borradores de empresas: no pude dejar la nota en %s", order.name)
+            done |= order
+        self.confirm_block = '; '.join(reasons)[:250] or False
+        return bool(done)
 
     def _auto_send(self, config):
         """Manda el borrador sin esperar el OK. Si no sale, queda esperando como siempre."""
@@ -1027,6 +1106,17 @@ class CristalAgentClientDraft(models.Model):
             # El WhatsApp ya salió: que quede asentado pase lo que pase después.
             self.env.cr.commit()
         if auto:
+            # v1.98 — etapa 3: el pedido que pasa la lista de control se confirma solo.
+            try:
+                with self.env.cr.savepoint():
+                    self._auto_confirm(config)
+                if test is None:
+                    self.env.cr.commit()
+            except Exception:  # noqa: BLE001
+                if test is not None:
+                    raise
+                _logger.exception("Borradores de empresas: no pude confirmar solo %s", self.name)
+                self.confirm_block = "falló la confirmación automática: confirmalo a mano"
             # Con una cotización para confirmar el aviso sale siempre; lo demás, si Joaco
             # tiene el chat abierto (si no, lo ve en la pantalla).
             cc.tell_owner(self.env, config, cc.auto_text(self, text),
@@ -1767,6 +1857,36 @@ class CristalAgentClientDraft(models.Model):
                 check("dos cuentas: si nombra las dos, un pedido por cuenta",
                       len(two) == 2 and set(two.mapped('partner_id').ids) == {club.id, padel.id},
                       two.mapped('partner_id.name'))
+                # 2g) v1.98 — Etapa 3: la lista de control para confirmar solo.
+                was_conf = config.client_draft_confirm_enabled
+                config.write({'client_draft_confirm_enabled': False,
+                              'client_draft_confirm_min_orders': 1,
+                              'client_draft_confirm_factor': 3,
+                              'client_draft_confirm_block_overdue': True})
+                d_conf = magda_draft()
+                d_conf.kind = 'pedido'
+                d_conf._build_order(config, {'items': [one('Zzarena')]}, [prod])
+                q_ok = d_conf.order_id
+                check("confirmar: apagado no confirma nada",
+                      'apagada' in d_conf._confirm_block(config, q_ok))
+                config.client_draft_confirm_enabled = True
+                check("confirmar: un pedido habitual de una cuenta conocida pasa",
+                      d_conf._confirm_block(config, q_ok) == '',
+                      d_conf._confirm_block(config, q_ok))
+                q_ok.order_line.filtered(lambda l: l.product_id == prod)[:1].product_uom_qty = 50
+                check("confirmar: una cantidad o un total fuera de lo habitual no pasa",
+                      d_conf._confirm_block(config, q_ok) != '',
+                      d_conf._confirm_block(config, q_ok))
+                q_ok.order_line.filtered(lambda l: l.product_id == prod)[:1].product_uom_qty = 2
+                d_conf.note = 'falta stock de Detergente (pide 2, hay 0)'
+                check("confirmar: con falta de stock espera al cliente",
+                      'stock' in d_conf._confirm_block(config, q_ok))
+                d_conf.note = False
+                d_conf._auto_confirm(config)
+                check("confirmar: el pedido que pasa queda confirmado",
+                      q_ok.state == 'sale' and not d_conf.confirm_block,
+                      (q_ok.state, d_conf.confirm_block))
+                config.client_draft_confirm_enabled = was_conf
                 ask = magda_draft()._which_account()
                 check("dos cuentas: si no dice para cuál, se le pregunta al cliente",
                       'Zzarena' in ask and 'Zzp2' in ask and ask.endswith('?'), ask)

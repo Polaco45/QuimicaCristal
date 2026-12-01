@@ -296,6 +296,10 @@
                                 <field name="client_draft_auto_pago" invisible="not client_draft_auto_enabled"/>
                                 <field name="client_draft_auto_derivar" invisible="not client_draft_auto_enabled"/>
                                 <field name="client_draft_auto_consulta" invisible="not client_draft_auto_enabled"/>
+                                <field name="client_draft_confirm_enabled" invisible="not client_draft_auto_enabled"/>
+                                <field name="client_draft_confirm_factor" invisible="not client_draft_confirm_enabled"/>
+                                <field name="client_draft_confirm_min_orders" invisible="not client_draft_confirm_enabled"/>
+                                <field name="client_draft_confirm_block_overdue" invisible="not client_draft_confirm_enabled"/>
                                 <field name="client_draft_wait_seconds"/>
                                 <field name="client_draft_quiet_hours"/>
                                 <field name="client_draft_outbound_enabled"/>
