@@ -7,6 +7,17 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.94.0] — 2026-12-01
+
+### Changed — Empresas: un contacto que pide para más de una cuenta
+Joaco: "con A2 tiene que entender que esa persona escribe para A2 y para Arena… le pregunta
+[al cliente]… hay que ir llevándolo a la autonomía". Las cuentas de un contacto son la suya y
+las de las cotizaciones ya armadas desde su chat (`cc.linked_accounts`). Si el mensaje nombra
+una («para A2», «para Arena»), el pedido va a esa; si nombra dos, un pedido por cuenta; si no
+dice para cuál, no se asume por pedidos anteriores: el borrador le pregunta al cliente de forma
+cerrada y la cotización se arma cuando conteste (`_which_account`). Criterio general del
+prompt: cada borrador se arma como si fuera a salir solo.
+
 ## [18.0.1.93.0] — 2026-12-01
 
 ### Changed — Empresas en modo borrador: refuerzo completo (pedido de Joaco)

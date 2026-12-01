@@ -345,6 +345,7 @@ class CristalAgentClientDraft(models.Model):
                 rec._close('superseded', f"Reemplazado por {self.name}.")
         self._transcribe_audios(config)
         verdict, products = cc.build_draft(self.env, config, self)
+        named = any(isinstance(i, dict) and i.get('sede') for i in (verdict.get('items') or []))
         verdict, products = self._retarget(config, verdict, products)
         text = (verdict.get('borrador') or '').strip()
         kind = verdict.get('tipo') if verdict.get('tipo') in dict(cc.KINDS) else 'otro'
@@ -355,7 +356,16 @@ class CristalAgentClientDraft(models.Model):
                         'resolution': "El mensaje no pide respuesta."})
             return
         self.draft_text = text
-        if kind == 'pedido':
+        # v1.94 — Pide para más de una cuenta y no dice para cuál: se le pregunta al cliente
+        # y la cotización se arma cuando conteste (no se asume por un pedido anterior).
+        ask = self._which_account() if (kind == 'pedido' and not named) else ''
+        if ask:
+            accounts = cc.linked_accounts(self.env, self)
+            if not all(cc._plain_norm(a.name) in cc._plain_norm(text) for a in accounts[:2]):
+                self.draft_text = (text.rstrip() + ' ' + ask).strip()
+            self.note = ("Pide para más de una cuenta y no dice para cuál: se lo pregunto y "
+                         "armo la cotización cuando conteste. " + (self.note or ''))[:250]
+        if kind == 'pedido' and not ask:
             try:
                 with self.env.cr.savepoint():
                     self._build_order(config, verdict, products)
@@ -368,6 +378,23 @@ class CristalAgentClientDraft(models.Model):
                              + (self.note or ''))[:250]
         self._ask_owner(config)
 
+    def _find_site(self, site, scope=None):
+        """Para quién es el pedido que nombra el mensaje, contando las otras cuentas para las
+        que este contacto ya pidió."""
+        self.ensure_one()
+        return cc.find_site(self.env, self.client_id, scope or self._order_scope(), site,
+                            linked=cc.linked_accounts(self.env, self))
+
+    def _which_account(self):
+        """v1.94 — Si quien escribe pide para más de una cuenta y el pedido no dice para
+        cuál es, la pregunta cerrada que hay que hacerle. Vacío si no hay duda."""
+        self.ensure_one()
+        accounts = cc.linked_accounts(self.env, self)
+        if len(accounts) < 2:
+            return ''
+        names = [a.name for a in accounts[:3]]
+        return "¿Este pedido es para " + ' o para '.join(names) + "?"
+
     def _retarget(self, config, verdict, products):
         """v1.93 — El mensaje dice que el pedido es para OTRA cuenta u otra sede con pedidos
         propios (Magda escribe por Arena Club: «tengo un pedido para A2 Padel Indoor»). El
@@ -379,8 +406,7 @@ class CristalAgentClientDraft(models.Model):
         if len(groups) != 1 or not groups[0][0] or not self.partner_id:
             return verdict, products
         try:
-            order, partner, where = cc.find_site(
-                self.env, self.client_id, self._order_scope(), groups[0][0])
+            order, partner, where = self._find_site(groups[0][0])
         except Exception:  # noqa: BLE001
             _logger.exception("Borradores de empresas: no pude buscar la cuenta nombrada")
             return verdict, products
@@ -436,7 +462,7 @@ class CristalAgentClientDraft(models.Model):
             matched, unknown = cc.split_items(verdict, products)
             self.unmatched_text = '\n'.join(unknown) or False
             site = groups[0][0] if groups else ''
-            hit = cc.find_site(self.env, self.client_id, scope, site) if site else None
+            hit = self._find_site(site, scope) if site else None
             if site and not (hit and hit[2]):
                 hit = None      # no es una sede ni una cuenta: pedido común, con aviso
             # v1.93 — «me agregás 5 rejillas»: se suma a la cotización que ya se le armó.
@@ -468,7 +494,7 @@ class CristalAgentClientDraft(models.Model):
         # una cooperativa pasa los pedidos de todos los dispensarios) u otra cuenta.
         real, loose, hits = [], [], {}
         for site, sub in groups:
-            hit = cc.find_site(self.env, self.client_id, scope, site) if site else None
+            hit = self._find_site(site, scope) if site else None
             if hit and hit[2]:
                 hits[site] = hit
                 real.append((site, sub))
@@ -1198,7 +1224,7 @@ class CristalAgentClientDraft(models.Model):
                 where = {}
                 for site, _sub in cc.split_by_site(verdict):
                     if site:
-                        o, p, w = cc.find_site(env, draft.client_id, scope, site)
+                        o, p, w = draft._find_site(site, scope)
                         where[site] = [w or 'no reconocida', p.display_name or '', o.name or '']
                 matched, unknown = cc.split_items(verdict, products)
                 out = {'quien': draft.client_name, 'tipo': verdict.get('tipo'),
@@ -1442,6 +1468,47 @@ class CristalAgentClientDraft(models.Model):
                 d_sites._discard("autotest")
                 check("sedes: al descartar se cancelan todas las cotizaciones",
                       all(o.state == 'cancel' for o in both), both.mapped('state'))
+                # 2e) v1.94 — Un mismo contacto pide para dos CUENTAS (Magda: A2 y Arena Club).
+                club = env['res.partner'].create({'name': 'Complejo Zzarena Autotest',
+                                                  'is_company': True})
+                padel = env['res.partner'].create({'name': 'Complejo Zzp2 Autotest',
+                                                   'is_company': True})
+                magda = env['res.partner'].create({'name': 'Magda Autotest', 'parent_id': club.id,
+                                                   'email': 'magda@autotest.invalid'})
+                for acc in (club, padel):
+                    env['sale.order'].create({
+                        'partner_id': acc.id,
+                        'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 1})],
+                    }).write({'state': 'sale'})
+
+                def magda_draft():
+                    return Draft.create({
+                        'wa_account_id': account.id, 'partner_id': magda.id,
+                        'mobile_number': '+5493580000056', 'incoming_text': 'pedido',
+                        'last_inbound_at': fields.Datetime.now()})
+
+                def one(sede):
+                    return {'texto': '2 detergente', 'cantidad': 2, 'product_id': prod.id,
+                            'sede': sede}
+                d_a = magda_draft()
+                check("dos cuentas: sin pedidos previos no hay nada que preguntar",
+                      d_a._which_account() == '', d_a._which_account())
+                d_a._build_order(config, {'items': [one('Zzp2 Padel Autotest')]}, [prod])
+                check("dos cuentas: el pedido va a la cuenta que nombra el mensaje",
+                      d_a.order_id.partner_id == padel, d_a.order_id.partner_id.name)
+                d_b = magda_draft()
+                d_b._build_order(config, {'items': [one('Zzarena')]}, [prod])
+                check("dos cuentas: si nombra la suya, va a la suya",
+                      d_b.order_id.partner_id == club, d_b.order_id.partner_id.name)
+                d_c = magda_draft()
+                d_c._build_order(config, {'items': [one('Zzp2'), one('Zzarena')]}, [prod])
+                two = d_c.order_id | d_c.extra_order_ids
+                check("dos cuentas: si nombra las dos, un pedido por cuenta",
+                      len(two) == 2 and set(two.mapped('partner_id').ids) == {club.id, padel.id},
+                      two.mapped('partner_id.name'))
+                ask = magda_draft()._which_account()
+                check("dos cuentas: si no dice para cuál, se le pregunta al cliente",
+                      'Zzarena' in ask and 'Zzp2' in ask and ask.endswith('?'), ask)
 
                 # 2e) v1.91 — Un bloque con el nombre de una persona no es una sede: va en el
                 # mismo pedido, debajo de un título (B58: «Fede», «para Lety»).
