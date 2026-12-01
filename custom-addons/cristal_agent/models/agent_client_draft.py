@@ -1709,7 +1709,11 @@ class CristalAgentClientDraft(models.Model):
                 box.update(tipo='pago', items=[], seguro=True,
                            draft='Buenas!! No tenés saldo pendiente.')
                 n_sent = len(box['sent'])
-                d_go = client_says("Hola, cuánto debo?")
+                d_go = Draft.create({
+                    'wa_account_id': account.id, 'partner_id': coop.id,
+                    'mobile_number': '+5493580000058', 'incoming_text': 'Hola, cuánto debo?',
+                    'last_inbound_at': fields.Datetime.now()})
+                d_go._prepare(config)
                 check("solo: una respuesta segura sale sin esperar el OK y se avisa después",
                       d_go.state == 'sent' and d_go.auto_sent
                       and len(box['sent']) == n_sent + 1
