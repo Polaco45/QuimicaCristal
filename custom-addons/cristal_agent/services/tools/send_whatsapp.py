@@ -432,7 +432,11 @@ class SendWhatsApp(AgentTool):
         # cuesta menos que la genérica de marketing y no espera a que conteste la anterior.
         order_ref = order_update_ref(template_text_from_html(body_html))
         utility = order_update_template(env, wa_account_id) if order_ref else None
-        pending = None if utility else recent_unanswered_template(env, partner)
+        # v1.99 — Los avisos al DUEÑO (Joaco) no son un seguimiento a un cliente: que no haya
+        # contestado la plantilla anterior no los frena (del 30/11 al 01/12/2026 no le llegó
+        # ningún aviso de empresas por esto).
+        owner_notice = bool(env.context.get('cristal_owner_notice'))
+        pending = None if (utility or owner_notice) else recent_unanswered_template(env, partner)
         if pending:
             when = to_ar(env, pending.create_date)
             return {
