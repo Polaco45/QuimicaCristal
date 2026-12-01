@@ -1706,6 +1706,17 @@ class CristalAgentClientDraft(models.Model):
                 check("solo: un pedido sin cotización no sale",
                       'cotización' in d_auto._auto_block(config, {'seguro': True}),
                       d_auto._auto_block(config, {'seguro': True}))
+                box.update(tipo='pago', items=[], seguro=True,
+                           draft='Buenas!! No tenés saldo pendiente.')
+                n_sent = len(box['sent'])
+                d_go = client_says("Hola, cuánto debo?")
+                check("solo: una respuesta segura sale sin esperar el OK y se avisa después",
+                      d_go.state == 'sent' and d_go.auto_sent
+                      and len(box['sent']) == n_sent + 1
+                      and any('Contesté solo' in o for o in box['owner']),
+                      (d_go.state, d_go.auto_block, d_go.resolution))
+                box.update(seguro=False)
+                box['owner'] = []
                 config.client_draft_auto_enabled = was_auto
                 # 2e) v1.94 — Un mismo contacto pide para dos CUENTAS (Magda: A2 y Arena Club).
                 club = env['res.partner'].create({'name': 'Complejo Zzarena Autotest',
