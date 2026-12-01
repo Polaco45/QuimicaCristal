@@ -601,6 +601,21 @@ class CristalAgentConfig(models.Model):
         "Empresas: avisar por WhatsApp lo que espera el OK", default=True,
         help="Prendido: todo lo que espera aprobación (pedidos, reclamos, consultas, pagos) "
              "se le avisa a quien aprueba por su chat con Claudio.")
+    # v1.97 — camino a la autonomía, etapa 2: lo seguro sale solo y se avisa después
+    client_draft_auto_enabled = fields.Boolean(
+        "Empresas: contestar solo lo seguro", default=False,
+        help="Prendido: las respuestas que pasan todos los controles salen sin esperar el OK "
+             "y se avisan después. Apagado: todo espera aprobación (modo borrador).")
+    client_draft_auto_pedido = fields.Boolean(
+        "Empresas · solo: acuse de pedidos", default=True,
+        help="Pedido resuelto entero con el historial de la cuenta. La cotización queda en "
+             "borrador: confirmarla sigue siendo manual.")
+    client_draft_auto_pago = fields.Boolean(
+        "Empresas · solo: facturas, saldos y comprobantes", default=True)
+    client_draft_auto_derivar = fields.Boolean(
+        "Empresas · solo: derivar a mayorista o consumidor final", default=True)
+    client_draft_auto_consulta = fields.Boolean(
+        "Empresas · solo: consultas de producto y precio", default=False)
     client_draft_wait_seconds = fields.Integer(
         "Empresas: espera antes de armar el borrador (segundos)", default=45,
         help="Los clientes suelen mandar el pedido en varios mensajes seguidos.")

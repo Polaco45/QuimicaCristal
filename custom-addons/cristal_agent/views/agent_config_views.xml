@@ -291,6 +291,11 @@
                                 <field name="client_draft_owner_user_id"
                                        options="{'no_create': True}"/>
                                 <field name="client_draft_notify_whatsapp"/>
+                                <field name="client_draft_auto_enabled"/>
+                                <field name="client_draft_auto_pedido" invisible="not client_draft_auto_enabled"/>
+                                <field name="client_draft_auto_pago" invisible="not client_draft_auto_enabled"/>
+                                <field name="client_draft_auto_derivar" invisible="not client_draft_auto_enabled"/>
+                                <field name="client_draft_auto_consulta" invisible="not client_draft_auto_enabled"/>
                                 <field name="client_draft_wait_seconds"/>
                                 <field name="client_draft_quiet_hours"/>
                                 <field name="client_draft_outbound_enabled"/>
