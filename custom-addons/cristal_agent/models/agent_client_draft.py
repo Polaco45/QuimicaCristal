@@ -1867,6 +1867,7 @@ class CristalAgentClientDraft(models.Model):
                 d_conf.kind = 'pedido'
                 d_conf._build_order(config, {'items': [one('Zzarena')]}, [prod])
                 q_ok = d_conf.order_id
+                d_conf.note = False      # el producto de prueba no tiene stock cargado
                 check("confirmar: apagado no confirma nada",
                       'apagada' in d_conf._confirm_block(config, q_ok))
                 config.client_draft_confirm_enabled = True
