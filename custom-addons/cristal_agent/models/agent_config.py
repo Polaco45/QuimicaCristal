@@ -598,9 +598,9 @@ class CristalAgentConfig(models.Model):
         'res.users', "Quién aprueba los borradores", ondelete='set null',
         help="Vacío = el dueño configurado arriba (Joaco).")
     client_draft_notify_whatsapp = fields.Boolean(
-        "Empresas: avisar pedidos y reclamos por WhatsApp", default=True,
-        help="Prendido: los pedidos y reclamos se le avisan a quien aprueba por su chat con "
-             "Claudio. Las consultas y pagos esperan solo en la pantalla de borradores.")
+        "Empresas: avisar por WhatsApp lo que espera el OK", default=True,
+        help="Prendido: todo lo que espera aprobación (pedidos, reclamos, consultas, pagos) "
+             "se le avisa a quien aprueba por su chat con Claudio.")
     client_draft_wait_seconds = fields.Integer(
         "Empresas: espera antes de armar el borrador (segundos)", default=45,
         help="Los clientes suelen mandar el pedido en varios mensajes seguidos.")

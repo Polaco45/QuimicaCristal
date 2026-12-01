@@ -34,7 +34,10 @@ KINDS = [('pedido', 'Pedido'), ('consulta', 'Consulta'), ('pago', 'Pago o cuenta
          ('reclamo', 'Reclamo'), ('derivar', 'No es de empresas (derivar)'), ('otro', 'Otro'),
          ('seguimiento', 'Seguimiento nuestro')]
 OUT_TEMPLATE = 'hola_empresas_seguimiento'   # "Hola {{1}}, ¿cómo estás? {{2}}" en la cuenta de empresas
-NOTIFY_KINDS = ('pedido', 'reclamo')     # lo demás espera en la pantalla, sin WhatsApp
+NOTIFY_KINDS = ('pedido', 'reclamo', 'consulta', 'pago', 'derivar', 'otro')
+# v1.93 — Joaco (01/12/2026): «a mí ya ni me escribe». Todo lo que espera su OK se le avisa
+# por WhatsApp; con la ventana cerrada, estos tipos salen igual por plantilla.
+URGENT_KINDS = ('pedido', 'reclamo', 'consulta', 'pago')
 MAYORISTA_NUMBER = '3586091684'
 
 # Lo que una persona del mostrador sabe sin mirar la ficha. Se edita en la configuración
@@ -91,11 +94,12 @@ ORDER_CRITERIA = (
     "una fragancia, talle o color que nunca llevó y no tiene opción obvia. Una sola pregunta, "
     "la que falta.\n"
     "- Las dudas menores y lo que resolviste por historial van en la NOTA para Joaco, nunca "
-    "como pregunta al cliente. Si todo quedó resuelto, el borrador solo confirma: «Buenas!! "
-    "Recibido, ya lo paso. Muchas gracias!».\n"
+    "como pregunta al cliente. Si todo quedó resuelto, el borrador confirma («Buenas!! "
+    "Recibido, ya lo paso.») y sigue la ESTRUCTURA DE ATENCIÓN.\n"
     "- Stock: si de un producto hay menos de lo pedido (columna stock), cargá igual la "
-    "cantidad completa y avisalo en la nota («falta stock de…»). No se lo digas al cliente ni "
-    "cambies el producto por otro.\n"
+    "cantidad completa y avisalo en la nota («falta stock de…»). No cambies el producto "
+    "por otro en los items: la alternativa se le OFRECE al cliente en el borrador (ver "
+    "ESTRUCTURA DE ATENCIÓN) y decide él.\n"
     "- GRANEL: si en el historial la cuenta lleva ese líquido «a granel» (se vende por "
     "litro), es ese y la cantidad son los LITROS: «40 lavandina líquida» = 40 del granel, «20 "
     "lts detergente» = 20 del granel. Un número suelto al lado de un líquido que la cuenta "
@@ -171,6 +175,116 @@ def owner_number(config):
 
 def _money(amount):
     return f"$ {amount:,.0f}".replace(',', '.')
+
+
+# v1.93 — El «mensaje de ausencia» y el de bienvenida de la app de WhatsApp Business salen
+# solos desde el celular y llegan como eco. NO es una persona contestando: antes daban el
+# borrador por atendido y callaban ese chat dos horas (01/12/2026: 65 de 109 mensajes).
+AUTO_REPLY_MARKERS = ("te comunicaste con quimica cristal", "nuestros horarios son",
+                      "nuestro horario comercial es el siguiente",
+                      "te responderemos lo antes posible", "gracias por comunicarte con quimica")
+
+
+def _plain_norm(text):
+    import unicodedata
+    text = unicodedata.normalize('NFKD', str(text or '')).encode('ascii', 'ignore').decode()
+    return re.sub(r'\s+', ' ', text).strip().lower()
+
+
+def is_auto_reply(env, text):
+    """True si el texto es una respuesta automática de la app (ausencia, bienvenida)."""
+    body = _plain_norm(text)
+    if not body:
+        return False
+    extra = env['ir.config_parameter'].sudo().get_param(
+        'cristal_agent.client_draft_auto_reply_markers') or ''
+    marks = list(AUTO_REPLY_MARKERS) + [_plain_norm(m) for m in extra.split('|') if m.strip()]
+    return any(m and m in body for m in marks)
+
+
+def _squash(text):
+    return re.sub(r'[^a-z0-9]', '', _plain_norm(text))
+
+
+_SITE_STOP = {'para', 'sede', 'local', 'pedido', 'sucursal', 'complejo', 'cooperativa', 'coop',
+              'trabajo', 'limitada', 'ltda', 'srl', 'sas', 'los', 'las', 'del', 'calle'}
+
+
+def _site_tokens(text):
+    """Palabras y números que identifican un lugar («Dispensario 12» → dispensario, 12)."""
+    head = re.split(r'[:\n]', str(text or ''), maxsplit=1)[0]     # «A2 Padel: Sarmiento 1989»
+    return [t for t in re.findall(r'[a-z]+\d+[a-z]*|\d+|[a-z]{3,}', _plain_norm(head))
+            if t not in _SITE_STOP]
+
+
+def site_matches(site, name):
+    """¿El nombre que escribió el cliente es este contacto / dirección? Los números tienen
+    que coincidir enteros: «Dispensario 2» no es «Dispensario 12»."""
+    tokens = _site_tokens(site)
+    if not tokens or not name:
+        return False
+    target = _plain_norm(name)
+    words = set(re.findall(r'[a-z]+\d+[a-z]*|\d+|[a-z]{3,}', target))
+    if all((t in words) if t.isdigit() else (t in words or any(w.startswith(t) for w in words))
+           for t in tokens):
+        return True
+    a, b = _squash(re.split(r'[:\n]', str(site), maxsplit=1)[0]), _squash(name)
+    return len(a) >= 6 and a in b
+
+
+def find_site(env, company, scope, site):
+    """Para quién es el pedido cuando el mensaje lo nombra. Devuelve (último pedido de ese
+    lugar o vacío, contacto de ese lugar o vacío, 'own' | 'company' | 'other' | '').
+
+      own      una dirección de entrega de los pedidos de quien escribe
+      company  otra sede, local o contacto de la MISMA empresa (la encargada de una
+               cooperativa que pasa los pedidos de todos los dispensarios)
+      other    OTRA cuenta (Magda escribe por Arena Club y pide «para A2 Padel Indoor»)"""
+    SO = env['sale.order'].sudo()
+    Partner = env['res.partner'].sudo()
+    if not _site_tokens(site):
+        return SO, Partner, ''
+    done = [('state', 'in', ('sale', 'done'))]
+
+    def by_orders(domain, limit=80):
+        for order in SO.search(domain + done, order='date_order desc', limit=limit):
+            for partner in (order.partner_shipping_id, order.partner_id):
+                if site_matches(site, partner.name):
+                    return order, partner
+        return SO, Partner
+
+    order, partner = by_orders(scope)
+    if order:
+        return order, partner, 'own'
+    if company:
+        order, partner = by_orders([('partner_id', 'child_of', company.id)], limit=200)
+        if order:
+            return order, partner, 'company'
+        kids = Partner.search([('id', 'child_of', company.id), ('id', '!=', company.id)],
+                              limit=300).filtered(
+            lambda p: (p.type in ('delivery', 'other') or p.is_company)
+            and site_matches(site, p.name))
+        if len(kids) == 1:
+            return SO, kids, 'company'
+    # Otra cuenta: solo si el nombre apunta a UNA sola empresa.
+    # Con una sola palabra («cocina», «Fede») no se salta a otra empresa.
+    words = [t for t in _site_tokens(site) if not t.isdigit() and len(t) >= 4]
+    if not words or len(_site_tokens(site)) < 2:
+        return SO, Partner, ''
+    longest = max(words, key=len)
+    found = Partner.search([('name', 'ilike', longest), ('active', '=', True)], limit=60)
+    if len(found) < 1:
+        sq = _squash(re.split(r'[:\n]', str(site), maxsplit=1)[0])
+        if len(sq) >= 6:
+            found = Partner.search([('name', 'ilike', sq[:12])], limit=60)
+    found = found.filtered(lambda p: site_matches(site, p.name))
+    companies = found.mapped('commercial_partner_id')
+    if len(companies) != 1 or companies == company:
+        return SO, Partner, ''
+    target = found.filtered(lambda p: p == companies)[:1] or found[:1]
+    order = SO.search([('partner_id', 'child_of', companies.id)] + done,
+                      order='date_order desc', limit=1)
+    return order, target, 'other'
 
 
 def resolve_partner(env, partner, number):
@@ -440,7 +554,10 @@ def client_context(env, draft, with_catalog=False):
     SO = env['sale.order'].sudo()
     # v1.89 — en un grupo con varios locales, el historial es el del local que escribe.
     # Un seguimiento nuestro (direction=out) le habla a la empresa entera, no a un local.
-    if getattr(draft, 'direction', 'in') == 'out':
+    # v1.93 — Quien manda FOTOS de planillas suele pasar los pedidos de todas las sedes (la
+    # encargada de una cooperativa): ahí vale el historial de toda la empresa.
+    has_images = bool(getattr(draft, 'image_attachment_ids', False))
+    if getattr(draft, 'direction', 'in') == 'out' or has_images:
         scope = [('partner_id', 'child_of', company.id)]
     else:
         scope = order_scope(env, partner)
@@ -461,12 +578,24 @@ def client_context(env, draft, with_catalog=False):
     # v1.90 — Cuentas que piden por sede (una cooperativa con dos direcciones): el último
     # pedido de CADA dirección de entrega, para que cada sede lleve lo suyo.
     recent = SO.search(scope + [('state', 'in', ('sale', 'done'))],
-                       order='date_order desc', limit=16)
+                       order='date_order desc', limit=(80 if has_images else 16))
     by_site = {}
     for so in recent:
         by_site.setdefault(so.partner_shipping_id.id, so)
+    # v1.93 — Las sedes, locales y contactos de la empresa, por su nombre en Odoo: si el
+    # mensaje dice para cuál es el pedido, ese nombre va en el campo sede.
+    try:
+        kids = env['res.partner'].sudo().search(
+            [('id', 'child_of', company.id), ('id', '!=', company.id), ('active', '=', True)],
+            limit=60)
+        names = sorted({(k.name or '').strip() for k in kids if (k.name or '').strip()})
+        if names:
+            lines.append("Sedes, locales y contactos de esta empresa en Odoo: "
+                         + ' | '.join(n[:40] for n in names[:45]))
+    except Exception:  # noqa: BLE001
+        _logger.exception("Borradores de empresas: no pude listar las sedes")
     if len(by_site) > 1:
-        for so in list(by_site.values())[:4]:
+        for so in list(by_site.values())[:(10 if has_images else 4)]:
             if so in orders:
                 where = so.partner_shipping_id.name or 'sin nombre'
                 lines.append(f"(El pedido {so.name} de arriba es el último de la sede «{where}».)")
@@ -594,6 +723,41 @@ SYSTEM = (
     "- pedido: seguí el CRITERIO PARA PASAR PEDIDOS. Confirmá que lo tomaste; preguntale al "
     "cliente solo lo que ese criterio deja sin resolver. No prometas día ni hora de entrega "
     "ni des el total.\n"
+    "- ESTRUCTURA DE ATENCIÓN (sos un vendedor, no un contestador). Antes de escribir, "
+    "ubicá en qué momento está la conversación mirando ÚLTIMOS MENSAJES DEL CHAT, y que el "
+    "borrador haga avanzar la venta un paso:\n"
+    "  1) Pedido completo y resuelto → confirmás en una línea. Si en «LO QUE SE LE PODRÍA "
+    "SUMAR» hay algo que de verdad le sirve a ESA cuenta (una reposición vencida, un "
+    "complemento de lo que pide hoy), lo ofrecés en UNA oración con el porqué y una pregunta "
+    "de cierre («Vi que este mes no pediste bolsas de 90x120, ¿te las sumo?»). Si nada "
+    "cierra, no ofrezcas nada: mejor no ofrecer que ofrecer cualquier cosa.\n"
+    "  2) Falta stock de algo que pidió (columna stock) → no lo escondas: decile qué falta y "
+    "ofrecele la alternativa concreta que haya en los listados (misma función, otra marca o "
+    "la presentación más cercana, con stock) y preguntale si se la mandás o espera. Si no hay "
+    "alternativa en los listados, decile que eso queda pendiente y cuándo no lo sabés.\n"
+    "  3) Pide algo que no identificás → una sola pregunta, con las dos opciones más "
+    "probables de los listados («¿el de 5 L o el de 1 L?»), nunca un «¿cuál querés?» "
+    "abierto.\n"
+    "  4) Consulta de precio o de producto → contestá con el dato (precio de su lista o de "
+    "su última compra, si está en el contexto) y cerrá con el paso siguiente: «¿te lo sumo "
+    "al pedido?» o «¿te armo el presupuesto?».\n"
+    "  5) El cliente responde algo que le preguntamos u ofrecimos (acepta, elige, agrega, "
+    "saca) → actuá sobre eso: es tipo pedido con SOLO los renglones nuevos o cambiados y "
+    "suma_al_anterior=true; el borrador confirma el cambio puntual.\n"
+    "  6) Duda, objeción de precio o comparación con otro proveedor → respondé con el "
+    "argumento del producto (rendimiento, concentración, fabricación propia si es de "
+    "Fabricación) y ofrecé una alternativa de los listados; no bajes precios ni inventes "
+    "descuentos.\n"
+    "  7) Cuenta nueva o que nunca compró → pedile lo que falta para cotizar (qué usa, "
+    "cuánto, dónde entregar) con una o dos preguntas concretas.\n"
+    "  Nunca repitas una oferta o una pregunta que ya figure en los últimos mensajes sin "
+    "respuesta. Nunca ofrezcas cambiar el tamaño de lo que ya lleva (de 5 L a 20 L).\n"
+    "- FOTOS: si hay imágenes adjuntas, leelas. Una foto de una planilla o de una lista "
+    "manuscrita ES un pedido: cada renglón con cantidad es un item (ignorá los renglones "
+    "sin cantidad o con 0). Si la planilla dice de qué sede, dispensario, local o sector es "
+    "(encabezado, título o lo que escribió al lado), poné ese nombre en sede: una planilla "
+    "por sede es un pedido por sede. Si una foto no se lee bien, decilo en la nota con cuál "
+    "es, y cargá lo que sí se lee. Un comprobante de transferencia es tipo pago.\n"
     "- Precios: solo podés nombrar un precio si está en el contexto, y aclarando que es el de "
     "su última compra y que se lo confirmás. Si no está, el borrador dice que ya le pasás el "
     "precio. No inventes precios, stock, descuentos ni promociones.\n"
@@ -630,7 +794,12 @@ SYSTEM = (
     "producto es nuevo para la cuenta, si falta stock de algo y qué quedó sin identificar.\n"
     "Si el mensaje trae pedidos para MÁS DE UNA sede, local o dirección («para Guardias "
     "Nacionales… para Pedernera…»), agregá a cada item el campo sede con el nombre tal como "
-    "lo escribió: se arma una cotización por sede. Si es una sola, no pongas ese campo. Si el "
+    "lo escribió: se arma una cotización por sede. Si es una sola y el mensaje NO dice para "
+    "quién es, no pongas ese campo. Pero si el mensaje dice para qué lugar, local o empresa "
+    "es el pedido («tengo un pedido para A2 Padel Indoor», «esto es para el dispensario 12»), "
+    "poné SIEMPRE ese nombre en sede en todos los items, aunque sea uno solo y aunque no sea "
+    "la empresa de quien escribe: una misma persona puede pedir para más de un lugar, y el "
+    "sistema busca esa cuenta. Si el "
     "mensaje viene partido en bloques con el nombre de una PERSONA o un sector («Fede», «para "
     "Lety», «cocina») poné ese nombre en sede igual: el sistema se fija si es una dirección de "
     "la cuenta y, si no lo es, lo deja como un título dentro del mismo pedido.\n"
@@ -638,7 +807,12 @@ SYSTEM = (
     "Respondé SOLO un JSON: {\"tipo\": \"pedido|consulta|pago|reclamo|derivar|otro\", "
     "\"responder\": true|false, \"borrador\": \"texto para el cliente\", \"nota\": \"para Joaco, "
     "máximo 40 palabras: qué pide y qué tendría que mirar o decidir\", \"items\": [{\"texto\": "
-    "\"...\", \"cantidad\": 1, \"product_id\": 123, \"sede\": \"solo si hay más de una\"}]}")
+    "\"...\", \"cantidad\": 1, \"product_id\": 123, \"sede\": \"si el mensaje la nombra\"}], "
+    "\"suma_al_anterior\": false, \"sugeridos\": [{\"product_id\": 123, \"cantidad\": 1, "
+    "\"motivo\": \"por qué a esta cuenta\"}]}\n"
+    "sugeridos: solo en un pedido, como mucho 2, solo ids de «LO QUE SE LE PODRÍA SUMAR», y "
+    "solo lo que nombrás en el borrador; van en la cotización como opcionales. Lista vacía "
+    "si no ofrecés nada.")
 
 
 def split_by_site(verdict):
@@ -655,11 +829,12 @@ def split_by_site(verdict):
             order.append(key)
         groups[key][1].append(item)
     if len(order) <= 1:
-        return [('', verdict)]
+        # v1.93 — una sola sede NOMBRADA también cuenta: puede ser otra cuenta (B99).
+        return [(groups[order[0]][0] if order else '', verdict)]
     return [(groups[k][0], {'items': groups[k][1]}) for k in order]
 
 
-def _ask_claude(env, config, user_text, model=None):
+def _ask_claude(env, config, user_text, model=None, images=None):
     """Una llamada sin herramientas. Devuelve (dict, costo_usd). `model`: para los pedidos
     largos se pasa el modelo avanzado; si no, el de siempre."""
     test = pc._test(env)
@@ -674,8 +849,12 @@ def _ask_claude(env, config, user_text, model=None):
         raise RuntimeError("sin API key de Anthropic")
     from .claude_client import _is_modern_model
     model = model or config.anthropic_model
+    content = user_text
+    if images:
+        # v1.93 — fotos de planillas y listas: el modelo las lee de verdad.
+        content = list(images) + [{"type": "text", "text": user_text}]
     body = {"model": model, "max_tokens": 12000, "system": SYSTEM,
-            "messages": [{"role": "user", "content": user_text}]}
+            "messages": [{"role": "user", "content": content}]}
     modern = _is_modern_model(model)
     # v1.86 — resolver un pedido contra el historial pide más cuidado que una consulta.
     # v1.90 — pero con un pedido largo (33 renglones, dos sedes) el modelo se gastaba TODOS
@@ -734,6 +913,39 @@ def build_draft(env, config, draft, correction=None):
              "ÚLTIMOS MENSAJES DEL CHAT:",
              conversation(env, draft.channel_id) or '(sin historial)', "",
              "MENSAJE(S) NUEVO(S) A RESPONDER:", draft.incoming_text or '']
+    # v1.93 — Para ofrecer con criterio: lo que a ESTA cuenta se le podría sumar y por qué
+    # (reposición vencida, lo que llevan otros junto con lo suyo, rubros que no nos compra).
+    push = env['product.product'].sudo()
+    limit = max(0, getattr(config, 'client_draft_push_max', 0) or 0)
+    if limit and draft.partner_id and pc._test(env) is None:
+        try:
+            push, push_text, _chiche = push_candidates(env, config, draft, products)
+            if push_text:
+                parts += ["", "LO QUE SE LE PODRÍA SUMAR (id · producto · precio · por qué; "
+                              "elegir es tu trabajo, y puede ser nada):",
+                          push_text.split('\nCHICHE POSIBLE')[0]]
+        except Exception:  # noqa: BLE001
+            push = env['product.product'].sudo()
+            _logger.exception("Borradores de empresas: no pude armar qué ofrecer")
+    images = []
+    atts = getattr(draft, 'image_attachment_ids', False)
+    if atts:
+        try:
+            from .claude_client import _media_blocks, MEDIA_IMAGE_MIMES, MEDIA_MAX_BYTES
+            ok = atts.sudo().filtered(
+                lambda a: ((a.mimetype or '').lower() in MEDIA_IMAGE_MIMES
+                           or (a.mimetype or '').lower() == 'application/pdf')
+                and 0 < (a.file_size or 0) <= MEDIA_MAX_BYTES).sorted('id')[-20:]
+            images = _media_blocks(ok)
+            if len(ok) < len(atts):
+                parts += ["", f"(Mandó {len(atts)} archivos; acá ves {len(ok)}: el resto no se "
+                              f"pudo adjuntar. Decilo en la nota.)"]
+            if images:
+                parts += ["", f"Arriba van {len(images)} foto(s) o PDF del cliente, en el "
+                              f"orden en que los mandó."]
+        except Exception:  # noqa: BLE001
+            images = []
+            _logger.exception("Borradores de empresas: no pude adjuntar las fotos")
     if correction:
         parts += ["", "BORRADOR ANTERIOR:", draft.draft_text or '(ninguno)', "",
                   "CORRECCIÓN DE JOACO (aplicala; si es directamente el texto que quiere "
@@ -744,15 +956,21 @@ def build_draft(env, config, draft, correction=None):
     # v1.91 — Un pedido largo o en bloques (B32: 33 renglones y dos sedes; B58: tres listas)
     # va con el modelo avanzado: el de siempre se equivoca de producto y corta el JSON.
     strong = (getattr(config, 'anthropic_model_complex', '') or '').strip()
-    model = strong if strong and is_long_order(draft.incoming_text) else None
+    # v1.93 — Las fotos (planillas) y todo lo que sea un pedido van con el modelo avanzado:
+    # Joaco prefiere pagar un poco más a corregir cotizaciones a mano.
+    looks_order = bool(re.search(r'\bpedido\b|\d+\s*(x|lts?|litros?|packs?|cajas?|bols)',
+                                 draft.incoming_text or '', re.IGNORECASE))
+    model = strong if strong and (images or looks_order
+                                  or is_long_order(draft.incoming_text)) else None
     try:
-        verdict, cost = _ask_claude(env, config, '\n'.join(parts), model=model)
+        verdict, cost = _ask_claude(env, config, '\n'.join(parts), model=model, images=images)
     except Exception:  # noqa: BLE001
         if not model or pc._test(env) is not None:
             raise
         _logger.exception("Borradores de empresas: falló el modelo avanzado; va el de siempre")
-        verdict, cost = _ask_claude(env, config, '\n'.join(parts))
+        verdict, cost = _ask_claude(env, config, '\n'.join(parts), images=images)
     draft.cost_usd = (draft.cost_usd or 0.0) + cost
+    verdict['_push'] = push
     return verdict, products
 
 

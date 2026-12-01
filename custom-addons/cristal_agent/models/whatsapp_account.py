@@ -52,7 +52,17 @@ class WhatsAppAccount(models.Model):
                                and config.client_draft_wa_account_id == self)
         draft_owner = (config.client_draft_owner_user_id or config.owner_user_id) \
             if is_client_draft else False
-        author = (config.purchase_owner_user_id.partner_id if is_purchase else False) \
+        # v1.93 — El mensaje de ausencia o de bienvenida de la app NO es una persona
+        # contestando: queda registrado a nombre del bot y no da nada por atendido.
+        auto = False
+        if is_client_draft:
+            try:
+                from ..services import client_consult as cc
+                auto = cc.is_auto_reply(self.env, text)
+            except Exception:  # noqa: BLE001
+                auto = False
+        author = (auto and (config.bot_partner_id or self.env.ref('base.partner_root'))) \
+            or (config.purchase_owner_user_id.partner_id if is_purchase else False) \
             or (draft_owner.partner_id if draft_owner else False) \
             or self.notify_user_ids[:1].partner_id \
             or config.bot_partner_id or self.env.ref('base.partner_root')
@@ -74,6 +84,6 @@ class WhatsAppAccount(models.Model):
         })
         if is_purchase:
             self.env['cristal.agent.supplier.draft'].sudo().mark_handled_by_phone(channel)
-        if is_client_draft:
+        if is_client_draft and not auto:
             self.env['cristal.agent.client.draft'].sudo().mark_handled_by_phone(channel)
         return wa_msg

@@ -59,6 +59,10 @@ class CristalAgentClientDraft(models.Model):
     audio_attachment_ids = fields.Many2many(
         'ir.attachment', 'cristal_client_draft_audio_rel', 'draft_id', 'attachment_id',
         string="Notas de voz por transcribir")
+    image_attachment_ids = fields.Many2many(
+        'ir.attachment', 'cristal_client_draft_image_rel', 'draft_id', 'attachment_id',
+        string="Fotos y PDF del cliente",
+        help="Fotos de planillas, listas o comprobantes: el modelo las lee al armar el borrador.")
     notify_mail_message_id = fields.Many2one('mail.message', "Mensaje de consulta",
                                              ondelete='set null', index=True)
     resolved_at = fields.Datetime("Resuelto")
@@ -91,7 +95,7 @@ class CristalAgentClientDraft(models.Model):
 
     # ───────────────────────── entrada ─────────────────────────
     @api.model
-    def enqueue_inbound(self, config, wa_message, text, audio=None):
+    def enqueue_inbound(self, config, wa_message, text, audio=None, images=None):
         """Suma un mensaje del cliente a la consulta en curso de ese chat (o abre una)."""
         mm = wa_message.mail_message_id
         channel = self.env['discuss.channel'].sudo().browse(
@@ -117,6 +121,8 @@ class CristalAgentClientDraft(models.Model):
             })
         if audio:
             draft.audio_attachment_ids = [(4, audio.id)]
+        if images:
+            draft.image_attachment_ids = [(4, a.id) for a in images]
         draft._trigger_cron(seconds=(config.client_draft_wait_seconds or 0) + 1)
         return draft
 
@@ -310,7 +316,8 @@ class CristalAgentClientDraft(models.Model):
             ('message_type', '=', 'whatsapp_message'),
             ('author_id', 'not in', [bot, self.channel_id.whatsapp_partner_id.id or 0]),
             ('date', '>=', fields.Datetime.now() - timedelta(hours=hours))])
-        return bool(msgs.filtered(lambda m: m.author_id.user_ids))
+        return bool(msgs.filtered(lambda m: m.author_id.user_ids
+                                  and not cc.is_auto_reply(self.env, pc.plain(m.body))))
 
     def _prepare(self, config):
         self.ensure_one()
@@ -331,10 +338,14 @@ class CristalAgentClientDraft(models.Model):
             # Lo nuevo reemplaza al borrador que esperaba: se responde todo junto.
             self.incoming_text = '\n'.join(
                 t for t in (older.sorted('id').mapped('incoming_text') + [self.incoming_text]) if t)
+            pics = older.mapped('image_attachment_ids')
+            if pics:
+                self.image_attachment_ids = [(4, a.id) for a in pics]
             for rec in older:
                 rec._close('superseded', f"Reemplazado por {self.name}.")
         self._transcribe_audios(config)
         verdict, products = cc.build_draft(self.env, config, self)
+        verdict, products = self._retarget(config, verdict, products)
         text = (verdict.get('borrador') or '').strip()
         kind = verdict.get('tipo') if verdict.get('tipo') in dict(cc.KINDS) else 'otro'
         self.write({'kind': kind, 'note': (verdict.get('nota') or '')[:250] or False})
@@ -356,6 +367,44 @@ class CristalAgentClientDraft(models.Model):
                 self.note = ("No pude armar la cotización: cargala a mano. "
                              + (self.note or ''))[:250]
         self._ask_owner(config)
+
+    def _retarget(self, config, verdict, products):
+        """v1.93 — El mensaje dice que el pedido es para OTRA cuenta u otra sede con pedidos
+        propios (Magda escribe por Arena Club: «tengo un pedido para A2 Padel Indoor»). El
+        borrador pasa a ser de esa cuenta y se arma de nuevo con SU historial."""
+        self.ensure_one()
+        if verdict.get('tipo') != 'pedido' or pc._test(self.env) is not None:
+            return verdict, products
+        groups = cc.split_by_site(verdict)
+        if len(groups) != 1 or not groups[0][0] or not self.partner_id:
+            return verdict, products
+        try:
+            order, partner, where = cc.find_site(
+                self.env, self.client_id, self._order_scope(), groups[0][0])
+        except Exception:  # noqa: BLE001
+            _logger.exception("Borradores de empresas: no pude buscar la cuenta nombrada")
+            return verdict, products
+        if where not in ('other', 'company') or not order or not partner \r
+                or partner == self.partner_id:
+            return verdict, products
+        writer, original = self.partner_id.name or '', self.partner_id
+        try:
+            with self.env.cr.savepoint():
+                self.partner_id = partner.id
+                v2, p2 = cc.build_draft(self.env, config, self)
+        except Exception:  # noqa: BLE001
+            _logger.exception("Borradores de empresas: no pude rearmar para %s", partner.name)
+            self.partner_id = original.id
+            return verdict, products
+        if v2.get('tipo') != 'pedido':
+            self.partner_id = original.id
+            return verdict, products
+        for item in (v2.get('items') or []):
+            if isinstance(item, dict):
+                item.pop('sede', None)      # ya es el pedido de ESA cuenta
+        v2['nota'] = (f"Escribió {writer}: pedido para {partner.display_name} (lo nombra el "
+                      f"mensaje). " + str(v2.get('nota') or ''))
+        return v2, p2
 
     def _site_order(self, scope, site):
         """El último pedido confirmado cuya dirección de entrega coincide con el nombre de
@@ -382,19 +431,49 @@ class CristalAgentClientDraft(models.Model):
         direcciones, lista de precios y posición fiscal del último pedido de la cuenta."""
         self.ensure_one()
         groups = cc.split_by_site(verdict)
+        scope = self._order_scope()
         if len(groups) <= 1:
             matched, unknown = cc.split_items(verdict, products)
             self.unmatched_text = '\n'.join(unknown) or False
-            self._make_order(config, matched, unknown)
+            site = groups[0][0] if groups else ''
+            hit = cc.find_site(self.env, self.client_id, scope, site) if site else None
+            if site and not (hit and hit[2]):
+                hit = None      # no es una sede ni una cuenta: pedido común, con aviso
+            # v1.93 — «me agregás 5 rejillas»: se suma a la cotización que ya se le armó.
+            if verdict.get('suma_al_anterior') and matched and self._add_to_previous(matched):
+                return
+            # v1.93 — lo que el borrador le ofrece va como opcional en la cotización.
+            options = []
+            push = verdict.get('_push')
+            raw = [s for s in (verdict.get('sugeridos') or []) if isinstance(s, dict)]
+            if push and raw:
+                picked, _u = cc.split_items({'items': raw}, list(push))
+                why = {}
+                for s in raw:
+                    try:
+                        why[int(s.get('product_id'))] = str(s.get('motivo') or '')[:120]
+                    except (TypeError, ValueError):
+                        pass
+                asked = {p.id for p, _q in matched}
+                options = [(p, q, 0.0, why.get(p.id, '')) for p, q in picked
+                           if p.id not in asked][:2]
+            self._make_order(config, matched, unknown, suggested=options,
+                             site=site or None, hit=hit)
             return
         # v1.90 — Un mensaje con pedidos para varias sedes: una cotización por sede.
         # v1.91 — Pero solo si el nombre ES una dirección de entrega de la cuenta. «Fede» o
         # «para Lety» son personas (B58 armó una 2ª cotización con envío pago): eso va en el
         # mismo pedido, con un título. Los bloques sin sede reconocida se juntan en uno solo.
-        scope = self._order_scope()
-        real, loose = [], []
+        # v1.93 — La sede también puede ser otro local de la misma empresa (la encargada de
+        # una cooperativa pasa los pedidos de todos los dispensarios) u otra cuenta.
+        real, loose, hits = [], [], {}
         for site, sub in groups:
-            (real if site and self._site_order(scope, site) else loose).append((site, sub))
+            hit = cc.find_site(self.env, self.client_id, scope, site) if site else None
+            if hit and hit[2]:
+                hits[site] = hit
+                real.append((site, sub))
+            else:
+                loose.append((site, sub))
         orders, missing = self.env['sale.order'], []
         if loose:
             main, sections, unknown_all = [], [], []
@@ -413,14 +492,59 @@ class CristalAgentClientDraft(models.Model):
             matched, unknown = cc.split_items(sub, products)
             missing += [f"{site}: {u}" if site else u for u in unknown]
             self.order_id = False
-            self._make_order(config, matched, unknown, site=site)
+            self._make_order(config, matched, unknown, site=site, hit=hits.get(site))
             orders |= self.order_id
         self.unmatched_text = '\n'.join(missing) or False
         self.order_id = orders[:1].id or False
         self.extra_order_ids = [(6, 0, orders[1:].ids)]
 
+    def _add_to_previous(self, matched):
+        """Suma renglones a la cotización que este chat ya tenía armada (últimas 48 h) y
+        todavía no se confirmó. Devuelve True si lo hizo."""
+        self.ensure_one()
+        if not self.channel_id:
+            return False
+        prior = self.sudo().search([
+            ('channel_id', '=', self.channel_id.id), ('id', '!=', self.id),
+            ('order_id', '!=', False),
+            ('create_date', '>=', fields.Datetime.now() - timedelta(hours=48))],
+            order='id desc', limit=5)
+        orders = (prior.mapped('order_id') | prior.mapped('extra_order_ids')).sorted('id', reverse=True)
+        if len(prior[:1].extra_order_ids):
+            return False        # varias sedes: no se adivina a cuál sumar
+        order = orders[:1]
+        if not order:
+            return False
+        if order.state not in ('draft', 'sent'):
+            self.note = (f"pide sumar a {order.name}, que ya está confirmada: va en una "
+                         f"cotización aparte. " + (self.note or ''))[:250]
+            return False
+        have = {l.product_id.id: l for l in order.order_line if not l.display_type}
+        cmds = []
+        for product, qty in matched:
+            line = have.get(product.id)
+            if line:
+                cmds.append((1, line.id, {'product_uom_qty': line.product_uom_qty + qty}))
+            else:
+                cmds.append((0, 0, {'product_id': product.id, 'product_uom_qty': qty}))
+        order.sudo().with_context(from_cristal_agent=True).write({'order_line': cmds})
+        self._refresh_shipping(order)
+        self.order_id = order.id
+        self.note = (f"sumado a {order.name} (ya armada), total "
+                     f"{cc._money(order.amount_total)}. " + (self.note or ''))[:250]
+        return True
+
+    def _refresh_shipping(self, order):
+        """Si con lo sumado el pedido pasa el mínimo, el envío queda sin cargo."""
+        ICP = self.env['ir.config_parameter'].sudo()
+        free_from = float(ICP.get_param('cristal_agent.client_draft_free_shipping_from') or 65000)
+        ship = order.order_line.filtered(
+            lambda l: l.product_id.default_code == 'Delivery_007' and l.price_unit > 0)
+        if ship and (order.amount_total - sum(ship.mapped('price_total'))) >= free_from:
+            ship.write({'price_unit': 0.0})
+
     def _make_order(self, config, matched, unknown=None, suggested=None, site=None,
-                    sections=None):
+                    sections=None, hit=None):
         """Crea la cotización en borrador. `matched` es [(producto, cantidad)]: van como renglones.
         `suggested` es [(producto, cantidad, descuento %, motivo)]: van como OPCIONALES
         (sale.order.option), nunca como renglón, para que el cliente los sume si quiere;
@@ -439,10 +563,33 @@ class CristalAgentClientDraft(models.Model):
         scope = self._order_scope()
         last = SO.search(scope + [('state', 'in', ('sale', 'done'))],
                          order='date_order desc', limit=1)
+        site_flag, ship_to = '', False
+        if site and hit and hit[2]:
+            # v1.93 — el mensaje dice para quién es: otra sede de la empresa u otra cuenta.
+            h_order, h_partner, where = hit
+            if where == 'other':
+                company = h_partner.commercial_partner_id
+                scope = [('partner_id', 'child_of', company.id)]
+                last = h_order
+                site_flag = (f"OJO: el pedido es para {company.name} (lo nombra el mensaje), "
+                             f"no para la cuenta de quien escribe")
+                if not last:
+                    self.note = (f"Pide para {company.name}, que no tiene pedidos anteriores: "
+                                 f"cargalo a mano. " + (self.note or ''))[:250]
+                    return
+            elif h_order:
+                last = h_order
+            else:
+                # Sede de la empresa sin pedidos propios: se copia el último de la empresa y
+                # se entrega en esa sede.
+                last = SO.search([('partner_id', 'child_of', company.id),
+                                  ('state', 'in', ('sale', 'done'))],
+                                 order='date_order desc', limit=1)
+                ship_to = h_partner
+                site_flag = f"primera vez que se arma un pedido para «{h_partner.name}»"
         if not last:
             return
-        site_flag = ''
-        if site:
+        if site and not (hit and hit[2]):
             # La sede se reconoce por el nombre de la dirección de entrega de sus pedidos.
             hit = self._site_order(scope, site)
             if hit:
@@ -460,7 +607,7 @@ class CristalAgentClientDraft(models.Model):
             'company_id': last.company_id.id,
             'partner_id': last.partner_id.id,
             'partner_invoice_id': last.partner_invoice_id.id,
-            'partner_shipping_id': last.partner_shipping_id.id,
+            'partner_shipping_id': (ship_to or last.partner_shipping_id).id,
             'pricelist_id': last.pricelist_id.id,
             'fiscal_position_id': last.fiscal_position_id.id or False,
             'payment_term_id': last.payment_term_id.id or False,
@@ -576,7 +723,7 @@ class CristalAgentClientDraft(models.Model):
             # Un reclamo le llega siempre, aunque haya que usar una plantilla.
             ok, mail_id = cc.tell_owner(self.env, config,
                                         cc.owner_text(self, corrected) + (extra or ''),
-                                        urgent=(self.kind == 'reclamo' and not corrected))
+                                        urgent=(self.kind in cc.URGENT_KINDS and not corrected))
             if ok:
                 via = 'whatsapp'
         self.write({'state': 'pending', 'asked_at': fields.Datetime.now(),
@@ -993,7 +1140,8 @@ class CristalAgentClientDraft(models.Model):
             ('message_type', '=', 'whatsapp_message'),
             ('author_id', 'not in', [bot, self.channel_id.whatsapp_partner_id.id or 0]),
             ('date', '>', self.last_inbound_at)])
-        return bool(msgs.filtered(lambda m: m.author_id.user_ids))
+        return bool(msgs.filtered(lambda m: m.author_id.user_ids
+                                  and not cc.is_auto_reply(self.env, pc.plain(m.body))))
 
     def action_send(self):
         """Botón en Odoo: mismo efecto que el «dale» por WhatsApp."""
@@ -1386,6 +1534,17 @@ class CristalAgentClientDraft(models.Model):
                 # 8) Joaco contesta desde el celular: el borrador se da por atendido.
                 Draft.mark_handled_by_phone(channel)
                 check("contestó desde el celular: borrador atendido", d6.state == 'handled', d6.state)
+                # v1.93 — respuestas automáticas de la app y cuentas nombradas en el mensaje.
+                check("mensaje de ausencia: no es una persona",
+                      cc.is_auto_reply(env, "Te comunicaste con Química Cristal. Te "
+                                            "responderemos lo antes posible. Nuestros Horarios son")
+                      and not cc.is_auto_reply(env, "Buenas!! Recibido, ya lo paso."))
+                check("sede nombrada: los números coinciden enteros",
+                      cc.site_matches("dispensario 12", "Dispensario 12 (Mariela)")
+                      and not cc.site_matches("Dispensario 2", "Dispensario 12")
+                      and cc.site_matches("A2 Padel Indoor: Sarmiento 1989",
+                                          "Administración A2PadelIndoor")
+                      and not cc.site_matches("Fede", "Centro De Dia Proyectar S.A.S"))
 
                 # 9) Una persona escribió en el chat: por un rato no se arman borradores.
                 env['mail.message'].with_context(from_cristal_agent=True).create({

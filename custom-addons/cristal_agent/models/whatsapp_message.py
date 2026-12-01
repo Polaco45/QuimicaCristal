@@ -481,18 +481,28 @@ class WhatsAppMessage(models.Model):
             # Se transcribe en el cron, nunca dentro del webhook.
             Draft.enqueue_inbound(config, wa_message, '', audio=audio)
             return
-        if not text and wa_message.mail_message_id:
-            mimes = [(a.mimetype or '').lower()
-                     for a in wa_message.mail_message_id.attachment_ids]
+        # v1.93 — Las fotos y los PDF (planillas de pedido, listas, comprobantes) se guardan
+        # en el borrador: el modelo los lee al armarlo, ya no quedan en «mirala en el chat».
+        images = self.env['ir.attachment'].sudo()
+        if wa_message.mail_message_id:
+            atts = wa_message.mail_message_id.sudo().attachment_ids
+            mimes = [m for m in ((a.mimetype or '').lower() for a in atts)
+                     if m != 'image/webp']      # los stickers no son fotos
+            images = atts.filtered(lambda a: ((a.mimetype or '').lower().startswith('image/')
+                                              and (a.mimetype or '').lower() != 'image/webp')
+                                   or (a.mimetype or '').lower() == 'application/pdf')
+            mark = ''
             if any(m == 'application/pdf' for m in mimes):
-                text = "[mandó un PDF: miralo en el chat]"
+                mark = "[mandó un PDF]"
             elif any(m.startswith('image/') for m in mimes):
-                text = "[mandó una foto: mirala en el chat]"
-            elif mimes:
-                text = "[mandó un archivo: miralo en el chat]"
+                mark = "[mandó una foto]"
+            elif mimes and not text:
+                mark = "[mandó un archivo: miralo en el chat]"
+            if mark:
+                text = (mark + ' ' + (text or '')).strip()
         if not text:
             return
-        Draft.enqueue_inbound(config, wa_message, text)
+        Draft.enqueue_inbound(config, wa_message, text, images=images or None)
 
     def _purchase_consult_inbound(self, config, wa_message, plain_body, phone_raw):
         """v1.77 — Entrante en la cuenta de Compras: de Sergio (respuesta a un borrador) o
