@@ -232,7 +232,11 @@ def site_matches(site, name):
             and any(not t.isdigit() for t in tokens)):
         return True
     a, b = _squash(re.split(r'[:\n]', str(site), maxsplit=1)[0]), _squash(name)
-    if len(a) >= 6 and a in b:
+    # Pegado («A2PadelIndoor»), pero sin cortar un número por la mitad: «Dispensario 1» no
+    # está dentro de «Dispensario 11» (01/12/2026).
+    short_numbers_ok = all(t in words for t in tokens if t.isdigit() and len(t) < 3)
+    if (len(a) >= 6 and short_numbers_ok
+            and re.search(r'(?<!\d)' + re.escape(a) + r'(?!\d)', b)):
         return True
     # Al revés: el nombre de Odoo es más corto que lo que escribió («Complejo A2» y el
     # cliente dice «A2 Padel Indoor»). Vale si el nombre tiene algo distintivo: dos

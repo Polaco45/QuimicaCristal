@@ -1555,6 +1555,8 @@ class CristalAgentClientDraft(models.Model):
                 check("sede nombrada: los números coinciden enteros",
                       cc.site_matches("dispensario 12", "Dispensario 12 (Mariela)")
                       and not cc.site_matches("Dispensario 2", "Dispensario 12")
+                      and not cc.site_matches("Dispensario 1", "Dispensario 11")
+                      and cc.site_matches("Dispensario 1", "Dispensario 1")
                       and cc.site_matches("A2 Padel Indoor: Sarmiento 1989",
                                           "Administración A2PadelIndoor")
                       and cc.site_matches("A2 Padel Indoor: Sarmiento 1989", "Complejo A2")
