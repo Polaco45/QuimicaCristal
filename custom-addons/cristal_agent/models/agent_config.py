@@ -616,6 +616,19 @@ class CristalAgentConfig(models.Model):
         "Empresas · solo: derivar a mayorista o consumidor final", default=True)
     client_draft_auto_consulta = fields.Boolean(
         "Empresas · solo: consultas de producto y precio", default=False)
+    # v1.98 — etapa 3: el pedido que pasa la lista de control se confirma solo
+    client_draft_confirm_enabled = fields.Boolean(
+        "Empresas: confirmar solo los pedidos que pasan los controles", default=False,
+        help="Solo para pedidos cuyo acuse salió solo. Lo que no pasa queda en borrador con "
+             "el motivo, para confirmarlo a mano.")
+    client_draft_confirm_factor = fields.Float(
+        "Empresas · confirmar: hasta cuántas veces su pedido habitual", default=1.5,
+        help="El total no puede superar este múltiplo del promedio de los últimos pedidos "
+             "de la cuenta (o de la sede).")
+    client_draft_confirm_min_orders = fields.Integer(
+        "Empresas · confirmar: pedidos previos mínimos", default=3)
+    client_draft_confirm_block_overdue = fields.Boolean(
+        "Empresas · confirmar: frenar si tiene deuda vencida", default=True)
     client_draft_wait_seconds = fields.Integer(
         "Empresas: espera antes de armar el borrador (segundos)", default=45,
         help="Los clientes suelen mandar el pedido en varios mensajes seguidos.")
