@@ -7,6 +7,28 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.93.0] — 2026-12-01
+
+### Changed — Empresas en modo borrador: refuerzo completo (pedido de Joaco)
+Joaco (01/12): "no tiene criterio y funciona muy mal… le falta estructura… a mí ya ni me
+escribe". Revisados los 109 mensajes del 30/11 y 01/12:
+- **El mensaje de ausencia de la app contaba como una persona contestando**: 65 de 109 mensajes
+  quedaron como "lo atendió una persona" y el chat mudo dos horas. Las respuestas automáticas
+  (ausencia, bienvenida) se reconocen por su texto (`cc.is_auto_reply`, ampliable con el
+  parámetro `cristal_agent.client_draft_auto_reply_markers`, separadas por `|`).
+- **Fotos y PDF**: se guardan en el borrador (`image_attachment_ids`) y el modelo los lee
+  (planillas mensuales de una cooperativa: una planilla por sede = un pedido por sede).
+- **Para quién es el pedido**: si el mensaje nombra otra sede de la empresa u otra cuenta
+  («tengo un pedido para A2 Padel Indoor»), la cotización va a esa cuenta, armada con SU
+  historial (`cc.find_site`, `_retarget`). Los números coinciden enteros (Dispensario 2 ≠ 12).
+- **Estructura de atención**: el borrador avanza la venta (alternativa concreta si falta stock,
+  pregunta cerrada con dos opciones, precio + paso siguiente, ofrecimiento con porqué tomado de
+  lo que a esa cuenta le falta, que va como opcional en la cotización). «Me agregás…» se suma a
+  la cotización ya armada (`_add_to_previous`).
+- **Avisos a Joaco**: todo lo que espera OK se avisa por WhatsApp; con la ventana cerrada,
+  pedidos, reclamos, consultas y pagos salen igual por plantilla.
+- Los pedidos y las fotos van con el modelo avanzado.
+
 ## [18.0.1.86.0] — 2026-11-30
 
 ### Changed — Empresas en modo borrador: los pedidos se pasan con el criterio de Joaco
