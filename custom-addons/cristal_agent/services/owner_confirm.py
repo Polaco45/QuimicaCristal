@@ -46,7 +46,8 @@ def _send_to_owner(env, config, text, attachment_ids=None):
     if not tool:
         return {"error": "send_whatsapp no disponible"}
     env2 = env(context=dict(env.context, from_cristal_agent=True, wa_transactional=True,
-                            cristal_system_attachments=True))
+                            cristal_system_attachments=True,
+                            cristal_owner_notice=True))
     return tool.execute(env=env2, run=None, channel_id=channel.id, body=text,
                         wa_account_id=channel.wa_account_id.id,
                         mobile_number=channel.whatsapp_number,
