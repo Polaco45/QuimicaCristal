@@ -1556,6 +1556,11 @@ class CristalAgentClientDraft(models.Model):
                       and not d_sites.invoice_ids, d_sites.invoice_ids.ids)
                 check("pagos: los datos para transferir salen del parámetro o del alias",
                       'crilimp' in cc.transfer_data(env) or bool(cc.transfer_data(env)))
+                # 2d ter) v1.96 — El monto que debe sale de la cuenta corriente, no de la factura.
+                st = cc.account_statement(env, coop)
+                check("estado de cuenta: una cuenta sin movimientos no debe nada",
+                      st['balance'] == 0 and st['overdue'] == 0 and not st['items']
+                      and 'NO DEBE NADA' in cc.statement_lines(env, coop)[0], st)
                 # 2e) v1.94 — Un mismo contacto pide para dos CUENTAS (Magda: A2 y Arena Club).
                 club = env['res.partner'].create({'name': 'Complejo Zzarena Autotest',
                                                   'is_company': True})

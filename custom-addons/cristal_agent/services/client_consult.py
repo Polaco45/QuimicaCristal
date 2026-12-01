@@ -260,6 +260,69 @@ def recent_invoices(env, company, limit=10):
                                 reverse=True)[:limit + 4]
 
 
+def account_statement(env, company, today=None):
+    """El estado de cuenta REAL de la cuenta: lo que está abierto en la cuenta corriente
+    (cuentas por cobrar, asientos publicados sin conciliar del todo). Incluye facturas con
+    saldo, notas de crédito sin aplicar y pagos o recibos a cuenta sin imputar.
+
+    Devuelve {'balance': saldo neto (positivo = debe, negativo = a favor), 'overdue': lo
+    vencido que de verdad debe, 'items': [(fecha, comprobante, saldo, vencimiento, tipo)]}."""
+    today = today or fields.Date.today()
+    rows = env['account.move.line'].sudo().search([
+        ('partner_id', 'child_of', company.id), ('parent_state', '=', 'posted'),
+        ('account_id.account_type', '=', 'asset_receivable'), ('reconciled', '=', False)],
+        order='date, id')
+    items, balance, late = [], 0.0, 0.0
+    for row in rows:
+        amount = row.amount_residual
+        if not amount:
+            continue
+        move = row.move_id
+        if move.move_type == 'out_invoice':
+            kind = 'factura'
+        elif move.move_type == 'out_refund':
+            kind = 'nota de crédito'
+        else:
+            kind = 'pago a cuenta' if amount < 0 else 'saldo deudor'
+        due = row.date_maturity or False
+        if amount > 0 and due and due < today:
+            late += amount
+        balance += amount
+        items.append((row.date, move.name or row.name or '', amount, due, kind))
+    balance = round(balance, 2)
+    # Lo vencido nunca puede ser más que lo que debe en total (hay pagos a cuenta).
+    return {'balance': balance, 'overdue': round(max(0.0, min(late, balance)), 2),
+            'items': items}
+
+
+def statement_lines(env, company, today=None):
+    """El estado de cuenta, en renglones para el modelo."""
+    st = account_statement(env, company, today)
+    balance, items = st['balance'], st['items']
+    if balance > 0.5:
+        head = f"DEBE {_money(balance)}"
+        if st['overdue'] > 0.5:
+            head += f" (de eso, {_money(st['overdue'])} vencido)"
+    elif balance < -0.5:
+        head = f"NO DEBE NADA y tiene {_money(-balance)} A FAVOR"
+    else:
+        head = "NO DEBE NADA (cuenta saldada)"
+    out = ["ESTADO DE CUENTA REAL (cuenta corriente; es lo ÚNICO que vale para decir cuánto "
+           "debe): " + head + "."]
+    credits = [i for i in items if i[2] < 0]
+    if items:
+        out.append("Movimientos abiertos de la cuenta corriente (fecha · comprobante · tipo · "
+                   "importe abierto, negativo = a favor del cliente · vencimiento):")
+        for date, name, amount, due, kind in items[-14:]:
+            out.append(f"  {date} · {name} · {kind} · {_money(amount)}"
+                       + (f" · vence {due}" if (due and amount > 0) else ''))
+    if credits and any(i[2] > 0 for i in items):
+        out.append("OJO: hay pagos o créditos SIN IMPUTAR. El saldo de cada factura suelta no "
+                   "es lo que debe: lo que debe es el total de arriba. Si hace falta, "
+                   "explicáselo («tenés un pago a cuenta del … por $ …»).")
+    return out
+
+
 def transfer_data(env):
     """Alias y titular para transferir. Editable: cristal_agent.client_draft_transfer_data."""
     value = (env['ir.config_parameter'].sudo().get_param(
@@ -727,17 +790,15 @@ def client_context(env, draft, with_catalog=False):
     if quotes:
         lines.append("Cotizaciones abiertas: " + '; '.join(
             f"{q.name} {_money(q.amount_total)}" for q in quotes))
-    bills = env['account.move'].sudo().search([
-        ('partner_id', 'child_of', company.id), ('move_type', '=', 'out_invoice'),
-        ('state', '=', 'posted'), ('amount_residual', '>', 0)], order='invoice_date_due')
-    if bills:
-        today = fields.Date.context_today(draft)
-        late = bills.filtered(lambda b: b.invoice_date_due and b.invoice_date_due < today)
-        lines.append(f"Saldo a cobrar: {_money(sum(bills.mapped('amount_residual')))} en "
-                     f"{len(bills)} factura(s)"
-                     + (f", {_money(sum(late.mapped('amount_residual')))} vencido" if late else ""))
-    else:
-        lines.append("No tiene facturas con saldo.")
+    # v1.96 — Joaco (01/12/2026): «el monto adeudado lo tiene que sacar del estado de cuenta
+    # real, no de la factura». La cuenta corriente incluye pagos a cuenta sin imputar y
+    # notas de crédito: Cultural Británica figuraba debiendo $ 81.540 con $ 123.630 pagados.
+    try:
+        lines += statement_lines(env, company, fields.Date.context_today(draft))
+    except Exception:  # noqa: BLE001
+        _logger.exception("Borradores de empresas: no pude armar el estado de cuenta")
+        lines.append("Estado de cuenta: NO se pudo calcular. No digas ningún monto de deuda: "
+                     "decí que lo revisás y le confirmás.")
     # v1.95 — Para resolver «pasame la factura» y «cuánto transfiero» sin «ya te lo paso».
     try:
         docs = recent_invoices(env, company)
@@ -917,10 +978,15 @@ SYSTEM = (
     "que todavía no tienen factura» o no aparece), decile que todavía no está emitida y "
     "que se la mandás apenas salga, y avisalo en la nota («pide factura de S0xxxx, "
     "sin emitir»). Nunca inventes un número de factura.\n"
-    "  · Pregunta CUÁNTO DEBE o el monto a transferir: decile el saldo exacto y de qué "
-    "comprobantes es (número y monto de cada uno con saldo), lo vencido si hay, y los datos "
-    "para transferir tal como figuran en «Datos para transferir». Si no debe nada, decíselo. "
-    "Adjuntá las facturas con saldo (ids en «facturas»).\n"
+    "  · Pregunta CUÁNTO DEBE o el monto a transferir: el monto es SIEMPRE el del «ESTADO DE "
+    "CUENTA REAL» (el total de la cuenta corriente, con pagos parciales, pagos a cuenta y "
+    "notas de crédito ya descontados), nunca el total ni el saldo de una factura suelta. "
+    "Decile ese total, cómo se compone (cada comprobante abierto con su importe y, si los "
+    "hay, los pagos a cuenta que se descuentan), lo vencido si hay, y los datos para "
+    "transferir tal como figuran en «Datos para transferir». Si no debe nada o tiene saldo a "
+    "favor, decíselo así y no le pidas ningún pago. Adjuntá las facturas que siguen "
+    "abiertas (ids en «facturas»). Si el estado de cuenta no se pudo calcular, no digas "
+    "ningún monto.\n"
     "  · Manda un COMPROBANTE de pago o avisa que pagó: agradecé y decí que lo verificamos y "
     "le confirmamos; nunca digas que ya está acreditado. Poné «comprobante»: {\"monto\": el "
     "monto que se lee en el comprobante o que dice (0 si no se sabe)}: el sistema lo guarda "
