@@ -73,6 +73,8 @@ class CristalAgentClientDraft(models.Model):
     resolved_at = fields.Datetime("Resuelto")
     sent_text = fields.Text("Lo que salió")
     resolution = fields.Char("Resultado")
+    auto_sent = fields.Boolean("Salió solo", default=False, index=True)
+    auto_block = fields.Char("Por qué no salió solo")
     cost_usd = fields.Float("Costo (US$)", digits=(10, 4))
     attempts = fields.Integer("Intentos fallidos", default=0)
     direction = fields.Selection([('in', 'Respuesta a un cliente'),
@@ -390,7 +392,106 @@ class CristalAgentClientDraft(models.Model):
                                   self.name)
                 self.note = ("No pude armar la cotización: cargala a mano. "
                              + (self.note or ''))[:250]
-        self._ask_owner(config)
+        # v1.97 — etapa 2: lo que pasa todos los controles sale solo y se avisa después.
+        block = self._auto_block(config, verdict, ask)
+        self.auto_block = block[:250] or False
+        if not block and self._auto_send(config):
+            return
+        if self.state in ('collecting', 'pending'):
+            self._ask_owner(config)
+
+    def _known_amounts(self):
+        """Los importes que el borrador puede nombrar: los del estado de cuenta y los de los
+        comprobantes de la cuenta. Es plata: un número que no sale de acá no se manda solo."""
+        self.ensure_one()
+        company = self.client_id
+        if not company:
+            return set()
+        st = cc.account_statement(self.env, company)
+        known = {abs(st['balance']), st['overdue']} | {abs(i[2]) for i in st['items']}
+        for inv in cc.recent_invoices(self.env, company):
+            known |= {inv.amount_total, inv.amount_residual}
+        return {round(a, 2) for a in known}
+
+    def _auto_block(self, config, verdict, ask=''):
+        """v1.97 — Por qué este borrador NO puede salir solo ('' = puede). Lo decide el
+        sistema con reglas fijas; que el modelo lo dé por seguro es necesario, no alcanza."""
+        self.ensure_one()
+        if not getattr(config, 'client_draft_auto_enabled', False):
+            return "modo borrador"
+        kind = self.kind
+        flag = {'pedido': 'client_draft_auto_pedido', 'pago': 'client_draft_auto_pago',
+                'derivar': 'client_draft_auto_derivar',
+                'consulta': 'client_draft_auto_consulta'}.get(kind)
+        if not flag or not config[flag]:
+            return f"los mensajes de tipo «{kind}» esperan el OK"
+        text = self.draft_text or ''
+        if self.direction != 'in' or not text:
+            return "no es una respuesta a un cliente"
+        if len(text) > 700:
+            return "la respuesta es larga"
+        if verdict.get('seguro') is not True:
+            doubt = str(verdict.get('duda') or '').strip()
+            return ("el modelo no lo dio por seguro" + (f": {doubt}" if doubt else ''))
+        company = self.client_id
+        SO = self.env['sale.order'].sudo()
+        if kind == 'derivar':
+            if company and SO.search_count([('partner_id', 'child_of', company.id),
+                                            ('state', 'in', ('sale', 'done'))], limit=1):
+                return "es una cuenta con pedidos: no se deriva sola"
+        elif not self.partner_id:
+            return "el número no está identificado"
+        if re.search(r'descuento|bonific|promo|\d\s?%|plazo|cuenta corriente|financ',
+                     text, re.IGNORECASE):
+            return "habla de descuentos o plazos"
+        amounts = re.findall(r'\$\s?(\d[\d\.]*(?:,\d+)?)', text)
+        if kind == 'pago':
+            known = self._known_amounts()
+            for raw in amounts:
+                try:
+                    value = float(raw.replace('.', '').replace(',', '.'))
+                except ValueError:
+                    return f"no pude leer el monto $ {raw}"
+                if not any(abs(value - k) <= 1 for k in known):
+                    return f"nombra un monto que no figura en la cuenta ($ {raw})"
+            if self.image_attachment_ids and not self.receipt_logged and not self.invoice_ids:
+                return "mandó un archivo que no quedó registrado como comprobante"
+        elif amounts:
+            return "nombra un precio"
+        if kind == 'pedido' and not ask:
+            if not self.order_id:
+                return "no se armó la cotización"
+            if self.unmatched_text:
+                return "hay renglones sin identificar"
+            note = (self.note or '').lower()
+            for mark in ('nuevo para la cuenta', 'no reconocí', 'ojo:', 'primera vez',
+                         'no pude', 'a mano', 'ya está confirmada'):
+                if mark in note:
+                    return f"la cotización tiene un aviso («{mark}»)"
+        return ''
+
+    def _auto_send(self, config):
+        """Manda el borrador sin esperar el OK. Si no sale, queda esperando como siempre."""
+        self.ensure_one()
+        self.write({'state': 'pending', 'asked_at': fields.Datetime.now(),
+                    'notify_via': 'screen', 'correction_text': False})
+        try:
+            # Sin savepoint: send_to_client confirma la transacción apenas sale el mensaje.
+            sent = self.send_to_client(auto=True)
+        except Exception as e:  # noqa: BLE001
+            if pc._test(self.env) is not None:
+                raise
+            _logger.exception("Borradores de empresas: %s no salió solo", self.name)
+            self.auto_block = ("falló el envío automático: " + str(e))[:250]
+            return False
+        if sent:
+            self.auto_sent = True
+            return True
+        if self.state == 'error':
+            # No salió (WhatsApp, 24 h, PDF): que lo vea Joaco en vez de perderse.
+            self.auto_block = ("no salió solo: " + (self.resolution or ''))[:250]
+            self.write({'state': 'pending', 'resolved_at': False})
+        return self.state != 'pending'
 
     def _attach_invoices(self, verdict):
         """v1.95 — Las facturas que el borrador dice que adjunta: solo comprobantes publicados
@@ -846,11 +947,12 @@ class CristalAgentClientDraft(models.Model):
             self._ask_owner(config, corrected=True, extra=extra)
 
     # ───────────────────────── salida ─────────────────────────
-    def send_to_client(self):
+    def send_to_client(self, auto=False):
         """Manda el borrador al cliente. Solo se llama con el OK de Joaco."""
         self.ensure_one()
         config = self.env['cristal.agent.config'].sudo().get_active()
-        self._check_admin(also=cc.owner_user(config))
+        if not auto:
+            self._check_admin(also=cc.owner_user(config))
         self = self.sudo()
         test = pc._test(self.env)
         if test is None:
@@ -918,11 +1020,17 @@ class CristalAgentClientDraft(models.Model):
                               f"{res.get('error') or 'error de WhatsApp'}. Contestale vos.")
             return False
         self.write({'state': 'sent', 'resolved_at': now, 'sent_text': text,
-                    'resolution': "Enviado con el OK de Joaco."})
+                    'resolution': ("Enviado solo (modo autónomo)." if auto
+                                   else "Enviado con el OK de Joaco.")})
         self.activity_ids.action_done()
         if test is None:
             # El WhatsApp ya salió: que quede asentado pase lo que pase después.
             self.env.cr.commit()
+        if auto:
+            # Con una cotización para confirmar el aviso sale siempre; lo demás, si Joaco
+            # tiene el chat abierto (si no, lo ve en la pantalla).
+            cc.tell_owner(self.env, config, cc.auto_text(self, text),
+                          urgent=bool(self.kind == 'pedido' and self.order_id))
         if by_whatsapp:
             cc.tell_owner(self.env, config,
                           f"Enviado a {self.client_name} ({self.name}):\n«{text}»")
@@ -1306,6 +1414,10 @@ class CristalAgentClientDraft(models.Model):
                     if site:
                         o, p, w = draft._find_site(site, scope)
                         where[site] = [w or 'no reconocida', p.display_name or '', o.name or '']
+                kind_p = verdict.get('tipo') if verdict.get('tipo') in dict(cc.KINDS) else 'otro'
+                draft.write({'kind': kind_p, 'draft_text': verdict.get('borrador') or False})
+                draft._attach_invoices(verdict)
+                block = draft._auto_block(config, verdict)
                 matched, unknown = cc.split_items(verdict, products)
                 out = {'quien': draft.client_name, 'tipo': verdict.get('tipo'),
                        'responder': bool(verdict.get('responder')),
@@ -1318,6 +1430,8 @@ class CristalAgentClientDraft(models.Model):
                            for site, sub in cc.split_by_site(verdict)},
                        'facturas': draft._attach_invoices(verdict).mapped('name'),
                        'comprobante': verdict.get('comprobante'),
+                       'seguro': verdict.get('seguro'), 'duda': verdict.get('duda') or '',
+                       'no_sale_solo_por': block,
                        'destino': where,
                        'sugeridos': verdict.get('sugeridos') or [],
                        'suma_al_anterior': bool(verdict.get('suma_al_anterior')),
@@ -1561,6 +1675,38 @@ class CristalAgentClientDraft(models.Model):
                 check("estado de cuenta: una cuenta sin movimientos no debe nada",
                       st['balance'] == 0 and st['overdue'] == 0 and not st['items']
                       and 'NO DEBE NADA' in cc.statement_lines(env, coop)[0], st)
+                # 2f) v1.97 — Etapa 2: qué puede salir solo lo decide el sistema.
+                was_auto = config.client_draft_auto_enabled
+                config.client_draft_auto_enabled = False
+                d_auto = Draft.create({
+                    'wa_account_id': account.id, 'partner_id': coop.id, 'kind': 'pago',
+                    'mobile_number': '+5493580000057', 'incoming_text': 'cuanto debo',
+                    'draft_text': 'Buenas!! No tenés saldo pendiente.',
+                    'last_inbound_at': fields.Datetime.now()})
+                check("solo: en modo borrador nada sale solo",
+                      d_auto._auto_block(config, {'seguro': True}) == 'modo borrador')
+                config.client_draft_auto_enabled = True
+                check("solo: sin el visto del modelo no sale",
+                      'seguro' in d_auto._auto_block(config, {'seguro': False}))
+                check("solo: un saldo sin deuda puede salir",
+                      d_auto._auto_block(config, {'seguro': True}) == '',
+                      d_auto._auto_block(config, {'seguro': True}))
+                d_auto.draft_text = 'Buenas!! El saldo es $ 987.654.'
+                check("solo: un monto que no figura en la cuenta no sale",
+                      'monto' in d_auto._auto_block(config, {'seguro': True}),
+                      d_auto._auto_block(config, {'seguro': True}))
+                d_auto.write({'kind': 'derivar', 'draft_text': 'Buenas!! Te comparto el contacto.'})
+                check("solo: una cuenta con pedidos no se deriva sola",
+                      'pedidos' in d_auto._auto_block(config, {'seguro': True}),
+                      d_auto._auto_block(config, {'seguro': True}))
+                d_auto.write({'kind': 'reclamo', 'draft_text': 'Disculpas, lo reviso.'})
+                check("solo: un reclamo nunca sale solo",
+                      'esperan' in d_auto._auto_block(config, {'seguro': True}))
+                d_auto.write({'kind': 'pedido', 'draft_text': 'Buenas!! Recibido, ya lo paso.'})
+                check("solo: un pedido sin cotización no sale",
+                      'cotización' in d_auto._auto_block(config, {'seguro': True}),
+                      d_auto._auto_block(config, {'seguro': True}))
+                config.client_draft_auto_enabled = was_auto
                 # 2e) v1.94 — Un mismo contacto pide para dos CUENTAS (Magda: A2 y Arena Club).
                 club = env['res.partner'].create({'name': 'Complejo Zzarena Autotest',
                                                   'is_company': True})

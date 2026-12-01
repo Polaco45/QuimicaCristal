@@ -1044,7 +1044,15 @@ SYSTEM = (
     "máximo 40 palabras: qué pide y qué tendría que mirar o decidir\", \"items\": [{\"texto\": "
     "\"...\", \"cantidad\": 1, \"product_id\": 123, \"sede\": \"si el mensaje la nombra\"}], "
     "\"suma_al_anterior\": false, \"sugeridos\": [{\"product_id\": 123, \"cantidad\": 1, "
-    "\"motivo\": \"por qué a esta cuenta\"}], \"facturas\": [], \"comprobante\": null}\n"
+    "\"motivo\": \"por qué a esta cuenta\"}], \"facturas\": [], \"comprobante\": null, "
+    "\"seguro\": false, \"duda\": \"\"}\n"
+    "seguro: true SOLO si este borrador puede salir tal cual sin que nadie lo revise: todo "
+    "quedó resuelto con el contexto (cada producto identificado en el historial de la "
+    "cuenta, la cuenta o sede clara, los montos tomados del estado de cuenta), no promete "
+    "fechas, precios, descuentos ni plazos, y no hay nada que tenga que decidir Joaco. Una "
+    "pregunta cerrada al cliente por un dato que solo él tiene sí puede ir con seguro=true. "
+    "Ante cualquier duda, un reclamo, un pedido de plazo o algo fuera de lo habitual: "
+    "seguro=false y en duda, en pocas palabras, qué habría que mirar.\n"
     "sugeridos: solo en un pedido, como mucho 2, solo ids de «LO QUE SE LE PODRÍA SUMAR», y "
     "solo lo que nombrás en el borrador; van en la cotización como opcionales. Lista vacía "
     "si no ofrecés nada.")
@@ -1077,7 +1085,8 @@ def _ask_claude(env, config, user_text, model=None, images=None):
         return {'tipo': test.get('tipo', 'consulta'),
                 'responder': test.get('responder', True),
                 'borrador': test.get('draft', 'Borrador de prueba'),
-                'nota': test.get('nota', ''), 'items': test.get('items', [])}, 0.0
+                'nota': test.get('nota', ''), 'items': test.get('items', []),
+                'seguro': test.get('seguro', False)}, 0.0
     import requests
     key = env['cristal.agent.config'].sudo().get_api_key()
     if not key:
@@ -1626,6 +1635,25 @@ def owner_text(draft, corrected=False):
             f"«{(draft.incoming_text or '')[:600]}»{extra}\n\n"
             f"Le contestaría:\n«{draft.draft_text}»\n\n"
             f"Decime *dale* y lo mando, *no* y lo descarto, o contame qué le cambio.")
+
+
+def auto_text(draft, sent):
+    """v1.97 — Aviso a Joaco DESPUÉS de que una respuesta salió sola."""
+    kind = dict(KINDS).get(draft.kind, 'Mensaje').lower()
+    out = (f"Contesté solo a {draft.client_name} ({draft.name}, {kind}).\n"
+           f"Escribió: «{(draft.incoming_text or '')[:300]}»\n"
+           f"Le mandé: «{sent[:500]}»")
+    orders = draft.order_id | draft.extra_order_ids
+    for order in orders:
+        out += (f"\nCotización {order.name} ({_money(order.amount_total)}) armada en borrador: "
+                f"falta que la confirmes.")
+    if draft.invoice_ids:
+        out += "\nAdjunté: " + ', '.join(draft.invoice_ids.mapped('name'))
+    if draft.receipt_logged:
+        out += "\nComprobante guardado en la ficha y pasado a verificar."
+    if draft.note:
+        out += f"\nNota: {draft.note}"
+    return out
 
 
 # ───────────────────────── conversación con Joaco ─────────────────────────
