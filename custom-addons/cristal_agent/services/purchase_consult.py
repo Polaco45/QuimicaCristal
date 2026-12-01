@@ -96,12 +96,13 @@ def _channel_for(env, account, number):
         ('whatsapp_number', 'like', tail)], order='write_date desc', limit=1)
 
 
-def wa_send(env, channel, account, number, text):
+def wa_send(env, channel, account, number, text, attachments=None):
     """Manda texto libre por WhatsApp como el bot. Devuelve dict con ok / error.
     No usa la herramienta de ventas (sin sanitizador de tono ni controles comerciales)."""
     test = _test(env)
     if test is not None:
-        test.setdefault('sent', []).append({'to': number, 'text': text})
+        test.setdefault('sent', []).append({'to': number, 'text': text,
+                                           'attachments': list(attachments.ids) if attachments else []})
         return {'ok': True, 'mail_message_id': False}
     config = env['cristal.agent.config'].sudo().get_active()
     if not config.enable_send_whatsapp:
@@ -112,16 +113,30 @@ def wa_send(env, channel, account, number, text):
     body = ''.join(f"<p>{line}</p>" if line else "<p><br/></p>"
                    for line in _escape(text).split('\n'))
     try:
-        mail_msg = env['mail.message'].sudo().with_context(from_cristal_agent=True).create({
+        # v1.95 — WhatsApp lleva un archivo por mensaje: el texto va con el primero y los
+        # demás salen después, cada uno con su nombre.
+        files = list(attachments.sudo()) if attachments else []
+        vals = {
             'author_id': bot.id, 'body': body, 'message_type': 'whatsapp_message',
             'model': 'discuss.channel', 'res_id': channel.id,
             'subtype_id': env.ref('mail.mt_comment').id,
-        })
+        }
+        if files:
+            vals['attachment_ids'] = [(4, files[0].id)]
+        mail_msg = env['mail.message'].sudo().with_context(from_cristal_agent=True).create(vals)
         wa_msg = env['whatsapp.message'].sudo().with_context(from_cristal_agent=True).create({
             'mail_message_id': mail_msg.id, 'wa_account_id': account.id,
             'mobile_number': number, 'message_type': 'outbound', 'state': 'outgoing',
         })
         wa_msg._send_message()
+        for extra in files[1:]:
+            more = env['mail.message'].sudo().with_context(from_cristal_agent=True).create(
+                dict(vals, body=f"<p>{_escape(extra.name or '')}</p>",
+                     attachment_ids=[(4, extra.id)]))
+            env['whatsapp.message'].sudo().with_context(from_cristal_agent=True).create({
+                'mail_message_id': more.id, 'wa_account_id': account.id,
+                'mobile_number': number, 'message_type': 'outbound', 'state': 'outgoing',
+            })._send_message()
     except Exception as e:  # noqa: BLE001
         _logger.exception("Compras consulta: no salió el WhatsApp a %s", number)
         return {'ok': False, 'error': str(e)[:200]}

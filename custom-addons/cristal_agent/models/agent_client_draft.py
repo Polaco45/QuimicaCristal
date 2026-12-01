@@ -63,6 +63,11 @@ class CristalAgentClientDraft(models.Model):
         'ir.attachment', 'cristal_client_draft_image_rel', 'draft_id', 'attachment_id',
         string="Fotos y PDF del cliente",
         help="Fotos de planillas, listas o comprobantes: el modelo las lee al armar el borrador.")
+    invoice_ids = fields.Many2many(
+        'account.move', 'cristal_client_draft_invoice_rel', 'draft_id', 'move_id',
+        string="Facturas a adjuntar",
+        help="Comprobantes publicados de la cuenta que salen en PDF junto con la respuesta.")
+    receipt_logged = fields.Boolean("Comprobante de pago registrado", default=False)
     notify_mail_message_id = fields.Many2one('mail.message', "Mensaje de consulta",
                                              ondelete='set null', index=True)
     resolved_at = fields.Datetime("Resuelto")
@@ -350,6 +355,15 @@ class CristalAgentClientDraft(models.Model):
         text = (verdict.get('borrador') or '').strip()
         kind = verdict.get('tipo') if verdict.get('tipo') in dict(cc.KINDS) else 'otro'
         self.write({'kind': kind, 'note': (verdict.get('nota') or '')[:250] or False})
+        self._attach_invoices(verdict)
+        if kind == 'pago':
+            try:
+                with self.env.cr.savepoint():
+                    self._log_receipt(config, verdict)
+            except Exception:  # noqa: BLE001
+                if pc._test(self.env) is not None:
+                    raise
+                _logger.exception("Borradores de empresas: no pude registrar el comprobante")
         if not verdict.get('responder') or not text:
             self.write({'state': 'no_reply', 'draft_text': text or False,
                         'resolved_at': fields.Datetime.now(),
@@ -377,6 +391,57 @@ class CristalAgentClientDraft(models.Model):
                 self.note = ("No pude armar la cotización: cargala a mano. "
                              + (self.note or ''))[:250]
         self._ask_owner(config)
+
+    def _attach_invoices(self, verdict):
+        """v1.95 — Las facturas que el borrador dice que adjunta: solo comprobantes publicados
+        de ESTA cuenta (un id inventado o de otro cliente se descarta)."""
+        self.ensure_one()
+        ids = []
+        for raw in (verdict.get('facturas') or [])[:4]:
+            try:
+                ids.append(int(raw))
+            except (TypeError, ValueError):
+                continue
+        company = self.client_id
+        moves = self.env['account.move'].sudo().browse(ids).exists().filtered(
+            lambda m: company and m.state == 'posted'
+            and m.move_type in ('out_invoice', 'out_refund')
+            and m.commercial_partner_id == company)
+        self.invoice_ids = [(6, 0, moves.ids)]
+        return moves
+
+    def _log_receipt(self, config, verdict):
+        """v1.95 — El cliente mandó un comprobante de pago: queda en la ficha de la cuenta
+        con la foto y una tarea para quien verifica los cobros. No registra el pago."""
+        self.ensure_one()
+        data = verdict.get('comprobante')
+        company = self.client_id
+        if not isinstance(data, dict) or not company or self.receipt_logged:
+            return False
+        try:
+            amount = float(data.get('monto') or 0)
+        except (TypeError, ValueError):
+            amount = 0.0
+        copies = self.env['ir.attachment'].sudo()
+        for att in self.image_attachment_ids.sudo()[-3:]:
+            copies |= self.env['ir.attachment'].sudo().create({
+                'name': f"Comprobante de pago - {att.name or 'archivo'}", 'type': 'binary',
+                'datas': att.datas, 'mimetype': att.mimetype,
+                'res_model': 'res.partner', 'res_id': company.id})
+        money = cc._money(amount) if amount else "monto sin leer"
+        company.with_context(from_cristal_agent=True).message_post(
+            body=(f"Comprobante de pago por {money} recibido por el WhatsApp de empresas "
+                  f"({self.name}). Falta verificarlo en el banco."),
+            attachment_ids=copies.ids, subtype_xmlid='mail.mt_note')
+        user = config.payment_receipt_user_id
+        if user:
+            company.activity_schedule(
+                'mail.mail_activity_data_todo', user_id=user.id,
+                summary=f"Verificar pago {money}: {company.name}",
+                note="El cliente mandó el comprobante por el WhatsApp de empresas (adjunto en "
+                     "el historial de la ficha). Verificalo en el banco y registrá el cobro.")
+        self.receipt_logged = True
+        return True
 
     def _find_site(self, site, scope=None):
         """Para quién es el pedido que nombra el mensaje, contando las otras cuentas para las
@@ -827,7 +892,22 @@ class CristalAgentClientDraft(models.Model):
                               f"mensaje de {self.client_name}. Contestale desde el celular.")
             return False
         text = text + self._quote_link_text()
-        res = pc.wa_send(self.env, self.channel_id, account, self.mobile_number, text)
+        files = self.env['ir.attachment'].sudo()
+        for inv in self.invoice_ids.sudo():
+            try:
+                files |= cc.invoice_pdf(self.env, inv)
+            except Exception:  # noqa: BLE001
+                _logger.exception("Borradores de empresas: no pude generar el PDF de %s", inv.name)
+        if self.invoice_ids and len(files) < len(self.invoice_ids):
+            self.write({'state': 'error', 'resolved_at': fields.Datetime.now(),
+                        'resolution': "No pude generar el PDF de una factura: no se mandó."})
+            if by_whatsapp:
+                cc.tell_owner(self.env, config,
+                              f"{self.name} NO salió a {self.client_name}: no pude generar el "
+                              f"PDF de la factura. Mandásela vos.")
+            return False
+        res = pc.wa_send(self.env, self.channel_id, account, self.mobile_number, text,
+                         attachments=files)
         now = fields.Datetime.now()
         if not res.get('ok'):
             self.write({'state': 'error', 'resolved_at': now,
@@ -1236,6 +1316,8 @@ class CristalAgentClientDraft(models.Model):
                            f"{q:g} x {p.display_name}"
                            for p, q in cc.split_items(sub, products)[0]]
                            for site, sub in cc.split_by_site(verdict)},
+                       'facturas': draft._attach_invoices(verdict).mapped('name'),
+                       'comprobante': verdict.get('comprobante'),
                        'destino': where,
                        'sugeridos': verdict.get('sugeridos') or [],
                        'suma_al_anterior': bool(verdict.get('suma_al_anterior')),
@@ -1468,6 +1550,12 @@ class CristalAgentClientDraft(models.Model):
                 d_sites._discard("autotest")
                 check("sedes: al descartar se cancelan todas las cotizaciones",
                       all(o.state == 'cancel' for o in both), both.mapped('state'))
+                # 2d bis) v1.95 — Facturas a adjuntar: un id inventado o ajeno no pasa.
+                check("facturas: no se adjunta un comprobante que no es de la cuenta",
+                      not d_sites._attach_invoices({'facturas': [999999999, 'x', None]})
+                      and not d_sites.invoice_ids, d_sites.invoice_ids.ids)
+                check("pagos: los datos para transferir salen del parámetro o del alias",
+                      'crilimp' in cc.transfer_data(env) or bool(cc.transfer_data(env)))
                 # 2e) v1.94 — Un mismo contacto pide para dos CUENTAS (Magda: A2 y Arena Club).
                 club = env['res.partner'].create({'name': 'Complejo Zzarena Autotest',
                                                   'is_company': True})

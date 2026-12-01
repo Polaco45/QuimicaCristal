@@ -247,6 +247,40 @@ def site_matches(site, name):
     return bool(own) and distinctive and all(w in tokens for w in own)
 
 
+def recent_invoices(env, company, limit=10):
+    """Facturas y notas de crédito publicadas de la cuenta, de la más nueva a la más vieja:
+    primero todas las que tienen saldo, después las últimas pagadas."""
+    Move = env['account.move'].sudo()
+    base = [('partner_id', 'child_of', company.id), ('state', '=', 'posted'),
+            ('move_type', 'in', ('out_invoice', 'out_refund'))]
+    owed = Move.search(base + [('amount_residual', '>', 0)], order='invoice_date desc, id desc',
+                       limit=limit)
+    last = Move.search(base, order='invoice_date desc, id desc', limit=limit)
+    return (owed | last).sorted(lambda m: (m.invoice_date or fields.Date.today(), m.id),
+                                reverse=True)[:limit + 4]
+
+
+def transfer_data(env):
+    """Alias y titular para transferir. Editable: cristal_agent.client_draft_transfer_data."""
+    value = (env['ir.config_parameter'].sudo().get_param(
+        'cristal_agent.client_draft_transfer_data') or '').strip()
+    return value or "alias crilimp (titular Crilim S.A.S.)"
+
+
+def invoice_pdf(env, inv):
+    """El PDF de una factura publicada (el oficial si ya existe; si no, se genera)."""
+    att = inv.message_main_attachment_id
+    if att and att.mimetype == 'application/pdf':
+        return att
+    import base64
+    pdf, _ext = env['ir.actions.report'].sudo()._render_qweb_pdf(
+        'account.account_invoices', [inv.id])
+    return env['ir.attachment'].sudo().create({
+        'name': f"{(inv.name or 'Factura').replace('/', '-')}.pdf", 'type': 'binary',
+        'datas': base64.b64encode(pdf), 'res_model': 'account.move', 'res_id': inv.id,
+        'mimetype': 'application/pdf'})
+
+
 def linked_accounts(env, draft):
     """Empresas para las que pide quien escribe: la suya y las de las cotizaciones que ya se
     armaron desde este mismo chat (Magda es contacto de Arena Club y también pide para A2).
@@ -704,6 +738,30 @@ def client_context(env, draft, with_catalog=False):
                      + (f", {_money(sum(late.mapped('amount_residual')))} vencido" if late else ""))
     else:
         lines.append("No tiene facturas con saldo.")
+    # v1.95 — Para resolver «pasame la factura» y «cuánto transfiero» sin «ya te lo paso».
+    try:
+        docs = recent_invoices(env, company)
+        if docs:
+            lines.append("FACTURAS Y COMPROBANTES EMITIDOS (id · número · fecha · total · saldo · "
+                         "vencimiento · pedido): para adjuntar uno, poné su id en «facturas».")
+            for inv in docs:
+                state = "PAGADA" if not inv.amount_residual else (
+                    f"saldo {_money(inv.amount_residual)}"
+                    + (f" · vence {inv.invoice_date_due}" if inv.invoice_date_due else ''))
+                kind = "NOTA DE CRÉDITO " if inv.move_type == 'out_refund' else ''
+                lines.append(
+                    f"[{inv.id}] {kind}{inv.name} · {inv.invoice_date or 's/f'} · "
+                    f"{_money(inv.amount_total)} · {state}"
+                    + (f" · {inv.invoice_origin}" if inv.invoice_origin else ''))
+        pending = env['sale.order'].sudo().search(
+            [('partner_id', 'child_of', company.id), ('state', '=', 'sale'),
+             ('invoice_status', '=', 'to invoice')], order='id desc', limit=5)
+        if pending:
+            lines.append("Pedidos confirmados que TODAVÍA NO tienen factura emitida: " + '; '.join(
+                f"{o.name} {_money(o.amount_total)}" for o in pending))
+        lines.append("Datos para transferir: " + transfer_data(env))
+    except Exception:  # noqa: BLE001
+        _logger.exception("Borradores de empresas: no pude listar las facturas")
     note = pc.plain(company.comment or '')
     if note:
         lines.append("FICHA DE TRATO / notas internas de la cuenta (manda sobre lo demás):\n"
@@ -849,8 +907,28 @@ SYSTEM = (
     "- Precios: solo podés nombrar un precio si está en el contexto, y aclarando que es el de "
     "su última compra y que se lo confirmás. Si no está, el borrador dice que ya le pasás el "
     "precio. No inventes precios, stock, descuentos ni promociones.\n"
-    "- pago: si mandó un comprobante o avisa un pago, agradecé y decí que queda registrado "
-    "cuando se acredite. Si pide factura, remito o estado de cuenta, decí que se lo pasás.\n"
+    "- pago: RESOLVELO con lo que está en el contexto, no digas «ya te lo paso» si el dato "
+    "está:\n"
+    "  · Pide una FACTURA o comprobante: buscala en «FACTURAS Y COMPROBANTES EMITIDOS» (por "
+    "número, fecha, pedido o monto; si no aclara cuál, la última; si pide «las facturas» o "
+    "las del mes, todas las que correspondan, hasta 4) y poné sus ids en «facturas»: el "
+    "sistema adjunta los PDF. El borrador dice cuál va («Te adjunto la factura 0002-00000294 "
+    "del 1/12 por $ 202.540»). Si lo que pide todavía no está emitido (figura en «pedidos "
+    "que todavía no tienen factura» o no aparece), decile que todavía no está emitida y "
+    "que se la mandás apenas salga, y avisalo en la nota («pide factura de S0xxxx, "
+    "sin emitir»). Nunca inventes un número de factura.\n"
+    "  · Pregunta CUÁNTO DEBE o el monto a transferir: decile el saldo exacto y de qué "
+    "comprobantes es (número y monto de cada uno con saldo), lo vencido si hay, y los datos "
+    "para transferir tal como figuran en «Datos para transferir». Si no debe nada, decíselo. "
+    "Adjuntá las facturas con saldo (ids en «facturas»).\n"
+    "  · Manda un COMPROBANTE de pago o avisa que pagó: agradecé y decí que lo verificamos y "
+    "le confirmamos; nunca digas que ya está acreditado. Poné «comprobante»: {\"monto\": el "
+    "monto que se lee en el comprobante o que dice (0 si no se sabe)}: el sistema lo guarda "
+    "y se lo pasa a administración.\n"
+    "  · Pide remito, estado de cuenta en PDF u otro papel que no está en el contexto: decí "
+    "que se lo pasás y avisalo en la nota.\n"
+    "  · Propone una fecha o forma de pago, pide plazo o cuenta corriente: no lo aceptes ni "
+    "lo rechaces; decí que lo confirmás y dejalo en la nota para Joaco.\n"
     "- reclamo: pedí disculpas sin dar excusas, decí que lo revisás y lo resolvés hoy. No "
     "ofrezcas compensaciones.\n"
     f"- derivar: si es mayorista o revendedor: «Buenas!! Te comparto el contacto de venta "
@@ -900,7 +978,7 @@ SYSTEM = (
     "máximo 40 palabras: qué pide y qué tendría que mirar o decidir\", \"items\": [{\"texto\": "
     "\"...\", \"cantidad\": 1, \"product_id\": 123, \"sede\": \"si el mensaje la nombra\"}], "
     "\"suma_al_anterior\": false, \"sugeridos\": [{\"product_id\": 123, \"cantidad\": 1, "
-    "\"motivo\": \"por qué a esta cuenta\"}]}\n"
+    "\"motivo\": \"por qué a esta cuenta\"}], \"facturas\": [], \"comprobante\": null}\n"
     "sugeridos: solo en un pedido, como mucho 2, solo ids de «LO QUE SE LE PODRÍA SUMAR», y "
     "solo lo que nombrás en el borrador; van en la cotización como opcionales. Lista vacía "
     "si no ofrecés nada.")
@@ -1472,6 +1550,10 @@ def owner_text(draft, corrected=False):
             extra += f"\n· … y {len(order.order_line) - 6} renglones más"
     if draft.unmatched_text:
         extra += f"\nSin identificar: {draft.unmatched_text[:300]}"
+    if getattr(draft, 'invoice_ids', False):
+        extra += "\nAdjunto en PDF: " + ', '.join(draft.invoice_ids.mapped('name'))
+    if getattr(draft, 'receipt_logged', False):
+        extra += "\nComprobante de pago guardado en la ficha y pasado a verificar."
     if draft.note:
         extra += f"\nNota: {draft.note}"
     return (f"Empresas {draft.name} · {kind} de {draft.client_name}:\n"

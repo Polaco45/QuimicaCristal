@@ -65,6 +65,8 @@
                             <field name="order_id"/>
                             <field name="currency_id" invisible="1"/>
                             <field name="order_amount" invisible="not order_id"/>
+                            <field name="invoice_ids" widget="many2many_tags" invisible="not invoice_ids"/>
+                            <field name="image_attachment_ids" widget="many2many_binary" invisible="not image_attachment_ids"/>
                         </group>
                         <group>
                             <field name="last_inbound_at"/>
