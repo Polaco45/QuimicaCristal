@@ -61,6 +61,11 @@
                         </tr>
                     </tbody>
                     <tfoot>
+                        <tr t-if="snap.get('pagos_a_cuenta')">
+                            <td colspan="4" class="text-end">Pagos a cuenta ya recibidos (se descuentan)</td>
+                            <td class="text-end">-
+                                <span t-esc="o.cobranza_format_amount(snap['pagos_a_cuenta'] - snap.get('saldo_a_favor', 0))"/></td>
+                        </tr>
                         <tr>
                             <td colspan="4" class="text-end"><strong>Total vencido</strong></td>
                             <td class="text-end"><strong>

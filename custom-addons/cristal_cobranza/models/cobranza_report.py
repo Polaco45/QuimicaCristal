@@ -112,6 +112,27 @@ class CristalCobranzaReport(models.Model):
                         ELSE 'baja'
                     END AS gravedad
                 FROM (
+                  SELECT
+                    b.partner_id, b.currency_id,
+                    CASE WHEN b.total_vencido > 0
+                         THEN GREATEST(b.total_vencido - COALESCE(c.credito, 0), 0)
+                         ELSE b.total_vencido END AS total_vencido,
+                    CASE WHEN b.total_por_vencer > 0
+                         THEN GREATEST(b.total_por_vencer - GREATEST(
+                              COALESCE(c.credito, 0) - GREATEST(b.total_vencido, 0), 0), 0)
+                         ELSE b.total_por_vencer END AS total_por_vencer,
+                    CASE WHEN b.total_vencido > 0
+                              AND b.total_vencido <= COALESCE(c.credito, 0)
+                         THEN 0 ELSE b.cant_vencidas END AS cant_vencidas,
+                    b.cant_por_vencer,
+                    CASE WHEN b.total_vencido > 0
+                              AND b.total_vencido <= COALESCE(c.credito, 0)
+                         THEN 0 ELSE b.dias_mora_max END AS dias_mora_max,
+                    CASE WHEN b.total_vencido > 0
+                              AND b.total_vencido <= COALESCE(c.credito, 0)
+                         THEN NULL ELSE b.oldest_due END AS oldest_due,
+                    b.cobranza_exclude, b.cobranza_last_stage
+                  FROM (
                     SELECT
                         am.commercial_partner_id AS partner_id,
                         MIN(am.currency_id) AS currency_id,
@@ -145,6 +166,22 @@ class CristalCobranzaReport(models.Model):
                       AND am.amount_residual > 0
                       AND am.invoice_date_due IS NOT NULL
                     GROUP BY am.commercial_partner_id
+                  ) b
+                  -- v1.6: pagos a cuenta sin imputar (recibos que nadie aplicó a una factura)
+                  LEFT JOIN (
+                    SELECT rp2.commercial_partner_id AS partner_id,
+                           -SUM(aml.amount_residual) AS credito
+                    FROM account_move_line aml
+                    JOIN account_move am2 ON am2.id = aml.move_id
+                    JOIN account_account aa ON aa.id = aml.account_id
+                    JOIN res_partner rp2 ON rp2.id = aml.partner_id
+                    WHERE aml.parent_state = 'posted'
+                      AND aa.account_type = 'asset_receivable'
+                      AND aml.reconciled IS NOT TRUE
+                      AND aml.amount_residual < 0
+                      AND am2.move_type NOT IN ('out_invoice', 'out_refund')
+                    GROUP BY rp2.commercial_partner_id
+                  ) c ON c.partner_id = b.partner_id
                 ) t
             )
         """ % (self._table,))

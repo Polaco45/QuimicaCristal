@@ -190,6 +190,27 @@ class ResPartner(models.Model):
         total_vencido = sum(vencidas.mapped('amount_residual_signed'))
         total_por_vencer = sum(por_vencer.mapped('amount_residual_signed'))
 
+        # v1.6 — Pagos a cuenta SIN IMPUTAR (Joaco 01/12/2026: "el monto adeudado lo tiene
+        # que sacar del estado de cuenta real, no de la factura"). Un recibo que entró y nadie
+        # aplicó a una factura deja la factura con saldo aunque la plata esté: Cultural
+        # Británica figuraba debiendo $ 81.540 con $ 123.630 pagados. Se descuenta primero de
+        # lo vencido (lo más viejo) y después de lo que está por vencer.
+        pagos_a_cuenta = self._cobranza_unapplied_credit()
+        resto = pagos_a_cuenta
+        if resto > 0 and total_vencido > 0:
+            aplicado = min(total_vencido, resto)
+            total_vencido -= aplicado
+            resto -= aplicado
+        if resto > 0 and total_por_vencer > 0:
+            aplicado = min(total_por_vencer, resto)
+            total_por_vencer -= aplicado
+            resto -= aplicado
+        if pagos_a_cuenta > 0 and total_vencido <= 0:
+            # Lo vencido está cubierto por lo que ya pagó: no hay mora ni nada que reclamar.
+            vencidas = vencidas.browse()
+        if pagos_a_cuenta > 0 and total_por_vencer <= 0:
+            por_vencer = por_vencer.browse()
+
         # La mora y el vencimiento más antiguo se calculan SOLO sobre facturas
         # impagas (una nota de crédito no genera mora).
         vencidas_fact = vencidas.filtered(lambda m: m.move_type == 'out_invoice')
@@ -213,7 +234,24 @@ class ResPartner(models.Model):
             'dias_mora_max': dias_mora_max,
             'cant_vencidas': len(vencidas_fact),
             'cant_por_vencer': len(por_vencer_fact),
+            'pagos_a_cuenta': pagos_a_cuenta,
+            'saldo_a_favor': resto,
         }
+
+    def _cobranza_unapplied_credit(self):
+        """Lo que el cliente pagó y todavía no se imputó a ninguna factura: saldos a favor
+        abiertos en la cuenta corriente (por cobrar) que no vienen de una factura ni de una
+        nota de crédito (esas ya se netean por su saldo). Siempre positivo o cero."""
+        self.ensure_one()
+        lines = self.env['account.move.line'].sudo().search([
+            ('partner_id', 'child_of', self.commercial_partner_id.id),
+            ('parent_state', '=', 'posted'),
+            ('account_id.account_type', '=', 'asset_receivable'),
+            ('reconciled', '=', False),
+            ('amount_residual', '<', 0),
+            ('move_id.move_type', 'not in', ('out_invoice', 'out_refund')),
+        ])
+        return max(0.0, -sum(lines.mapped('amount_residual')))
 
     # ────────────────────── Helpers de formato ──────────────────────
     def _cobranza_currency(self):
