@@ -51,8 +51,24 @@ class CristalAgentConfig(models.Model):
         string="Importe mínimo a gestionar",
         default=0.0,
         help="No se gestionan clientes cuyo total vencido sea menor a este "
-             "importe. 0 = gestionar todo.",
+             "importe. 0 = gestionar todo. Es la ÚNICA fuente del mínimo de "
+             "cobranza: el código lo lee con cobranza_get_min_amount(), no se "
+             "escribe el número a mano en otro lado.",
     )
+
+    def cobranza_get_min_amount(self):
+        """FUENTE ÚNICA del mínimo de cobranza (Sergio, 2/12/2026; ver
+        cristal_agent/docs/reglas-establecidas.md).
+
+        Devuelve `cobranza_min_amount` de esta config o, si se llama sobre el
+        modelo vacío, de la config activa. 0.0 = se gestiona todo. Todo lo que
+        necesite el mínimo (el motor del módulo, una acción de servidor de la
+        base, otro módulo) lo pide acá en vez de escribir el número:
+
+            env['cristal.agent.config'].cobranza_get_min_amount()
+        """
+        config = self[:1] or self.sudo().get_active()
+        return (config.sudo().cobranza_min_amount if config else 0.0) or 0.0
 
     # ─── Datos de pago (aparecen en el estado de cuenta y mensajes) ───
     cobranza_payment_titular = fields.Char(

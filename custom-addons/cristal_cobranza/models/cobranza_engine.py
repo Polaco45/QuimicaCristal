@@ -169,7 +169,8 @@ class CristalAgentRun(models.Model):
     def _cobranza_decide_stage(self, partner, snap, config):
         """Devuelve el nivel a ejecutar (int) o None."""
         total = snap['total_vencido']
-        if total < (config.cobranza_min_amount or 0.0):
+        # Fuente única del mínimo: ver agent_config.cobranza_get_min_amount().
+        if total < config.cobranza_get_min_amount():
             return None
         dias = snap['dias_mora_max']
         today = snap['today']
