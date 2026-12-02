@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Cron del dólar billete BNA. NACE INACTIVO.
+        noupdate="1": si se activa o se le cambia el horario, una actualización no lo pisa.
+        Corre todos los días a las 10:40 de Argentina = 13:40 UTC (Odoo guarda UTC;
+        Argentina es UTC-3 todo el año). Sábados y domingos el método no hace nada.
+        Activarlo solo después de probar en pruebaAle y de apagar la tarea externa
+        que hoy carga el dólar (una sola automatización por área).
+    -->
+    <data noupdate="1">
+
+        <record id="cron_dolar_bna" model="ir.cron">
+            <field name="name">Tipo de cambio: dólar billete vendedor BNA</field>
+            <field name="model_id" ref="model_cristal_tipo_cambio"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_dolar_bna()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="nextcall" eval="(DateTime.now() + timedelta(days=1)).strftime('%Y-%m-%d 13:40:00')"/>
+            <field name="active" eval="False"/>
+        </record>
+
+    </data>
+</odoo>
