@@ -4,8 +4,8 @@
 # nombre: QC · Resumen de cuenta del día 1 (mail)
 # modelo: res.partner
 # la dispara: cron 241, cada 1 days, próxima corrida 2026-12-03 13:00:00 UTC, activo
-# última modificación en la base: 2026-12-02 18:44:25.335356 UTC
-# copiada el: 2026-12-02 20:05:26 UTC
+# última modificación en la base: 2026-12-02 21:12:04 UTC
+# copiada el: 2026-12-02 21:13:25 UTC (versión que llama a las guardas del módulo cristal_cobranza)
 # ----------------------------------------------------------------------
 # QC · Resumen de cuenta del día 1 (aviso cero). Creado por Claudio (gerencia) el 27/11/2026 a pedido de Sergio.
 # El primer día hábil del mes a las 10:00 manda un aviso informativo con las facturas abiertas y el total:
@@ -52,21 +52,16 @@ if hoy == primero or prueba or forzar:
     for pid in grupos:
         partner = env['res.partner'].sudo().browse(pid)
         movs = sorted(grupos[pid], key=lambda x: (x.invoice_date, x.name))
-        if partner.cobranza_exclude:
+        # GUARDAS (Sergio, 2/12/2026): cliente excluido, recibo provisorio sin validar y contado sin cobrar se deciden en el
+        # modulo cristal_cobranza (res.partner._cobranza_guardas, tipo 'resumen'), con las facturas que entran en este resumen.
+        # Modos: qc.provisorio.excluye.modo y qc.contado.avisos.modo (solo frenan en 'activo').
+        if partner._cobranza_guardas('resumen', config=config, hoy=hoy, facturas=Move.browse([m.id for m in movs]), incluir_dia=False):
             continue
-        # (Sergio, 2/12/2026 9:32) Cliente con un recibo provisorio de Cobranza sin validar: no recibe el resumen
-        # (solo con qc.provisorio.excluye.modo = activo).
-        if env['ir.config_parameter'].sudo().get_param('qc.provisorio.excluye.modo') == 'activo' and env['x_cobro_provisorio'].sudo().search_count([('x_partner_id', 'child_of', partner.id), ('x_estado', '=', 'enviado')]):
-            continue
-        # (Sergio, 2/12/2026 9:41) Contado sin cobrar en espera de decision: tampoco recibe el resumen (solo con qc.contado.avisos.modo = activo).
-        if env['ir.config_parameter'].sudo().get_param('qc.contado.avisos.modo') == 'activo' and (not partner.property_payment_term_id or partner.property_payment_term_id.id == 1):
-            if all([(not m.x_cobrar_ya) and (not m.invoice_payment_term_id or m.invoice_payment_term_id.id == 1) for m in movs]):
-                continue
         fin_de_mes = [m for m in movs if m.invoice_payment_term_id.id == 6]
         vencidas = [m for m in movs if m.invoice_date_due and m.invoice_date_due < hoy]
         total_vencido = sum([m.amount_residual for m in vencidas])
         solo_restos = bool(vencidas) and all([m.payment_state == 'partial' and m.amount_residual <= m.amount_total * 0.05 for m in vencidas])
-        chico = (not fin_de_mes) and bool(vencidas) and total_vencido < (config.cobranza_min_amount or 0.0) and not solo_restos
+        chico = (not fin_de_mes) and bool(vencidas) and total_vencido < config.cobranza_get_min_amount() and not solo_restos
         if not fin_de_mes and not chico:
             continue
         tipo = 'fin de mes' if fin_de_mes else 'saldo chico'

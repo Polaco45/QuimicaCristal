@@ -6,7 +6,7 @@ en la base. Antes de tocarlas, leer `../reglas-establecidas.md` (punto 9).
 
 ## Qué falta en esta carpeta
 
-**La copia del código de cada acción está en esta carpeta** (un `.py` por id), exportada de producción el 2/12/2026 a las 20:05 UTC. Antes de eso: Son más de 150.000
+**La copia del código de cada acción está en esta carpeta** (un `.py` por id), exportada de producción el 2/12/2026 a las 20:05 UTC. Las copias de la 1494, la 1862 y la 1840 se volvieron a sacar el 2/12/2026 a las 21:12 UTC, cuando pasaron a llamar a las guardas del módulo `cristal_cobranza` (`res.partner._cobranza_guardas` / `_cobranza_guardas_detalle`) en vez de tener esos bloques escritos adentro; en la 1862 quedan en la acción las reglas por factura («sin plazo» por fecha de vencimiento, plazos 6 y 7 en la búsqueda y resto de un cobro). Antes de eso: Son más de 150.000
 caracteres y el conector por el que se leyó la base corta el campo `code` a 500. Las tablas de
 abajo salen de los nombres, de los datos de los crons y del encabezado de cada acción; el código
 completo de la 1494, la 1862 y la 1840 se leyó aparte para portar las guardas de cobranza
