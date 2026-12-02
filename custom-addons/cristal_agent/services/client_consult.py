@@ -332,9 +332,20 @@ def transfer_data(env):
 
 def invoice_pdf(env, inv):
     """El PDF de una factura publicada (el oficial si ya existe; si no, se genera)."""
-    att = inv.message_main_attachment_id
-    if att and att.mimetype == 'application/pdf':
-        return att
+    # v1.99 — El «adjunto principal» de una factura puede ser OTRO papel: a Sole (Proyectar)
+    # le salió el remito firmado en lugar de la factura (02/12/2026). Vale solo el PDF
+    # oficial del comprobante o un adjunto que se llame como el comprobante.
+    official = getattr(inv, 'invoice_pdf_report_id', False)
+    if official and official.mimetype == 'application/pdf':
+        return official
+    key = re.sub(r'[^a-z0-9]', '', (inv.name or '').lower())
+    if len(key) >= 6:
+        named = env['ir.attachment'].sudo().search([
+            ('res_model', '=', 'account.move'), ('res_id', '=', inv.id),
+            ('mimetype', '=', 'application/pdf')], order='id desc').filtered(
+            lambda a: key in re.sub(r'[^a-z0-9]', '', (a.name or '').lower()))
+        if named:
+            return named[0]
     import base64
     pdf, _ext = env['ir.actions.report'].sudo()._render_qweb_pdf(
         'account.account_invoices', [inv.id])
