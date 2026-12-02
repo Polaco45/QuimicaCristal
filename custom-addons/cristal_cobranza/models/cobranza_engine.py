@@ -53,6 +53,11 @@ class CristalAgentRun(models.Model):
         if now_ar.weekday() >= 5:
             _logger.info("💤 Cobranza: es fin de semana (%s), no se manda nada.", now_ar.date())
             return
+        # Feriados y días cerrados (Sergio, 2/12/2026): tampoco se avisa.
+        feriado = self.env['res.partner']._cobranza_feriado(now_ar.date())
+        if feriado:
+            _logger.info("💤 Cobranza: hoy es %s, no se manda nada.", feriado)
+            return
 
         try:
             run = self.sudo().create({
@@ -148,9 +153,13 @@ class CristalAgentRun(models.Model):
 
     def _cobranza_decide_stage(self, partner, snap, config):
         """Devuelve el nivel a ejecutar (int) o None."""
-        total = snap['total_vencido']
-        # Fuente única del mínimo: ver agent_config.cobranza_get_min_amount().
-        if total < config.cobranza_get_min_amount():
+        # Guardas (un solo lugar: res.partner._cobranza_guardas): día no hábil,
+        # excluido, recibo provisorio pendiente, contado sin decisión y mínimo
+        # (fuente única: agent_config.cobranza_get_min_amount()).
+        motivo = partner._cobranza_guardas('reclamo', snap=snap, config=config,
+                                           hoy=snap.get('today'))
+        if motivo:
+            _logger.info("⏸️ Cobranza: a %s no se le avisa: %s.", partner.display_name, motivo)
             return None
         dias = snap['dias_mora_max']
         today = snap['today']
