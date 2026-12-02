@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Parámetros del dólar billete BNA. noupdate="1": se crean al instalar y una
+        actualización del módulo no pisa lo que se haya cambiado en la base.
+        Regla: todo lo nuevo arranca en modo prueba (Sergio, 2/12/2026; ver
+        cristal_agent/docs/reglas-establecidas.md cuando esté integrado).
+    -->
+    <data noupdate="1">
+
+        <!-- prueba = lee y anota, no escribe tasas · activo = carga el tipo de cambio -->
+        <record id="param_dolar_bna_modo" model="ir.config_parameter">
+            <field name="key">qc.dolar_bna.modo</field>
+            <field name="value">prueba</field>
+        </record>
+
+        <!-- Página pública de cotizaciones del Banco Nación (tabla «Billetes») -->
+        <record id="param_dolar_bna_url" model="ir.config_parameter">
+            <field name="key">qc.dolar_bna.url</field>
+            <field name="value">https://www.bna.com.ar/Personas</field>
+        </record>
+
+        <!-- Tope de variación contra el último tipo de cambio cargado, en por ciento -->
+        <record id="param_dolar_bna_tope_variacion" model="ir.config_parameter">
+            <field name="key">qc.dolar_bna.tope_variacion</field>
+            <field name="value">10</field>
+        </record>
+
+    </data>
+</odoo>
