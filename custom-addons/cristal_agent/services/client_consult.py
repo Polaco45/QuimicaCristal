@@ -865,6 +865,17 @@ def client_context(env, draft, with_catalog=False):
                                         exclude_ids=history.ids + extra.ids)
         except Exception:  # noqa: BLE001 — sin candidatos, se arma con el historial
             _logger.exception("Borradores de empresas: no pude buscar en el catálogo")
+        # v1.99 — Las OTRAS variantes de lo que ya lleva (talle, fragancia, tamaño). Daniela
+        # (Pupa Festa) pidió guantes «2 M y 2 L»: la cuenta llevaba el M, el L no estaba en
+        # ningún listado y quedó sin identificar (02/12/2026).
+        try:
+            siblings = env['product.product'].sudo().search([
+                ('product_tmpl_id', 'in', history.mapped('product_tmpl_id').ids),
+                ('id', 'not in', history.ids + extra.ids),
+                ('sale_ok', '=', True), ('active', '=', True)], limit=60)
+            extra |= siblings
+        except Exception:  # noqa: BLE001
+            _logger.exception("Borradores de empresas: no pude sumar las variantes")
     stock = stock_by_product(env, history | extra)
 
     def _stock(product):
@@ -887,7 +898,9 @@ def client_context(env, draft, with_catalog=False):
         lines.append("")
         lines.append("CANDIDATOS DEL CATÁLOGO (la cuenta NUNCA los compró; sirven solo si pide "
                      "algo que no está en su historial · id · producto · precio de su lista · "
-                     "stock):")
+                     "stock). Incluye las otras variantes (talle, fragancia, tamaño) de lo que "
+                     "ya lleva: si pide el mismo producto en otra variante («guantes 2 M y 2 "
+                     "L»), usá la variante que pide, no la que llevó siempre:")
         for product in candidates:
             price = ''
             try:
@@ -1225,6 +1238,43 @@ def build_draft(env, config, draft, correction=None):
         _logger.exception("Borradores de empresas: falló el modelo avanzado; va el de siempre")
         verdict, cost = _ask_claude(env, config, '\n'.join(parts), images=images)
     draft.cost_usd = (draft.cost_usd or 0.0) + cost
+    # v1.99 — Segunda vuelta, como hace Joaco con la habilidad: lo que quedó sin identificar
+    # se busca en el catálogo con lo que el modelo LEYÓ (en una foto el texto del mensaje
+    # está vacío y la primera búsqueda no encontró nada) y se le pregunta de nuevo.
+    try:
+        missing = [str(i.get('texto') or '') for i in (verdict.get('items') or [])
+                   if isinstance(i, dict) and not i.get('product_id') and i.get('texto')]
+        if missing and verdict.get('tipo') == 'pedido' and pc._test(env) is None:
+            known = [p.id for p in products]
+            found = catalog_candidates(env, '\n'.join(missing), exclude_ids=known,
+                                       per_fragment=6, total=30)
+            if found:
+                stock = stock_by_product(env, found)
+                rows = [f"[{p.id}] {p.display_name[:70]}"
+                        + (f" · stock {stock[p.id]:g}" if p.id in stock else '')
+                        for p in found]
+                retry = parts + [
+                    "", "TU RESPUESTA ANTERIOR:", json.dumps(
+                        {k: v for k, v in verdict.items() if not k.startswith('_')},
+                        ensure_ascii=False)[:6000], "",
+                    "Quedaron sin identificar: " + '; '.join(missing[:20]) + ". Busqué en el "
+                    "catálogo con esas palabras y encontré estos productos (id · producto · "
+                    "stock):", *rows, "",
+                    "Devolvé la respuesta COMPLETA de nuevo (mismo formato), poniendo el id "
+                    "en los renglones que ahora sí se identifican. Si ninguno es claramente "
+                    "lo que pide, dejalo en null. Si ahora quedó todo resuelto, sacá de la "
+                    "nota y del borrador lo que dependía de eso."]
+                try:
+                    v2, c2 = _ask_claude(env, config, '\n'.join(retry), model=model,
+                                         images=images)
+                    draft.cost_usd = (draft.cost_usd or 0.0) + c2
+                    if v2.get('tipo') == 'pedido' and v2.get('items'):
+                        verdict = v2
+                        products = list(products) + list(found)
+                except Exception:  # noqa: BLE001
+                    _logger.exception("Borradores de empresas: falló la segunda vuelta")
+    except Exception:  # noqa: BLE001
+        _logger.exception("Borradores de empresas: no pude buscar lo sin identificar")
     verdict['_push'] = push
     return verdict, products
 
