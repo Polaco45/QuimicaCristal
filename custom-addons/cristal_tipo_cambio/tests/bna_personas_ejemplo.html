@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<!--
+  EJEMPLO ARMADO A MANO para los tests del lector (no es una copia de la página).
+  Los valores y las fechas son los que mostraba https://www.bna.com.ar/Personas el
+  2/12/2026. La estructura de etiquetas (pestañas «billetes» y «divisas», tabla con
+  la fecha en el encabezado) es la que se recuerda del sitio y hay que confirmarla
+  contra la página real en pruebaAle.
+-->
+<html lang="es">
+<head><meta charset="utf-8"><title>Banco de la Nación Argentina</title></head>
+<body>
+<div class="cotizacion">
+  <ul class="nav nav-tabs">
+    <li class="active"><a href="#billetes" data-toggle="tab">Cotización Billetes</a></li>
+    <li><a href="#divisas" data-toggle="tab">Cotización Divisas</a></li>
+  </ul>
+  <div class="tab-content">
+    <div class="tab-pane fade in active" id="billetes">
+      <table class="table cotizacion">
+        <thead>
+          <tr>
+            <th class="fechaCot">2/12/2026</th>
+            <th>Compra</th>
+            <th>Venta</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="tit">Dolar U.S.A</td>
+            <td>1590,00</td>
+            <td>1640,00</td>
+          </tr>
+          <tr>
+            <td class="tit">Euro</td>
+            <td>1725,00</td>
+            <td>1835,00</td>
+          </tr>
+          <tr>
+            <td class="tit">Real *</td>
+            <td>27100,00</td>
+            <td>30100,00</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="legal">(*) cotización cada 100 unidades.<br>Hora Actualización: 09:53</div>
+      <a href="#" class="link-cotizacion">Ver histórico</a>
+    </div>
+    <div class="tab-pane fade" id="divisas">
+      <table class="table cotizacion">
+        <thead>
+          <tr>
+            <th class="fechaCot">1/12/2026</th>
+            <th>Compra</th>
+            <th>Venta</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td class="tit">Dolar U.S.A</td><td>1608.0000</td><td>1617.0000</td></tr>
+          <tr><td class="tit">Libra Esterlina</td><td>2091.8472</td><td>2108.4063</td></tr>
+          <tr><td class="tit">Euro</td><td>1745.0016</td><td>1758.8109</td></tr>
+          <tr><td class="tit">Franco Suizos *</td><td>189836.7738</td><td>191157.6134</td></tr>
+          <tr><td class="tit">YENES *</td><td>1000.1139</td><td>1007.4799</td></tr>
+          <tr><td class="tit">Dolares Canadienses *</td><td>112628.1076</td><td>113427.8361</td></tr>
+          <tr><td class="tit">Coronas Danesas *</td><td>23329.0673</td><td>23618.8302</td></tr>
+          <tr><td class="tit">Coronas Noruegas *</td><td>16341.4183</td><td>16590.1559</td></tr>
+          <tr><td class="tit">Coronas Suecas *</td><td>15556.4859</td><td>15804.2974</td></tr>
+          <tr><td class="tit">Yuan *</td><td>23619.28341</td><td>24800.24758</td></tr>
+          <tr><td class="tit">Dolar Australiano</td><td>1064.3352</td><td>1073.5263</td></tr>
+        </tbody>
+      </table>
+      <div class="legal">(*) cotización cada 100 unidades.</div>
+      <a href="#" class="link-cotizacion">Ver histórico</a>
+    </div>
+  </div>
+</div>
+</body>
+</html>
