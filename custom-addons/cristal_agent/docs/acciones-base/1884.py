@@ -1,11 +1,11 @@
 # Copia textual del código de una acción de servidor de la base.
 # NO se instala ni se ejecuta desde acá: es documentación.
 # id: 1884
-# nombre: QC · Parte diario de Administración (cobranza, compras, cheques, pagos, vencimientos, cierre y actividades; solo informa)
+# nombre: QC · Parte diario de Administración (cobranza, compras, cheques, pagos, vencimientos, cierre y actividades)
 # modelo: account.journal
 # la dispara: cron 252, cada 1 days, próxima corrida 2026-12-03 09:30:00 UTC, activo
-# última modificación en la base: 2026-12-02 21:39:24 UTC
-# copiada el: 2026-12-02 21:47:02 UTC (versión que llama a la acción 1906)
+# última modificación en la base: 2026-12-02 21:52:12 UTC
+# copiada el: 2026-12-02 21:53:53 UTC (llama a la acción 1906 y no repite en E ni en G lo que la 1906 resolvió ese día)
 # ----------------------------------------------------------------------
 # QC · Parte diario de Administracion. Armado por Claudio el 2/12/2026 con lo que Sergio definio el 27/11 y el 2/12/2026.
 # Corre de lunes a sabado a las 10:30 (despues de la conciliacion de la manana y antes del aviso de deuda de las 11).
@@ -189,14 +189,31 @@ if correr:
     d_linea = ''
     lns = []
     cls = []
+    resueltos = []
+    x_partes = []
     try:
         r4 = env['ir.actions.server'].sudo().browse(1897).with_context(qc_parte_sin_memoria=SIN_MEMORIA).run()
         lns = r4['params']['message'].split('\n')
         cls = r4['params'].get('claves') or []
         con_claves = len(cls) == len(lns)
+        # E2 y G2) (Sergio, 2/12/2026 18:25 a 22:00) Compra X automatica de los pagos sin comprobante y confirmacion de los
+        #    servicios sin pedido. Lo hace la accion 1906 sobre lo que acaba de listar la 1897; cada cosa tiene su llave
+        #    (qc.pagosueltos.modo y qc.servicios.modo) y en solo texto nunca escribe. Lo que la 1906 resuelve hoy ya no se
+        #    repite como pendiente en E ni en G. Si falla, el parte sale igual con el aviso.
+        try:
+            rx = env['ir.actions.server'].sudo().browse(1906).with_context(qc_c4_lineas=lns, qc_c4_claves=cls, qc_x_solo_informa=SIN_MEMORIA).run()
+            resueltos = rx['params'].get('qc_resueltos') or []
+            for s in rx['params']['qc_secciones']:
+                x_partes.append(s[0] + ': ' + (' | '.join(filas_de(s[1]) + s[2]) or s[3]))
+        except Exception as e:
+            x_partes.append('E2) Compra X automatica y servicios sin pedido: no se pudo armar (' + str(e) + ')')
         bloques = []
         for i in range(len(lns)):
             ln = lns[i]
+            if con_claves and cls[i] and cls[i] in resueltos:
+                continue
+            if con_claves and resueltos and cls[i] in ('E', 'G') and [x for x in resueltos if x.startswith(cls[i] + ':')]:
+                ln = ln + ' [%s de esta lista se resolvieron hoy solos: estan en %s2 y ya no figuran aca]' % (len([x for x in resueltos if x.startswith(cls[i] + ':')]), cls[i])
             if ln.startswith('D)'):
                 d_linea = ln
             if con_claves:
@@ -214,15 +231,9 @@ if correr:
             partes.append(' | '.join(bl))
     except Exception as e:
         partes.append('D) Compras, las cuatro puntas: no se pudo armar (' + str(e) + ')')
-    # E2 y G2) (Sergio, 2/12/2026 18:25 a 18:40) Compra X automatica de los pagos sin comprobante y confirmacion de los
-    #    servicios sin pedido. Lo hace la accion 1906 sobre lo que acaba de listar la 1897; cada cosa tiene su llave
-    #    (qc.pagosueltos.modo y qc.servicios.modo) y en solo texto nunca escribe. Si falla, el parte sale igual con el aviso.
-    try:
-        rx = env['ir.actions.server'].sudo().browse(1906).with_context(qc_c4_lineas=lns, qc_c4_claves=cls, qc_x_solo_informa=SIN_MEMORIA).run()
-        for s in rx['params']['qc_secciones']:
-            partes.append(s[0] + ': ' + (' | '.join(filas_de(s[1]) + s[2]) or s[3]))
-    except Exception as e:
-        partes.append('E2) Compra X automatica y servicios sin pedido: no se pudo armar (' + str(e) + ')')
+    # E2 y G2) Lo que armo la accion 1906 (compra X automatica y confirmacion de servicios sin pedido).
+    for xp in x_partes:
+        partes.append(xp)
     # H a M) (Sergio, 2/12/2026 15:28) Finanzas: cheques, e-cheqs propios, pagos, vencimientos y cierre de mes.
     #    Lo arma la accion 1901, que solo lee e informa. Si falla, el parte sale igual con el aviso.
     try:

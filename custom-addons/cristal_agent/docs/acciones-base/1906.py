@@ -4,8 +4,8 @@
 # nombre: QC · Parte diario · Compra X automática de pagos sin comprobante y confirmación de servicios sin pedido
 # modelo: account.journal
 # la dispara: la llama la acción 1884 (parte diario, cron 252)
-# última modificación en la base: 2026-12-02 21:46:45 UTC
-# copiada el: 2026-12-02 21:47:02 UTC (acción nueva del 2/12/2026)
+# última modificación en la base: 2026-12-02 21:51:36 UTC
+# copiada el: 2026-12-02 21:53:53 UTC (criterios de Sergio del 2/12 a la noche)
 # ----------------------------------------------------------------------
 # QC · Parte diario · Compra X automatica de pagos sin comprobante (E2) y confirmacion de servicios sin pedido (G2).
 # Armado por el agente de Administracion el 2/12/2026 (Sergio, 18:25: 'la tiene que crear sola'; reglas del 2/12 10:16 y 10:17).
@@ -14,13 +14,22 @@
 #      Con 3 dias habiles o mas sin comprobante: primero busca la factura fiscal en todo lo que ya esta en Odoo de ese
 #      proveedor (cualquier diario de compras, borrador o confirmada con saldo, importe con pocos pesos de diferencia,
 #      fecha cercana). Una sola, confirmada y abierta: imputa el pago a esa factura. Mas de una o en borrador: 'hay
-#      factura posible' y NO crea nada. Si no hay ninguna y el contacto tiene
-#      antecedente claro (2 o mas compras X anteriores y el 80 % o mas de las ultimas 6 enteras a UNA misma cuenta),
+#      factura posible' y NO crea nada. Si no hay ninguna y el contacto tiene antecedente claro (al menos
+#      qc.pagosueltos.antecedentes_min compras X anteriores, 1 desde el 2/12/2026 22:00, y el 80 % o mas de las ultimas
+#      6 enteras a UNA misma cuenta),
 #      crea la compra X en el diario Compras X (31) por el saldo sin imputar del pago, con la fecha del pago, sin IVA,
 #      la confirma y la concilia con el pago (el pago ya existe: no se crea ningun pago ni sale plata).
 #      Sin contacto, contacto generico, sin antecedente o antecedente repartido: no crea nada y lo deja con el motivo.
 #  G2) Borradores que la seccion G marco 'se confirmaria sola': los confirma (action_post) y deja nota. No paga ni imputa.
 #      No toca los que tienen la marca [Agente: confirmar] (esos los confirma la automatizacion 71).
+#      Regla de Sergio (2/12/2026 22:00): 'se confirman solas; me saltan las que vienen con un importe MUY DISTINTO al mes
+#      anterior o son de un proveedor nuevo'. Por eso ademas NO confirma: variacion de mas de qc.servicios.variacion_pct
+#      (30) para arriba O para abajo contra la ultima confirmada de ese proveedor de los ultimos qc.servicios.dias_anterior
+#      (90) dias (sin ninguna en ese plazo = proveedor nuevo); fletes de Cuarto de Milla y lo que va por costo en destino
+#      (regla 70); contactos provisorios o 'a identificar'; borradores incompletos (sin numero, fecha, total, renglones
+#      con cuenta o, en factura A de responsable inscripto, sin impuestos). No copia cuenta ni impuestos de la anterior.
+#      E2 lista ademas las compras X automaticas vigentes de los ultimos 60 dias, para reemplazarlas en el cruce de ARCA.
+#      Devuelve en params.qc_resueltos las claves (E:..., G:...) de lo que resolvio hoy, para que el parte no las repita.
 # Modos: qc.pagosueltos.modo y qc.servicios.modo ('prueba' informa lo que haria / 'activo' lo hace). Con el contexto
 # qc_x_solo_informa nunca escribe (lo usa el parte cuando corre en solo texto). Otros parametros:
 # qc.pagosueltos.tolerancia_pct (3: diferencia de importe para tomar una factura como posible; minimo $ 500) y
@@ -36,6 +45,11 @@ MODO_X = 'prueba' if SOLO else (ICP.get_param('qc.pagosueltos.modo') or 'prueba'
 MODO_S = 'prueba' if SOLO else (ICP.get_param('qc.servicios.modo') or 'prueba')
 TOL_PCT = float(ICP.get_param('qc.pagosueltos.tolerancia_pct') or 3)
 IMP_MAX = float(ICP.get_param('qc.pagosueltos.imputa_dif_max') or 100)
+ANT_MIN = max(1, int(ICP.get_param('qc.pagosueltos.antecedentes_min') or 1))
+VAR_S = float(ICP.get_param('qc.servicios.variacion_pct') or 30)
+DIAS_S = int(ICP.get_param('qc.servicios.dias_anterior') or 90)
+EXCL_S = [int(x) for x in (ICP.get_param('qc.servicios.excluidos') or '').split(',') if x.strip().isdigit()]
+PROVIS = ('a confirmar', 'a identificar', 'provisorio', 'varios')
 DIAS_F = int(ICP.get_param('qc.pagosueltos.dias_factura') or 45)
 ARCA_CRUCE = (ICP.get_param('qc.arca.ultimo_cruce') or '').strip()
 GENERICOS = [int(x) for x in (ICP.get_param('qc.pagosueltos.genericos') or '1,83065').split(',') if x.strip().isdigit()]
@@ -73,6 +87,7 @@ def habiles(d):
 items_x = []
 creadas = []
 esperan = []
+resueltos = []
 for i in range(len(claves)):
     k = claves[i] or ''
     if not (k.startswith('E:P') or k.startswith('E:B')) or not k[3:].isdigit():
@@ -110,7 +125,7 @@ for i in range(len(claves)):
         motivo = 'no tiene contacto'
     elif not abiertas or monto < 1:
         motivo = 'el pago no tiene saldo a imputar en la cuenta del proveedor (esta asentado directo a otra cuenta)'
-    elif socio.id in GENERICOS or [p for p in ('a confirmar', 'a identificar', 'provisorio', 'varios') if p in (socio.name or '').lower()]:
+    elif socio.id in GENERICOS or [p for p in PROVIS if p in (socio.name or '').lower()]:
         motivo = 'el contacto es generico'
     elif otra_moneda:
         motivo = 'el pago es en otra moneda'
@@ -147,6 +162,7 @@ for i in range(len(claves)):
                 env['account.move.line'].sudo().browse(c_ids + p_ids).reconcile()
                 cands.message_post(body='[Pago sin comprobante] El parte diario imputó solo el pago %s a esta factura: mismo proveedor, importe con %s de diferencia y fecha cercana.' % (nombre, plata(dif)))
                 sp.close(rollback=False)
+                resueltos.append(k)
                 creadas.append(eti + ': IMPUTADO ' + txt + ('; quedo un saldo de %s para revisar' % plata(dif) if abs(dif) >= 0.01 else ''))
             except Exception as e:
                 sp.close(rollback=True)
@@ -180,9 +196,9 @@ for i in range(len(claves)):
         if cuentas[c] > mejor:
             mejor = cuentas[c]
             cta_id = c
-    if len(prevs) < 2 or mejor < 2 or mejor < 0.8 * len(prevs):
-        if len(prevs) < 2:
-            motivo = 'sin antecedente claro (%s compras X anteriores de ese contacto)' % len(prevs)
+    if len(prevs) < ANT_MIN or mejor < 1 or mejor < 0.8 * len(prevs):
+        if len(prevs) < ANT_MIN:
+            motivo = 'sin antecedente (%s compras X anteriores de ese contacto)' % len(prevs)
         else:
             motivo = 'el antecedente esta repartido (%s de las ultimas %s compras X van enteras a una misma cuenta)' % (mejor, len(prevs))
         items_x.append([k.replace('E:', 'X:'), False, eti + ': NO se crea la compra X, ' + motivo + ': decide Sergio'])
@@ -219,6 +235,7 @@ for i in range(len(claves)):
         env['account.move.line'].sudo().browse(b_ids + p_ids).reconcile()
         bill.message_post(body='[Compra X automática] Creada sola por el parte diario: el pago %s llevaba %s días hábiles sin comprobante. Cuenta %s %s, por el antecedente de las compras X anteriores de este contacto. Quedó conciliada con ese pago; no se creó ningún pago nuevo.' % (nombre, dh, cta.code, cta.name))
         sp.close(rollback=False)
+        resueltos.append(k)
         creadas.append(base_txt.replace(': compra X a', ': CREADA la compra X ' + (bill.name or '') + ' a'))
     except Exception as e:
         sp.close(rollback=True)
@@ -226,7 +243,11 @@ for i in range(len(claves)):
 pie_x = [('hecho hoy: ' + c) for c in creadas]
 if esperan:
     pie_x.append('esperan cruce con ARCA: %s pagos por %s (el mas viejo del %s; ultimo cruce cargado: %s). Hace falta que Sergio abra ARCA' % (len(esperan), plata(sum([e[1] for e in esperan])), min([e[0] for e in esperan]).strftime('%d/%m'), ARCA_CRUCE or 'ninguno'))
-secs = [['E2) COMPRA X AUTOMATICA de los pagos sin comprobante (modo %s; hechas hoy: %s; esperan cruce con ARCA: %s)' % (MODO_X, len(creadas), len(esperan)), items_x, pie_x, 'ningun pago suelto para tratar']]
+# Compras X automaticas vigentes de los ultimos 60 dias: a la vista para reemplazarlas por la factura fiscal en el cruce de ARCA.
+vig = AM.search([('move_type', '=', 'in_invoice'), ('state', '=', 'posted'), ('journal_id', '=', 31), ('company_id', '=', 1), ('ref', '=like', '[Compra X automática]%'), ('create_date', '>=', str(hoy - datetime.timedelta(days=60)))], order='invoice_date, id')
+if vig:
+    pie_x.append('compras X automaticas vigentes de los ultimos 60 dias (%s por %s), para reemplazar por la factura fiscal en el cruce de ARCA: %s' % (len(vig), plata(sum(vig.mapped('amount_total'))), '; '.join(['%s del %s, %s, %s' % (v.name, v.invoice_date.strftime('%d/%m'), v.commercial_partner_id.name, plata(v.amount_total)) for v in vig[:15]]) + ((' y %s mas' % (len(vig) - 15)) if len(vig) > 15 else '')))
+secs = [['E2) COMPRA X AUTOMATICA de los pagos sin comprobante (modo %s; hechas hoy: %s; esperan cruce con ARCA: %s; compras X automaticas vigentes: %s)' % (MODO_X, len(creadas), len(esperan), len(vig)), items_x, pie_x, 'ningun pago suelto para tratar']]
 
 # ---------- G2) Confirmacion de servicios y gastos sin pedido ----------
 items_s = []
@@ -238,25 +259,69 @@ for i in range(len(claves)):
     d = AM.browse(int(k[2:]))
     if not d.exists() or d.state != 'draft':
         continue
-    prev = AM.search([('move_type', '=', 'in_invoice'), ('state', '=', 'posted'), ('commercial_partner_id', '=', d.commercial_partner_id.id), ('id', '!=', d.id)], order='invoice_date desc, id desc', limit=1)
+    cp = d.commercial_partner_id
+    desde = str(hoy - datetime.timedelta(days=DIAS_S))
+    prev = AM.search([('move_type', '=', 'in_invoice'), ('state', '=', 'posted'), ('commercial_partner_id', '=', cp.id), ('id', '!=', d.id), ('invoice_date', '>=', desde)], order='invoice_date desc, id desc', limit=1)
     var = ((d.amount_total - prev.amount_total) / prev.amount_total * 100.0) if (prev and prev.amount_total) else 0.0
     vtxt = '%s%.0f %%' % ('+' if var > 0 else '', var)
-    eti = '%s por %s (la anterior %s, %s)' % (d.commercial_partner_id.name, plata(d.amount_total), plata(prev.amount_total), vtxt)
+    if prev:
+        eti = '%s por %s (la anterior %s, %s)' % (cp.name, plata(d.amount_total), plata(prev.amount_total), vtxt)
+    else:
+        eti = '%s por %s' % (cp.name, plata(d.amount_total))
+    ks = k.replace('G:', 'S:')
     if '[Agente: confirmar]' in (d.narration or ''):
-        items_s.append([k.replace('G:', 'S:'), False, eti + ': tiene la marca [Agente: confirmar], la confirma la automatizacion 71: no se toca'])
+        items_s.append([ks, False, eti + ': tiene la marca [Agente: confirmar], la confirma la automatizacion 71: no se toca'])
+        continue
+    nom_l = (cp.name or '').lower()
+    ls = [l for l in d.invoice_line_ids if l.display_type == 'product']
+    costo_destino = (d.ref or '').startswith('Flete SM/IN/')
+    if 'landed_cost_ok' in env['product.product']._fields and [l for l in ls if l.product_id and l.product_id.landed_cost_ok]:
+        costo_destino = True
+    motivo = ''
+    if 'cuarto de milla' in nom_l or costo_destino:
+        motivo = 'es flete o va por costo en destino, tiene su propio circuito'
+    elif cp.id in EXCL_S or d.partner_id.id in EXCL_S:
+        motivo = 'el contacto esta excluido (qc.servicios.excluidos)'
+    elif cp.id in GENERICOS or [p for p in PROVIS if p in nom_l]:
+        motivo = 'el contacto es provisorio o a identificar'
+    elif not prev:
+        motivo = 'proveedor nuevo (sin factura confirmada en los ultimos %s dias)' % DIAS_S
+    elif [l for l in prev.invoice_line_ids if l.purchase_line_id]:
+        motivo = 'es proveedor de mercaderia, va con su orden'
+    elif not prev.amount_total or abs(var) > VAR_S:
+        motivo = 'importe muy distinto al anterior (%s, mas de %.0f %%)' % (vtxt, VAR_S)
+    else:
+        falta = []
+        if d.journal_id.l10n_latam_use_documents and not d.l10n_latam_document_number:
+            falta.append('numero de comprobante')
+        if not d.invoice_date:
+            falta.append('fecha')
+        if d.amount_total <= 0:
+            falta.append('total')
+        if not ls or [l for l in ls if not l.account_id]:
+            falta.append('renglones con cuenta')
+        letra = d.l10n_latam_document_type_id.l10n_ar_letter or ''
+        if letra == 'A' and cp.l10n_ar_afip_responsibility_type_id.code == '1' and not [l for l in ls if l.tax_ids]:
+            falta.append('impuestos (factura A de responsable inscripto)')
+        if falta:
+            items_s.append([ks, False, eti + ': incompleta, no se confirma (falta ' + ', '.join(falta) + '): decide Sergio'])
+            continue
+    if motivo:
+        items_s.append([ks, False, eti + ': NO se confirma sola, ' + motivo + ': decide Sergio'])
         continue
     if MODO_S != 'activo':
-        items_s.append([k.replace('G:', 'S:'), False, eti + ': se CONFIRMARIA sola'])
+        items_s.append([ks, False, eti + ': se CONFIRMARIA sola'])
         continue
     sp = env.cr.savepoint()
     try:
         d.action_post()
         d.message_post(body='[Servicios sin pedido] confirmada sola: mismo proveedor, variación %s contra la anterior (%s).' % (vtxt, prev.name))
         sp.close(rollback=False)
+        resueltos.append(k)
         hechas.append(eti + ': CONFIRMADA sola como ' + (d.name or ''))
     except Exception as e:
         sp.close(rollback=True)
-        items_s.append([k.replace('G:', 'S:'), False, eti + ': no se pudo confirmar (' + str(e)[:160] + '): decide Sergio'])
+        items_s.append([ks, False, eti + ': no se pudo confirmar (' + str(e)[:160] + '): decide Sergio'])
 secs.append(['G2) SERVICIOS SIN PEDIDO, confirmacion automatica (modo %s; confirmadas hoy: %s)' % (MODO_S, len(hechas)), items_s, [('confirmada hoy: ' + c) for c in hechas], 'ninguna para confirmar'])
 
 out = []
@@ -268,5 +333,5 @@ for s in secs:
         out.append('- ' + s[3])
     for p in s[2]:
         out.append('- ' + p)
-action = {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {'title': '[Compra X automatica y servicios sin pedido ' + hoy.strftime('%d/%m') + ']', 'message': '\n'.join(out), 'sticky': True, 'qc_secciones': secs}}
+action = {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {'title': '[Compra X automatica y servicios sin pedido ' + hoy.strftime('%d/%m') + ']', 'message': '\n'.join(out), 'sticky': True, 'qc_secciones': secs, 'qc_resueltos': resueltos}}
 
