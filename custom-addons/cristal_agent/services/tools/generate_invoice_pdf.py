@@ -41,18 +41,12 @@ class GenerateInvoicePdf(AgentTool):
             return {"error": "Solo se mandan facturas o notas de crédito publicadas."}
         if inv.commercial_partner_id != partner.commercial_partner_id:
             return {"error": "Esa factura es de otro cliente: no la mandes."}
-        att = inv.message_main_attachment_id
-        if not att or att.mimetype != 'application/pdf':
-            try:
-                pdf, _ = env['ir.actions.report'].sudo()._render_qweb_pdf(
-                    'account.account_invoices', [inv.id])
-            except Exception as e:  # noqa: BLE001
-                return {"error": f"No se pudo generar el PDF: {e}"}
-            att = env['ir.attachment'].sudo().create({
-                'name': f"{(inv.name or 'Factura').replace('/', '-')}.pdf",
-                'type': 'binary', 'datas': base64.b64encode(pdf),
-                'res_model': 'account.move', 'res_id': inv.id,
-                'mimetype': 'application/pdf'})
+        # v1.99 — nunca el «adjunto principal» a ciegas: puede ser el remito firmado.
+        try:
+            from ..client_consult import invoice_pdf
+            att = invoice_pdf(env, inv)
+        except Exception as e:  # noqa: BLE001
+            return {"error": f"No se pudo generar el PDF: {e}"}
         def ars(x):
             return '$' + f"{x:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.')
         return {"ok": True, "attachment_id": att.id, "filename": att.name,
