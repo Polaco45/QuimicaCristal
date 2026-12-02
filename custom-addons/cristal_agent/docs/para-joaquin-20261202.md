@@ -118,5 +118,9 @@ repo y la base se pueden comparar.
    tiene la 18.0.1.4.3 y `pruebaAle` la 18.0.1.5.3. Desde el repo no se puede saber cuál corre.
    Los parches del 18 y del 20 se probaron con `git apply --check` sobre `pruebaAle` y aplican
    limpio; el 19 es un módulo nuevo.
-2. El cron 252 (parte diario) quedó con próxima corrida a las 09:30 UTC, que son las 06:30 de
-   Argentina, y el encabezado de su acción dice 10:30. ¿Es a propósito?
+
+## Para que sepas (no es pregunta)
+
+- El cron 252 (parte diario de Administración) corre a las 09:30 UTC, que son las 06:30 de
+  Argentina, y el 235 (revisión de Conciliar) a las 09:00 UTC. Es a propósito: Sergio pidió el
+  2/12 que la lista del día esté lista a las 7:00. No moverlos.
