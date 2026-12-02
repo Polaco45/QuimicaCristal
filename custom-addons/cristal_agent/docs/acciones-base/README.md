@@ -6,7 +6,7 @@ en la base. Antes de tocarlas, leer `../reglas-establecidas.md` (punto 9).
 
 ## Qué falta en esta carpeta
 
-**Todavía no está la copia del código de cada acción** (un `.py` por id). Son más de 150.000
+**La copia del código de cada acción está en esta carpeta** (un `.py` por id), exportada de producción el 2/12/2026 a las 20:05 UTC. Antes de eso: Son más de 150.000
 caracteres y el conector por el que se leyó la base corta el campo `code` a 500. Las tablas de
 abajo salen de los nombres, de los datos de los crons y del encabezado de cada acción; el código
 completo de la 1494, la 1862 y la 1840 se leyó aparte para portar las guardas de cobranza
@@ -136,6 +136,55 @@ imprime el script de arriba):
 | `qc.whatsapp.ruteo` | Ruteo del WhatsApp de Compras a tareas (acción 1833) | — |
 
 El módulo `cristal_cobranza` (PR 20) lee los cuatro primeros con los mismos nombres.
+
+## Valores de los parámetros `qc.*` en producción (2/12/2026 20:05 UTC)
+
+Copiados con la exportación de solo lectura. Los que traen nombres de clientes, mails, teléfonos o pagos no se copian.
+
+| Parámetro | Valor |
+|---|---|
+| `qc.aviso_sergio_whatsapp` | no |
+| `qc.certificado.lector` | activo |
+| `qc.certificado.modo` | activo |
+| `qc.certificado.no_pedir` |  |
+| `qc.certificado.plural_ok` | 1 |
+| `qc.certificado.responsable` | 2 |
+| `qc.certificado.tarea_ok` | 1 |
+| `qc.cheques.modo` | prueba |
+| `qc.cheques.no_endosar` | (no se copia: trae datos de clientes, contactos o pagos) |
+| `qc.cheques.ventana_dias` | 5 |
+| `qc.cobranza.feriados` | 2026-12-07,2026-12-08,2026-12-25,2027-01-01,2027-02-08,2027-02-09,2027-03-24,2027-03-25,20 … |
+| `qc.cobranza.minimo` | 5000 |
+| `qc.cobranza.minimo.modo` | prueba |
+| `qc.cobro_provisorio.mail` | 1 |
+| `qc.cobros.antecedentes` | (no se copia: trae datos de clientes, contactos o pagos) |
+| `qc.cobros.brubank.modo` | prueba |
+| `qc.cobros.cuit.modo` | prueba |
+| `qc.cobros.modo` | activo |
+| `qc.cobros.solo_linea` |  |
+| `qc.cobros.ultimo_pend` |  |
+| `qc.compras4.modo` | prueba |
+| `qc.contado.avisos.modo` | prueba |
+| `qc.contado.modo` | prueba |
+| `qc.deposito.modo` | prueba |
+| `qc.dolar_bna.modo` | prueba |
+| `qc.dolar_bna.tope_variacion` | 10 |
+| `qc.dolar_bna.url` | https://www.bna.com.ar/Personas |
+| `qc.mail.ruteo` | (no se copia: trae datos de clientes, contactos o pagos) |
+| `qc.mp.modo` | prueba |
+| `qc.mp.tasas` | 4.397,5.365,8.207 |
+| `qc.pagosueltos.modo` | prueba |
+| `qc.parte.modo` | prueba |
+| `qc.parte.standby` | (no se copia: trae datos de clientes, contactos o pagos) |
+| `qc.provisorio.excluye.modo` | activo |
+| `qc.recibo.desde` | 2026-11-27 18:47:18 |
+| `qc.recibo.modo` | activo |
+| `qc.restos.modo` | prueba |
+| `qc.restos.tope` | 200 |
+| `qc.servicios.modo` | prueba |
+| `qc.vence.modo` | activo |
+| `qc.vencimientos` | (no se copia: trae datos de clientes, contactos o pagos) |
+| `qc.whatsapp.ruteo` | (no se copia: trae datos de clientes, contactos o pagos) |
 
 ## Datos de la base que usan estas reglas y no son de ningún módulo
 
