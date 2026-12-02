@@ -6,14 +6,66 @@ en la base. Antes de tocarlas, leer `../reglas-establecidas.md` (punto 9).
 
 ## Qué falta en esta carpeta
 
-**Todavía no está la copia del código de cada acción** (un `.py` por id). El conector por el que se
-leyó la base corta el campo `code` a 500 caracteres y la lectura completa no fue autorizada en esta
-sesión. Lo de abajo sale de los nombres, de los datos de los crons y del encabezado (los primeros
-500 caracteres) de cada acción. Cuando se pueda leer el código entero se agregan los archivos
-`<id>.py` con un encabezado (id, nombre, qué la dispara, horario, modo).
+**Todavía no está la copia del código de cada acción** (un `.py` por id). Son más de 150.000
+caracteres y el conector por el que se leyó la base corta el campo `code` a 500. Las tablas de
+abajo salen de los nombres, de los datos de los crons y del encabezado de cada acción; el código
+completo de la 1494, la 1862 y la 1840 se leyó aparte para portar las guardas de cobranza
+(PR 20), pero no se copió acá.
 
-Tampoco se pudieron leer los valores de los parámetros `qc.*`: el modelo de parámetros del sistema
-no está habilitado en el conector.
+La copia se saca con este script, desde una consola de Odoo sobre la base de producción o una
+copia reciente. **Solo lee la base** y escribe archivos en `/tmp/acciones-base/`; después se copian
+a esta carpeta y se suben en un commit aparte.
+
+```python
+# odoo-bin shell -d <base>   (o la consola de Odoo.sh)
+import os
+IDS = [1494, 1862, 1840, 1587, 1823, 1820, 1829, 1833, 1834,
+       1805, 1812, 1813, 1842, 1897, 1901, 1884]
+DEST = '/tmp/acciones-base'
+os.makedirs(DEST, exist_ok=True)
+Cron = env['ir.cron'].sudo().with_context(active_test=False)
+Auto = env['base.automation'].sudo().with_context(active_test=False)
+for a in env['ir.actions.server'].sudo().browse(IDS).exists():
+    cron = Cron.search([('ir_actions_server_id', '=', a.id)], limit=1)
+    auto = Auto.search([('action_server_ids', 'in', a.id)], limit=1)
+    if cron:
+        dispara = 'cron %s, cada %s %s, próxima corrida %s UTC, %s' % (
+            cron.id, cron.interval_number, cron.interval_type, cron.nextcall,
+            'activo' if cron.active else 'INACTIVO')
+    elif auto:
+        dispara = 'automatización %s «%s» (%s), %s' % (
+            auto.id, auto.name, auto.trigger, 'activa' if auto.active else 'INACTIVA')
+    else:
+        dispara = 'la llaman otras acciones o se corre a mano'
+    cabecera = [
+        '# Copia textual del código de una acción de servidor de la base.',
+        '# NO se instala ni se ejecuta desde acá: es documentación.',
+        '# id: %s' % a.id,
+        '# nombre: %s' % a.name,
+        '# modelo: %s' % a.model_name,
+        '# la dispara: %s' % dispara,
+        '# última modificación en la base: %s UTC' % a.write_date,
+        '# copiada el: %s UTC' % odoo.fields.Datetime.now(),
+        '# ' + '-' * 70,
+        '',
+    ]
+    with open(os.path.join(DEST, '%s.py' % a.id), 'w', encoding='utf-8') as f:
+        f.write('\n'.join(cabecera) + (a.code or '') + '\n')
+    print(a.id, len(a.code or ''), 'caracteres')
+
+# Parámetros qc.*: nombre y valor, salvo los que puedan traer datos sensibles.
+SENSIBLE = ('cbu', 'alias', 'clave', 'token', 'key', 'secret', 'password', 'pass')
+for p in env['ir.config_parameter'].sudo().search([('key', '=like', 'qc.%')], order='key'):
+    oculto = any(x in p.key.lower() for x in SENSIBLE)
+    print('%s = %s' % (p.key, '(no se copia)' if oculto else p.value))
+```
+
+Antes de subir los archivos, revisarlos: si alguno trae un CBU, un alias, una clave o un token
+escrito en el código, se reemplaza por `(dato omitido)`. La lista de parámetros que imprime el
+script se pega más abajo, en «Parámetros `qc.*`».
+
+Tamaños leídos el 2/12 para comparar con lo que exporte el script (caracteres): 1494: 33.145 ·
+1862: 9.234 · 1840: 11.002 · 1587: 5.436 · 1823: 16.244 · 1820: 7.792 · 1829: 1.118.
 
 ## Tareas programadas (ir.cron)
 
@@ -64,20 +116,26 @@ código entero):
 - Las acciones 1805 y 1812 (del 20/11) todavía nombran el **granel** al contar los bidones que
   tienen que volver; la regla del 2/12 dice que ya no se vende a granel y que se cuentan solo los
   productos de 20 L entregados.
-- La 1862 nombra un «resto de retención (hasta 5 …)» entre lo que no avisa. Ese 5 no está en ningún
-  lugar del repo.
+- La 1862 no avisa el «resto de un cobro»: pago parcial con saldo de hasta el 5 % del total. Ese
+  5 % estaba solo en la base; el PR 20 lo lleva al módulo (`cobranza_guardas.es_resto_de_cobro`).
 
-## Parámetros `qc.*` que aparecen en los encabezados
+## Parámetros `qc.*`
 
-Solo los nombres (los valores no se pudieron leer):
+Solo los nombres que se conocen por el código y los encabezados (los valores no se leyeron; los
+imprime el script de arriba):
 
-- `qc.cobros.modo` (conciliación, cobros del Galicia; hay más modos en la misma acción)
-- `qc.contado.modo` (cliente nuevo nace Contado)
-- `qc.aviso_sergio_whatsapp`
-- `qc.whatsapp.ruteo`
+| Parámetro | Para qué | Valores |
+|---|---|---|
+| `qc.cobranza.feriados` | Feriados para los avisos de cobranza | fechas `AAAA-MM-DD` separadas por coma |
+| `qc.cobranza.minimo.modo` | Mínimo en el aviso del día del vencimiento | `activo` frena; otra cosa = prueba |
+| `qc.contado.avisos.modo` | Contado sin cobrar: no avisar hasta que Sergio decida | `activo` frena; otra cosa = prueba |
+| `qc.provisorio.excluye.modo` | Provisorio por validar en el aviso del vencimiento y el resumen | `activo` frena; otra cosa = prueba |
+| `qc.cobros.modo` | Conciliación: cobros del Galicia (la acción 1823 tiene más modos) | — |
+| `qc.contado.modo` | Cliente nuevo nace con plazo Contado (acción 1842) | `prueba` / `activo` |
+| `qc.aviso_sergio_whatsapp` | Aviso a Sergio por WhatsApp (acción 1829) | `si` lo prende |
+| `qc.whatsapp.ruteo` | Ruteo del WhatsApp de Compras a tareas (acción 1833) | — |
 
-La lista completa hay que sacarla de Ajustes → Técnico → Parámetros del sistema, filtrando por
-`qc.`. Al copiarla acá, de los que tengan CBU, alias, claves o tokens va solo el nombre.
+El módulo `cristal_cobranza` (PR 20) lee los cuatro primeros con los mismos nombres.
 
 ## Datos de la base que usan estas reglas y no son de ningún módulo
 
