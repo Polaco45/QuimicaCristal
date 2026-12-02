@@ -14,7 +14,22 @@ from datetime import timedelta
 from odoo import models, fields, api
 from odoo.tools import formatLang
 
+from . import cobranza_guardas as guardas
+
 _logger = logging.getLogger(__name__)
+
+# ── Datos de la BASE que usan las guardas y que no son de este módulo ──
+# Se leen de forma segura: si el modelo o el campo no existe (otra base, staging
+# viejo), esa guarda no aplica y el resto sigue igual.
+# Recibo provisorio de la calle: modelo manual x_cobro_provisorio (x_partner_id,
+# x_estado: borrador «Sin enviar», enviado «Por validar», confirmado, anulado).
+PROVISORIO_MODEL = 'x_cobro_provisorio'
+# A CONFIRMAR contra la base: qué estados cuentan como «pendiente».
+PROVISORIO_PENDIENTES = ('borrador', 'enviado')
+# «Cobrar ya»: campo manual x_cobrar_ya de account.move (Sergio decidió cobrar).
+CAMPO_COBRAR_YA = 'x_cobrar_ya'
+# Plazo «Contado» (account.payment.term 1 en la base).
+XMLID_CONTADO = 'account.account_payment_term_immediate'
 
 # Niveles de la cadencia = días de mora (de la factura más vencida) a los que
 # se dispara cada paso. El orden importa: se escala de a un paso por vez.
@@ -252,6 +267,95 @@ class ResPartner(models.Model):
             ('move_id.move_type', 'not in', ('out_invoice', 'out_refund')),
         ])
         return max(0.0, -sum(lines.mapped('amount_residual')))
+
+    # ────────────────────── Guardas: cuándo NO se avisa ──────────────────────
+    def _cobranza_guardas(self, tipo=guardas.RECLAMO, snap=None, config=None, hoy=None):
+        """Motivo por el que a este cliente NO le sale el aviso; '' si le sale.
+
+        Es el ÚNICO lugar donde se deciden las guardas (día no hábil, excluido,
+        recibo provisorio pendiente, contado sin decisión y mínimo). Lo usan el
+        motor (_cobranza_decide_stage) y cualquier acción de la base:
+
+            motivo = partner._cobranza_guardas()
+            if motivo:
+                continue
+
+        tipo: 'reclamo' (cadencia), 'vencimiento' (aviso del día) o 'resumen' (día 1).
+        """
+        detalle = self._cobranza_guardas_detalle(tipo=tipo, snap=snap, config=config, hoy=hoy)
+        return detalle[1] if detalle else ''
+
+    def _cobranza_guardas_detalle(self, tipo=guardas.RECLAMO, snap=None, config=None, hoy=None):
+        """Igual que _cobranza_guardas pero devuelve (código, texto) o None."""
+        self.ensure_one()
+        partner = self.commercial_partner_id
+        hoy = hoy or self._cobranza_hoy()
+        no_habil = guardas.motivo_dia(hoy, self._cobranza_feriado(hoy))
+        if no_habil:
+            return no_habil
+        if config is None:
+            config = self.env['cristal.agent.config'].sudo().get_active()
+        if snap is None:
+            snap = partner.cobranza_snapshot(
+                ventana_dias=(config and config.cobranza_ventana_dias) or 5, today=hoy)
+        return guardas.motivo_cliente(
+            tipo=tipo,
+            excluido=bool(partner.cobranza_exclude),
+            provisorios_pendientes=partner._cobranza_provisorios_pendientes(),
+            total_vencido=snap['total_vencido'],
+            vencido_contado_retenido=partner._cobranza_contado_retenido(snap['vencidas']),
+            minimo=(config or self.env['cristal.agent.config']).cobranza_get_min_amount(),
+        )
+
+    @api.model
+    def _cobranza_hoy(self):
+        """Fecha de hoy en la zona horaria del negocio."""
+        from odoo.addons.cristal_agent.services import helpers as agent_helpers
+        return agent_helpers.now_ar(self.env).date()
+
+    @api.model
+    def _cobranza_feriado(self, fecha):
+        """Motivo si `fecha` es feriado o día cerrado; None si no.
+
+        Usa el calendario que ya tiene cristal_agent (feriados nacionales del
+        código + «Días cerrados» de la configuración). A CONFIRMAR que las
+        acciones de la base usan el mismo. El domingo no cuenta acá: los fines
+        de semana los frena guardas.motivo_dia().
+        """
+        from odoo.addons.cristal_agent.services import helpers as agent_helpers
+        motivo = agent_helpers.closed_day_reason(self.env, fecha)
+        return None if motivo == 'domingo' else (motivo or None)
+
+    def _cobranza_provisorios_pendientes(self):
+        """Cantidad de recibos provisorios de la calle sin validar del cliente."""
+        self.ensure_one()
+        if PROVISORIO_MODEL not in self.env:
+            return 0
+        Provisorio = self.env[PROVISORIO_MODEL].sudo()
+        if 'x_partner_id' not in Provisorio._fields or 'x_estado' not in Provisorio._fields:
+            return 0
+        return Provisorio.search_count([
+            ('x_partner_id', 'child_of', self.commercial_partner_id.id),
+            ('x_estado', 'in', PROVISORIO_PENDIENTES),
+        ])
+
+    def _cobranza_contado_retenido(self, vencidas):
+        """Importe vencido de facturas de CONTADO sin «cobrar ya».
+
+        Son las que Sergio todavía no decidió si les da plazo o se cobran: no se
+        reclaman. A CONFIRMAR contra la base cómo se reconoce «de contado»: acá es
+        la factura con plazo «Contado» o sin plazo.
+        """
+        self.ensure_one()
+        if not vencidas or CAMPO_COBRAR_YA not in vencidas._fields:
+            return 0.0
+        contado = self.env.ref(XMLID_CONTADO, raise_if_not_found=False)
+        retenidas = vencidas.filtered(
+            lambda m: m.move_type == 'out_invoice'
+            and not m[CAMPO_COBRAR_YA]
+            and (not m.invoice_payment_term_id
+                 or (contado and m.invoice_payment_term_id == contado)))
+        return sum(retenidas.mapped('amount_residual_signed'))
 
     # ────────────────────── Helpers de formato ──────────────────────
     def _cobranza_currency(self):
