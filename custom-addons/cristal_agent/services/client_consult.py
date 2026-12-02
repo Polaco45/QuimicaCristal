@@ -1044,8 +1044,12 @@ SYSTEM = (
     "viene en bidón de 5 L, son 2) y product_id: el id entre corchetes. Buscalo en este "
     "orden: 1) «PRODUCTOS QUE ESTA CUENTA YA COMPRÓ» (lo habitual; entre dos parecidos, el de "
     "compra más reciente); 2) la TABLA DE JERGA; 3) «CANDIDATOS DEL CATÁLOGO», solo si es "
-    "claramente ese producto y esa presentación. Si no está en ninguno de los tres, null. "
-    "Nunca uses un id que no aparezca escrito en este mensaje.\n"
+    "claramente ese producto y esa presentación; 4) si no está en ninguno, BUSCALO con las "
+    "herramientas (buscar_productos, historial_cuenta) como lo haría Joaco en Odoo: con "
+    "otras palabras, en otra variante (talle, fragancia, tamaño), o mirando qué lleva la "
+    "cuenta. Recién si después de buscar no aparece nada que sea claramente eso, null. "
+    "Nunca uses un id que no aparezca escrito en este mensaje o en lo que te devolvieron "
+    "las herramientas. Si no hace falta buscar, no busques: contestá directo.\n"
     "En la nota para Joaco decí en pocas palabras qué resolviste por historial o jerga, qué "
     "producto es nuevo para la cuenta, si falta stock de algo y qué quedó sin identificar.\n"
     "Si el mensaje trae pedidos para MÁS DE UNA sede, local o dirección («para Guardias "
@@ -1101,7 +1105,138 @@ def split_by_site(verdict):
     return [(groups[k][0], {'items': groups[k][1]}) for k in order]
 
 
-def _ask_claude(env, config, user_text, model=None, images=None):
+# ───────────────────────── herramientas de búsqueda (v1.100) ─────────────────────────
+# Joaco (02/12/2026): «algo tan básico como lo de Daniela… con la habilidad lo hubiera
+# entendido». La habilidad busca en Odoo las veces que haga falta; el agente de empresas
+# solo podía elegir de una lista armada de antemano. Ahora puede buscar. Son SOLO de
+# lectura: nada de lo que hagan cambia Odoo ni le escribe a nadie.
+TOOLS = [
+    {"name": "buscar_productos",
+     "description": (
+         "Busca en el catálogo de Química Cristal. Usala ANTES de dejar un renglón sin "
+         "identificar, y cuando el cliente pide algo que no figura en su historial o en otra "
+         "variante (talle, fragancia, tamaño, color). Devuelve id, producto, precio de la "
+         "lista de esta cuenta, stock y si la cuenta ya lo compró. Probá con pocas palabras "
+         "clave («guantes L», «lavandina 5», «bolsa 90x120»), y si no aparece, con sinónimos."),
+     "input_schema": {"type": "object", "properties": {
+         "texto": {"type": "string", "description": "palabras clave del producto"}},
+         "required": ["texto"]}},
+    {"name": "historial_cuenta",
+     "description": (
+         "Lo que ESTA cuenta (o la cuenta o sede para la que es el pedido) compró en los "
+         "últimos 24 meses que coincide con el texto: id, producto, última cantidad, última "
+         "fecha y en cuántos pedidos. Sirve para saber qué presentación, fragancia o cantidad "
+         "lleva habitualmente («detergente», «papel»)."),
+     "input_schema": {"type": "object", "properties": {
+         "texto": {"type": "string", "description": "palabras clave del producto"}},
+         "required": ["texto"]}},
+]
+TOOL_ROUNDS = 6
+
+
+def _tool_words(text):
+    words = []
+    for w in re.findall(r'[a-z0-9ñ]+', _norm(text or '')):
+        if w in _STOP or (len(w) < 2 and not w.isdigit()):
+            continue
+        if w.endswith('s') and len(w) > 4:
+            w = w[:-1]
+        words.append(w[:7])
+    return list(dict.fromkeys(words))[:5]
+
+
+def tool_search_products(env, ctx, text):
+    """buscar_productos: catálogo por palabras (todas; si no hay nada, cada vez menos)."""
+    Product = env['product.product'].sudo()
+    base = [('sale_ok', '=', True), ('type', '!=', 'service'), ('active', '=', True)]
+    words = _tool_words(text)
+    if not words:
+        return "Escribí al menos una palabra del producto."
+    hits = Product.browse()
+    for n in range(len(words), 0, -1):
+        dom = list(base)
+        for w in words[:n]:
+            dom += ['|', ('name', 'ilike', w), ('default_code', 'ilike', w)]
+        hits = Product.search(dom, limit=14)
+        if hits:
+            break
+    if not hits:
+        return f"No encontré nada con «{text}». Probá con otras palabras."
+    # Las otras variantes de lo que encontró (talle, fragancia, tamaño).
+    hits |= Product.search(base + [('product_tmpl_id', 'in', hits.mapped('product_tmpl_id').ids),
+                                   ('id', 'not in', hits.ids)], limit=10)
+    ctx['found'] |= hits
+    stock = stock_by_product(env, hits)
+    counts = purchase_counts(env, ctx['company'], months=24, scope=ctx.get('scope')) \
+        if ctx.get('company') else {}
+    pricelist = ctx.get('pricelist')
+    rows = []
+    for p in hits[:24]:
+        price = ''
+        try:
+            if pricelist:
+                price = " · " + _money(pricelist._get_product_price(p, 1.0))
+        except Exception:  # noqa: BLE001
+            price = ''
+        bought = f" · la cuenta lo compró en {counts[p.id]} pedido(s)" if p.id in counts \
+            else " · la cuenta NUNCA lo compró"
+        rows.append(f"[{p.id}] {p.display_name[:80]}{price}"
+                    + (f" · stock {stock[p.id]:g}" if p.id in stock else '') + bought)
+    return '\n'.join(rows)
+
+
+def tool_account_history(env, ctx, text):
+    """historial_cuenta: lo que la cuenta compró que coincide con el texto."""
+    company = ctx.get('company')
+    if not company:
+        return "No hay una cuenta identificada para este chat."
+    words = _tool_words(text)
+    rows = bought_products(env, company, months=24, limit=400, scope=ctx.get('scope'))
+    if words:
+        rows = [r for r in rows if any(w in _norm(r[0].display_name) for w in words)]
+    if not rows:
+        return f"La cuenta no compró nada que coincida con «{text}» en 24 meses."
+    counts = purchase_counts(env, company, months=24, scope=ctx.get('scope'))
+    ctx['found'] |= env['product.product'].sudo().browse([r[0].id for r in rows[:25]])
+    return '\n'.join(
+        f"[{p.id}] {p.display_name[:80]} · última cantidad {qty:g} · "
+        f"{fields.Date.to_string(date.date()) if date else 's/f'} · "
+        f"{counts.get(p.id, 1)} pedido(s)" for p, _price, qty, date in rows[:25])
+
+
+def _run_tool(env, ctx, name, args):
+    try:
+        text = str((args or {}).get('texto') or '')[:120]
+        if name == 'buscar_productos':
+            return tool_search_products(env, ctx, text)
+        if name == 'historial_cuenta':
+            return tool_account_history(env, ctx, text)
+        return f"No existe la herramienta {name}."
+    except Exception as e:  # noqa: BLE001 — una búsqueda fallida no corta el borrador
+        _logger.exception("Borradores de empresas: falló la herramienta %s", name)
+        return f"La búsqueda falló ({str(e)[:80]}). Seguí con lo que tenés."
+
+
+def tool_context(env, draft):
+    """Lo que las herramientas necesitan saber de quien escribe."""
+    partner = draft.partner_id
+    company = partner.commercial_partner_id if partner else env['res.partner']
+    scope = None
+    if partner:
+        scope = [('partner_id', 'child_of', company.id)] if (
+            getattr(draft, 'direction', 'in') == 'out'
+            or getattr(draft, 'image_attachment_ids', False)) else order_scope(env, partner)
+    pricelist = False
+    if company:
+        last = env['sale.order'].sudo().search(
+            [('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done'))],
+            order='date_order desc', limit=1)
+        pricelist = last.pricelist_id or company.property_product_pricelist
+    return {'company': company, 'scope': scope, 'pricelist': pricelist,
+            'found': env['product.product'].sudo().browse(), 'calls': 0}
+
+
+def _ask_claude(env, config, user_text, model=None, images=None, tool_ctx=None):
     """Una llamada sin herramientas. Devuelve (dict, costo_usd). `model`: para los pedidos
     largos se pasa el modelo avanzado; si no, el de siempre."""
     test = pc._test(env)
@@ -1129,23 +1264,48 @@ def _ask_claude(env, config, user_text, model=None, images=None):
     # los tokens razonando y no llegaba a escribir la respuesta (B32, 30/11/2026). Si pasa,
     # se reintenta una vez pidiéndole que razone poco y con más lugar para contestar.
     data, text, spent = {}, '', 0.0
+    if tool_ctx is not None:
+        body["tools"] = TOOLS
+    first = body["messages"][0]
     for effort, max_tokens in (("medium", 12000), ("low", 20000)):
         body["max_tokens"] = max_tokens
+        body["messages"] = [first]
         if modern:
             body["output_config"] = {"effort": effort}
-        resp = requests.post(
-            config.anthropic_api_url, timeout=240,
-            headers={"x-api-key": key, "anthropic-version": config.anthropic_version,
-                     "content-type": "application/json"},
-            json=body)
-        resp.raise_for_status()
-        data = resp.json()
+        # v1.100 — Bucle de búsqueda: el modelo puede pedir buscar en el catálogo o en el
+        # historial de la cuenta; se le contesta y sigue, hasta TOOL_ROUNDS vueltas.
+        for round_ in range(TOOL_ROUNDS + 1):
+            if tool_ctx is not None and round_ == TOOL_ROUNDS:
+                body.pop("tools", None)     # última vuelta: tiene que contestar
+                body["messages"].append({"role": "user", "content": [{
+                    "type": "text", "text": "Ya no podés buscar más: contestá ahora el JSON "
+                                            "con lo que tenés."}]})
+            resp = requests.post(
+                config.anthropic_api_url, timeout=240,
+                headers={"x-api-key": key, "anthropic-version": config.anthropic_version,
+                         "content-type": "application/json"},
+                json=body)
+            resp.raise_for_status()
+            data = resp.json()
+            try:
+                spent += env['cristal.agent.run']._call_cost(model, data.get('usage') or {})
+            except Exception:  # noqa: BLE001
+                pass
+            uses = [b for b in data.get('content', []) if b.get('type') == 'tool_use']
+            if data.get('stop_reason') != 'tool_use' or not uses or tool_ctx is None:
+                break
+            body["messages"].append({"role": "assistant", "content": data['content']})
+            results = []
+            for use in uses:
+                tool_ctx['calls'] += 1
+                results.append({"type": "tool_result", "tool_use_id": use.get('id'),
+                                "content": _run_tool(env, tool_ctx, use.get('name'),
+                                                     use.get('input'))})
+            body["messages"].append({"role": "user", "content": results})
+        if tool_ctx is not None:
+            body["tools"] = TOOLS
         text = ''.join(b.get('text', '') for b in data.get('content', [])
                        if b.get('type') == 'text')
-        try:
-            spent += env['cristal.agent.run']._call_cost(model, data.get('usage') or {})
-        except Exception:  # noqa: BLE001
-            pass
         if data.get('stop_reason') != 'max_tokens' and '{' in text:
             break
         _logger.warning("Borradores de empresas: respuesta cortada con effort=%s (%s tokens); "
@@ -1230,21 +1390,32 @@ def build_draft(env, config, draft, correction=None):
                                  draft.incoming_text or '', re.IGNORECASE))
     model = strong if strong and (images or looks_order
                                   or is_long_order(draft.incoming_text)) else None
+    tctx = tool_context(env, draft) if pc._test(env) is None else None
     try:
-        verdict, cost = _ask_claude(env, config, '\n'.join(parts), model=model, images=images)
+        verdict, cost = _ask_claude(env, config, '\n'.join(parts), model=model, images=images,
+                                    tool_ctx=tctx)
     except Exception:  # noqa: BLE001
         if not model or pc._test(env) is not None:
             raise
         _logger.exception("Borradores de empresas: falló el modelo avanzado; va el de siempre")
-        verdict, cost = _ask_claude(env, config, '\n'.join(parts), images=images)
+        if tctx is not None:
+            tctx['found'] = env['product.product'].sudo().browse()
+        verdict, cost = _ask_claude(env, config, '\n'.join(parts), images=images,
+                                    tool_ctx=tctx)
     draft.cost_usd = (draft.cost_usd or 0.0) + cost
+    if tctx is not None and tctx['found']:
+        # Lo que encontró buscando también vale como id del pedido.
+        have = {p.id for p in products}
+        products = list(products) + [p for p in tctx['found'] if p.id not in have]
     # v1.99 — Segunda vuelta, como hace Joaco con la habilidad: lo que quedó sin identificar
     # se busca en el catálogo con lo que el modelo LEYÓ (en una foto el texto del mensaje
     # está vacío y la primera búsqueda no encontró nada) y se le pregunta de nuevo.
     try:
         missing = [str(i.get('texto') or '') for i in (verdict.get('items') or [])
                    if isinstance(i, dict) and not i.get('product_id') and i.get('texto')]
-        if missing and verdict.get('tipo') == 'pedido' and pc._test(env) is None:
+        searched = bool(tctx and tctx.get('calls'))
+        if (missing and not searched and verdict.get('tipo') == 'pedido'
+                and pc._test(env) is None):
             known = [p.id for p in products]
             found = catalog_candidates(env, '\n'.join(missing), exclude_ids=known,
                                        per_fragment=6, total=30)

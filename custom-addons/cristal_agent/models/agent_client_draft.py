@@ -1819,6 +1819,17 @@ class CristalAgentClientDraft(models.Model):
                 del box['sent'][n_sent:]
                 box['owner'] = []
                 config.client_draft_auto_enabled = was_auto
+                # 2h) v1.100 — Herramientas de búsqueda (solo lectura).
+                tctx = {'company': coop, 'scope': None, 'pricelist': False,
+                        'found': env['product.product'].sudo().browse(), 'calls': 0}
+                out_s = cc._run_tool(env, tctx, 'buscar_productos', {'texto': prod.name})
+                check("herramientas: buscar_productos encuentra y deja el id disponible",
+                      f"[{prod.id}]" in out_s and prod in tctx['found'], out_s[:200])
+                out_h = cc._run_tool(env, tctx, 'historial_cuenta', {'texto': prod.name})
+                check("herramientas: historial_cuenta trae lo que la cuenta compró",
+                      f"[{prod.id}]" in out_h, out_h[:200])
+                check("herramientas: una herramienta que no existe no rompe",
+                      'No existe' in cc._run_tool(env, tctx, 'borrar_todo', {}))
                 # 2e) v1.94 — Un mismo contacto pide para dos CUENTAS (Magda: A2 y Arena Club).
                 club = env['res.partner'].create({'name': 'Complejo Zzarena Autotest',
                                                   'is_company': True})
