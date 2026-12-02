@@ -21,15 +21,23 @@ _logger = logging.getLogger(__name__)
 # ── Datos de la BASE que usan las guardas y que no son de este módulo ──
 # Se leen de forma segura: si el modelo o el campo no existe (otra base, staging
 # viejo), esa guarda no aplica y el resto sigue igual.
-# Recibo provisorio de la calle: modelo manual x_cobro_provisorio (x_partner_id,
-# x_estado: borrador «Sin enviar», enviado «Por validar», confirmado, anulado).
+# Recibo provisorio de la calle: modelo manual x_cobro_provisorio. Pendiente es
+# solo el estado 'enviado' («Por validar»), igual que en las acciones de la base.
 PROVISORIO_MODEL = 'x_cobro_provisorio'
-# A CONFIRMAR contra la base: qué estados cuentan como «pendiente».
-PROVISORIO_PENDIENTES = ('borrador', 'enviado')
+PROVISORIO_PENDIENTE = 'enviado'
 # «Cobrar ya»: campo manual x_cobrar_ya de account.move (Sergio decidió cobrar).
 CAMPO_COBRAR_YA = 'x_cobrar_ya'
-# Plazo «Contado» (account.payment.term 1 en la base).
-XMLID_CONTADO = 'account.account_payment_term_immediate'
+# Parámetros de sistema que usan las acciones de la base (mismos nombres).
+PARAM_FERIADOS = 'qc.cobranza.feriados'            # AAAA-MM-DD separadas por coma
+PARAM_MODO_MINIMO = 'qc.cobranza.minimo.modo'      # 'activo' | otra cosa = prueba
+PARAM_MODO_CONTADO = 'qc.contado.avisos.modo'
+PARAM_MODO_PROVISORIO = 'qc.provisorio.excluye.modo'
+# Cliente que nunca recibe el aviso del día del vencimiento (la base excluye el
+# partner 3; es el mismo id que cristal_agent usa como SERGIO_PARTNER_ID).
+PARTNER_SIN_AVISO_VENCIMIENTO = 3
+# Plazos que no reciben el aviso del día del vencimiento: «Fin de mes» (6) y
+# «5 días después del fin de mes» (7) tienen el resumen del día 1. Ids de la base.
+PLAZOS_SIN_AVISO_VENCIMIENTO = (6, 7)
 
 # Niveles de la cadencia = días de mora (de la factura más vencida) a los que
 # se dispara cada paso. El orden importa: se escala de a un paso por vez.
@@ -269,43 +277,84 @@ class ResPartner(models.Model):
         return max(0.0, -sum(lines.mapped('amount_residual')))
 
     # ────────────────────── Guardas: cuándo NO se avisa ──────────────────────
-    def _cobranza_guardas(self, tipo=guardas.RECLAMO, snap=None, config=None, hoy=None):
+    def _cobranza_guardas(self, tipo=guardas.CADENCIA, snap=None, config=None, hoy=None,
+                          facturas=None, incluir_dia=True):
         """Motivo por el que a este cliente NO le sale el aviso; '' si le sale.
 
         Es el ÚNICO lugar donde se deciden las guardas (día no hábil, excluido,
-        recibo provisorio pendiente, contado sin decisión y mínimo). Lo usan el
+        mínimo, contado sin decisión y recibo provisorio por validar). Lo usan el
         motor (_cobranza_decide_stage) y cualquier acción de la base:
 
-            motivo = partner._cobranza_guardas()
+            motivo = partner._cobranza_guardas('vencimiento')
             if motivo:
                 continue
 
-        tipo: 'reclamo' (cadencia), 'vencimiento' (aviso del día) o 'resumen' (día 1).
+        tipo:        'cadencia', 'vencimiento' (aviso del día) o 'resumen' (día 1).
+        facturas:    en el resumen, las facturas que entran en ese resumen (si no
+                     se pasan, todas las abiertas del cliente).
+        incluir_dia: False para no mirar si hoy es día hábil (lo usa el motor: la
+                     cadencia de la base corre igual los días no hábiles, sin envíos).
         """
-        detalle = self._cobranza_guardas_detalle(tipo=tipo, snap=snap, config=config, hoy=hoy)
-        return detalle[1] if detalle else ''
+        detalle = self._cobranza_guardas_detalle(
+            tipo=tipo, snap=snap, config=config, hoy=hoy, facturas=facturas,
+            incluir_dia=incluir_dia)
+        return detalle['frena'][1] if detalle['frena'] else ''
 
-    def _cobranza_guardas_detalle(self, tipo=guardas.RECLAMO, snap=None, config=None, hoy=None):
-        """Igual que _cobranza_guardas pero devuelve (código, texto) o None."""
+    def _cobranza_guardas_detalle(self, tipo=guardas.CADENCIA, snap=None, config=None,
+                                  hoy=None, facturas=None, incluir_dia=True):
+        """Igual que _cobranza_guardas pero devuelve el detalle:
+        {'frena': (código, texto) o None, 'prueba': [(código, texto), ...]}.
+        'prueba' trae las guardas que se cumplen pero están en modo prueba (el
+        aviso sale igual): sirve para dejarlas anotadas, como hace hoy la base."""
         self.ensure_one()
         partner = self.commercial_partner_id
         hoy = hoy or self._cobranza_hoy()
-        no_habil = guardas.motivo_dia(hoy, self._cobranza_feriado(hoy))
-        if no_habil:
-            return no_habil
+        if incluir_dia:
+            no_habil = self._cobranza_dia_no_habil(hoy)
+            if no_habil:
+                return {'frena': no_habil, 'prueba': []}
         if config is None:
             config = self.env['cristal.agent.config'].sudo().get_active()
-        if snap is None:
-            snap = partner.cobranza_snapshot(
-                ventana_dias=(config and config.cobranza_ventana_dias) or 5, today=hoy)
-        return guardas.motivo_cliente(
-            tipo=tipo,
-            excluido=bool(partner.cobranza_exclude),
-            provisorios_pendientes=partner._cobranza_provisorios_pendientes(),
-            total_vencido=snap['total_vencido'],
-            vencido_contado_retenido=partner._cobranza_contado_retenido(snap['vencidas']),
-            minimo=(config or self.env['cristal.agent.config']).cobranza_get_min_amount(),
+        minimo = (config or self.env['cristal.agent.config']).cobranza_get_min_amount()
+
+        excluido = bool(partner.cobranza_exclude)
+        total_vencido = saldo_abierto = 0.0
+        retenido = False
+        if tipo == guardas.CADENCIA:
+            if snap is None:
+                snap = partner.cobranza_snapshot(
+                    ventana_dias=(config and config.cobranza_ventana_dias) or 5, today=hoy)
+            total_vencido = snap['total_vencido']
+            retenido = partner._cobranza_contado_retenido(
+                partner._cobranza_facturas_abiertas(vencidas_al=hoy))
+        elif tipo == guardas.VENCIMIENTO:
+            # La base también respeta la exclusión del contacto de la factura y
+            # nunca le manda este aviso al partner 3.
+            excluido = (excluido or bool(self.cobranza_exclude)
+                        or partner.id == PARTNER_SIN_AVISO_VENCIMIENTO)
+            saldo_abierto = sum(partner._cobranza_facturas_abiertas().mapped('amount_residual'))
+        elif tipo == guardas.RESUMEN:
+            if facturas is None:
+                facturas = partner._cobranza_facturas_abiertas()
+            retenido = partner._cobranza_contado_retenido(facturas)
+
+        return guardas.evaluar_cliente(
+            tipo,
+            excluido=excluido,
+            total_vencido=total_vencido,
+            saldo_abierto=saldo_abierto,
+            minimo=minimo,
+            minimo_activo=self._cobranza_modo_activo(PARAM_MODO_MINIMO),
+            es_contado_retenido=retenido,
+            contado_activo=self._cobranza_modo_activo(PARAM_MODO_CONTADO),
+            provisorios=partner._cobranza_provisorios_pendientes(),
+            provisorio_activo=self._cobranza_modo_activo(PARAM_MODO_PROVISORIO),
         )
+
+    @api.model
+    def _cobranza_modo_activo(self, parametro):
+        """True solo si el parámetro vale exactamente 'activo' (como en la base)."""
+        return self.env['ir.config_parameter'].sudo().get_param(parametro) == 'activo'
 
     @api.model
     def _cobranza_hoy(self):
@@ -314,20 +363,50 @@ class ResPartner(models.Model):
         return agent_helpers.now_ar(self.env).date()
 
     @api.model
-    def _cobranza_feriado(self, fecha):
-        """Motivo si `fecha` es feriado o día cerrado; None si no.
+    def _cobranza_feriados(self):
+        """Feriados para los avisos, como conjunto de 'AAAA-MM-DD'.
 
-        Usa el calendario que ya tiene cristal_agent (feriados nacionales del
-        código + «Días cerrados» de la configuración). A CONFIRMAR que las
-        acciones de la base usan el mismo. El domingo no cuenta acá: los fines
-        de semana los frena guardas.motivo_dia().
+        Fuente: el parámetro qc.cobranza.feriados, el mismo que usan las acciones
+        de la base. Solo si ese parámetro está vacío se usa de respaldo el
+        calendario de cristal_agent (feriados nacionales del código + «Días
+        cerrados» de la configuración), para que un parámetro borrado no haga
+        salir avisos en feriados.
         """
+        feriados = guardas.parse_feriados(
+            self.env['ir.config_parameter'].sudo().get_param(PARAM_FERIADOS))
+        if feriados:
+            return feriados
         from odoo.addons.cristal_agent.services import helpers as agent_helpers
-        motivo = agent_helpers.closed_day_reason(self.env, fecha)
-        return None if motivo == 'domingo' else (motivo or None)
+        respaldo = set(agent_helpers.AR_HOLIDAYS)
+        try:
+            respaldo |= set(agent_helpers._configured_closed_dates(self.env))
+        except Exception:  # noqa: BLE001 — el respaldo nunca tiene que romper
+            _logger.exception("Cobranza: no se pudieron leer los días cerrados de la config")
+        return respaldo
+
+    @api.model
+    def _cobranza_dia_no_habil(self, fecha):
+        """(código, texto) si ese día no salen avisos (sábado, domingo o feriado); None si sí."""
+        return guardas.motivo_dia(fecha, self._cobranza_feriados())
+
+    def _cobranza_facturas_abiertas(self, vencidas_al=None):
+        """Facturas de venta publicadas con saldo del cliente (la misma búsqueda
+        que hacen las acciones de la base). Con `vencidas_al`, solo las vencidas
+        antes de esa fecha."""
+        self.ensure_one()
+        dominio = [
+            ('commercial_partner_id', '=', self.commercial_partner_id.id),
+            ('move_type', '=', 'out_invoice'),
+            ('state', '=', 'posted'),
+            ('payment_state', 'in', ('not_paid', 'partial')),
+            ('amount_residual', '>', 0),
+        ]
+        if vencidas_al:
+            dominio.append(('invoice_date_due', '<', vencidas_al))
+        return self.env['account.move'].sudo().search(dominio)
 
     def _cobranza_provisorios_pendientes(self):
-        """Cantidad de recibos provisorios de la calle sin validar del cliente."""
+        """Cantidad de recibos provisorios de la calle «Por validar» del cliente."""
         self.ensure_one()
         if PROVISORIO_MODEL not in self.env:
             return 0
@@ -336,26 +415,35 @@ class ResPartner(models.Model):
             return 0
         return Provisorio.search_count([
             ('x_partner_id', 'child_of', self.commercial_partner_id.id),
-            ('x_estado', 'in', PROVISORIO_PENDIENTES),
+            ('x_estado', '=', PROVISORIO_PENDIENTE),
         ])
 
-    def _cobranza_contado_retenido(self, vencidas):
-        """Importe vencido de facturas de CONTADO sin «cobrar ya».
-
-        Son las que Sergio todavía no decidió si les da plazo o se cobran: no se
-        reclaman. A CONFIRMAR contra la base cómo se reconoce «de contado»: acá es
-        la factura con plazo «Contado» o sin plazo.
-        """
+    def _cobranza_contado_retenido(self, facturas):
+        """True si esas facturas son de CONTADO sin cobrar y Sergio todavía no
+        decidió plazo ni «cobrar ya» (ver cobranza_guardas.contado_retenido).
+        Si el campo x_cobrar_ya no existe en esta base, la guarda no aplica."""
         self.ensure_one()
-        if not vencidas or CAMPO_COBRAR_YA not in vencidas._fields:
-            return 0.0
-        contado = self.env.ref(XMLID_CONTADO, raise_if_not_found=False)
-        retenidas = vencidas.filtered(
-            lambda m: m.move_type == 'out_invoice'
-            and not m[CAMPO_COBRAR_YA]
-            and (not m.invoice_payment_term_id
-                 or (contado and m.invoice_payment_term_id == contado)))
-        return sum(retenidas.mapped('amount_residual_signed'))
+        if not facturas or CAMPO_COBRAR_YA not in facturas._fields:
+            return False
+        return guardas.contado_retenido(
+            self.commercial_partner_id.property_payment_term_id.id,
+            [(m.invoice_payment_term_id.id, bool(m[CAMPO_COBRAR_YA])) for m in facturas])
+
+    def _cobranza_factura_sin_aviso_vencimiento(self, factura):
+        """Motivo por el que una factura no recibe el aviso del día del
+        vencimiento ('' si lo recibe). Reglas de la acción de la base: no toma
+        facturas sin plazo (vencen el mismo día), ni las de «Fin de mes» y «5
+        días después del fin de mes» (tienen el resumen del día 1), ni el resto
+        chico de un cobro (pago parcial con saldo de hasta el 5 % del total)."""
+        plazo = factura.invoice_payment_term_id
+        if not plazo:
+            return "la factura no tiene plazo: vence el mismo día"
+        if plazo.id in PLAZOS_SIN_AVISO_VENCIMIENTO:
+            return "el plazo «%s» tiene el resumen del día 1" % plazo.display_name
+        if guardas.es_resto_de_cobro(factura.payment_state, factura.amount_residual,
+                                     factura.amount_total):
+            return "es el resto de un cobro (hasta el 5 % del total)"
+        return ''
 
     # ────────────────────── Helpers de formato ──────────────────────
     def _cobranza_currency(self):
