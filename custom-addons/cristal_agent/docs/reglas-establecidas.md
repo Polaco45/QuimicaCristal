@@ -118,10 +118,11 @@ Lo que se verificó leyendo el repositorio ese día. Si el código cambió, vale
 | Tema | Dónde está en el repo | Qué hace hoy |
 |---|---|---|
 | Mínimo de cobranza | `cristal_cobranza/models/agent_config.py`, campo `cobranza_min_amount` y método `cobranza_get_min_amount()` | El valor por defecto del campo es 0 (gestiona todo). El $ 5.000 tiene que estar cargado en la configuración de la base (desde el repo no se puede ver qué valor tiene). |
-| Uso del mínimo | `cristal_cobranza/models/cobranza_engine.py`, `_cobranza_decide_stage` | Si el total vencido es menor al mínimo, no hay aviso. |
+| Uso del mínimo | `cristal_cobranza/models/cobranza_guardas.py`, `evaluar_cliente` (lo llama `_cobranza_decide_stage`) | Cadencia: si el total vencido es menor al mínimo, no hay aviso. Aviso del vencimiento: compara el saldo abierto, según `qc.cobranza.minimo.modo`. |
 | Clientes excluidos | `cristal_cobranza/models/cobranza_engine.py`, `_cobranza_candidate_partners` | Saca a los que tienen `cobranza_exclude`. |
-| Recibo provisorio pendiente | No está en el repo | El motor del módulo no lo mira. |
-| «Cobrar ya» (`x_cobrar_ya`) y clientes de contado | No está en el repo | El motor del módulo toma toda factura con vencimiento pasado; no distingue contado. |
+| Recibo provisorio pendiente | `cristal_cobranza/models/res_partner.py`, `_cobranza_guardas` y `_cobranza_provisorios_pendientes` | Con un provisorio «Por validar» (modelo manual `x_cobro_provisorio`, estado `enviado`) no sale la cadencia; el aviso del vencimiento y el resumen del día 1 lo respetan si `qc.provisorio.excluye.modo` = `activo`. |
+| «Cobrar ya» (`x_cobrar_ya`) y clientes de contado | `cristal_cobranza/models/cobranza_guardas.py`, `contado_retenido` | Ficha sin plazo o «Contado», y todas las facturas de contado sin «cobrar ya»: no se avisa si `qc.contado.avisos.modo` = `activo`. |
+| Feriados | `cristal_cobranza/models/res_partner.py`, `_cobranza_feriados` | Parámetro `qc.cobranza.feriados` (fechas AAAA-MM-DD separadas por coma), más sábados y domingos. |
 | 3 meses sin compra | No está en el repo | — |
 | Cron de cobranza del módulo | `cristal_cobranza/data/cron.xml` (`noupdate="1"`) | Nace desactivado. Además exige `cobranza_enabled` y arranca con «Modo prueba» (un solo cliente). |
 | Plantillas de mail de cobranza | `cristal_cobranza/data/mail_templates.xml` (`noupdate="1"`) | Una actualización no pisa lo editado en la base. |
