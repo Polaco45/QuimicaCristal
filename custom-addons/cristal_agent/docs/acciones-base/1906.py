@@ -4,8 +4,8 @@
 # nombre: QC · Parte diario · Compra X automática de pagos sin comprobante y confirmación de servicios sin pedido
 # modelo: account.journal
 # la dispara: la llama la acción 1884 (parte diario, cron 252)
-# última modificación en la base: 2026-12-02 21:51:36 UTC
-# copiada el: 2026-12-02 21:53:53 UTC (criterios de Sergio del 2/12 a la noche)
+# última modificación en la base: 2026-12-02 21:58:21 UTC
+# copiada el: 2026-12-02 21:59:30 UTC (con el freno de anticipos y pagos de órdenes de compra)
 # ----------------------------------------------------------------------
 # QC · Parte diario · Compra X automatica de pagos sin comprobante (E2) y confirmacion de servicios sin pedido (G2).
 # Armado por el agente de Administracion el 2/12/2026 (Sergio, 18:25: 'la tiene que crear sola'; reglas del 2/12 10:16 y 10:17).
@@ -20,6 +20,10 @@
 #      crea la compra X en el diario Compras X (31) por el saldo sin imputar del pago, con la fecha del pago, sin IVA,
 #      la confirma y la concilia con el pago (el pago ya existe: no se crea ningun pago ni sale plata).
 #      Sin contacto, contacto generico, sin antecedente o antecedente repartido: no crea nada y lo deja con el motivo.
+#      Freno (2/12/2026 noche, por el caso ABA Color): NO imputa ni crea y lo deja para Sergio como 'parece anticipo o
+#      pago de una orden de compra' si el contacto tiene ordenes de compra confirmadas en los ultimos 12 meses, si el
+#      texto o la referencia del pago nombra una orden (P0xxxx), una proforma o un e-cheq/cheque, o si la cuenta del
+#      antecedente no es de gasto (nunca una de activo o pasivo como 'Mercaderia en transito').
 #  G2) Borradores que la seccion G marco 'se confirmaria sola': los confirma (action_post) y deja nota. No paga ni imputa.
 #      No toca los que tienen la marca [Agente: confirmar] (esos los confirma la automatizacion 71).
 #      Regla de Sergio (2/12/2026 22:00): 'se confirman solas; me saltan las que vienen con un importe MUY DISTINTO al mes
@@ -83,6 +87,19 @@ def habiles(d):
     return n
 
 
+def orden_en(t):
+    t = t or ''
+    n = len(t)
+    for a in range(n):
+        if t[a] in 'Pp' and (a == 0 or not t[a - 1].isalnum()):
+            b = a + 1
+            while b < n and t[b].isdigit():
+                b += 1
+            if b - a - 1 >= 4:
+                return t[a:b]
+    return ''
+
+
 # ---------- E2) Compra X automatica ----------
 items_x = []
 creadas = []
@@ -131,6 +148,22 @@ for i in range(len(claves)):
         motivo = 'el pago es en otra moneda'
     if motivo:
         items_x.append([k.replace('E:', 'X:'), False, eti + ': NO se crea la compra X, ' + motivo + ': decide Sergio'])
+        continue
+    # Freno de anticipos y pagos de ordenes de compra: ni imputa ni crea, decide Sergio.
+    txt_pago = ((texto or '') + ' ' + (mov.ref or '')).strip()
+    txt_l = txt_pago.lower()
+    pos = env['purchase.order'].sudo().search([('partner_id', 'child_of', socio.id), ('state', 'in', ('purchase', 'done')), ('date_order', '>=', str(hoy - datetime.timedelta(days=365)))], order='date_order desc', limit=4)
+    freno = ''
+    if orden_en(txt_pago):
+        freno = 'el pago nombra la orden ' + orden_en(txt_pago).upper()
+    elif 'proforma' in txt_l:
+        freno = 'el pago nombra una proforma'
+    elif pos:
+        freno = 'el contacto tiene ordenes de compra confirmadas en los ultimos 12 meses (%s)' % ', '.join(pos.mapped('name')[:3])
+    elif 'e-cheq' in txt_l or 'echeq' in txt_l or 'cheque' in txt_l:
+        freno = 'el pago nombra un e-cheq o cheque de pago a proveedor'
+    if freno:
+        items_x.append([k.replace('E:', 'X:'), False, eti + ': NO se crea la compra X, parece anticipo o pago de una orden de compra: ' + freno + ': decide Sergio'])
         continue
     # 1) Factura fiscal posible (Sergio, 2/12/2026 18:31): todo lo que ya esta en Odoo de ese proveedor, en cualquier diario
     #    de compras, en borrador o confirmada con saldo, por importe con hasta 'tol' de diferencia y fecha a no mas de
@@ -204,6 +237,9 @@ for i in range(len(claves)):
         items_x.append([k.replace('E:', 'X:'), False, eti + ': NO se crea la compra X, ' + motivo + ': decide Sergio'])
         continue
     cta = env['account.account'].sudo().browse(cta_id)
+    if not (cta.account_type or '').startswith('expense'):
+        items_x.append([k.replace('E:', 'X:'), False, eti + ': NO se crea la compra X, parece anticipo o pago de una orden de compra: el antecedente va a %s %s, que no es una cuenta de gasto: decide Sergio' % (cta.code, cta.name)])
+        continue
     base_txt = eti + ': compra X a %s %s (%s de las ultimas %s compras X de ese contacto)' % (cta.code, cta.name, mejor, len(prevs))
     # 3) (Sergio, 2/12/2026 18:40) ARCA solo se cruza cuando Sergio abre la sesion. La compra X se crea recien si el ultimo
     #    cruce (qc.arca.ultimo_cruce, AAAA-MM-DD, lo actualiza la conciliacion) es posterior al tercer dia habil desde el
