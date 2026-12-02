@@ -4,8 +4,8 @@
 # nombre: QC · Parte diario de Administración (cobranza, compras, cheques, pagos, vencimientos, cierre y actividades; solo informa)
 # modelo: account.journal
 # la dispara: cron 252, cada 1 days, próxima corrida 2026-12-03 09:30:00 UTC, activo
-# última modificación en la base: 2026-12-02 19:08:58.841319 UTC
-# copiada el: 2026-12-02 20:05:26 UTC
+# última modificación en la base: 2026-12-02 21:39:24 UTC
+# copiada el: 2026-12-02 21:47:02 UTC (versión que llama a la acción 1906)
 # ----------------------------------------------------------------------
 # QC · Parte diario de Administracion. Armado por Claudio el 2/12/2026 con lo que Sergio definio el 27/11 y el 2/12/2026.
 # Corre de lunes a sabado a las 10:30 (despues de la conciliacion de la manana y antes del aviso de deuda de las 11).
@@ -187,6 +187,8 @@ if correr:
     # D a G) (Sergio, 2/12/2026 10:03 a 10:17) Compras: las cuatro puntas, pagos sin comprobante, facturas sin orden y servicios sin pedido.
     #    Lo arma la accion 1897, que solo lee e informa. Si falla, el parte sale igual con el aviso.
     d_linea = ''
+    lns = []
+    cls = []
     try:
         r4 = env['ir.actions.server'].sudo().browse(1897).with_context(qc_parte_sin_memoria=SIN_MEMORIA).run()
         lns = r4['params']['message'].split('\n')
@@ -212,6 +214,15 @@ if correr:
             partes.append(' | '.join(bl))
     except Exception as e:
         partes.append('D) Compras, las cuatro puntas: no se pudo armar (' + str(e) + ')')
+    # E2 y G2) (Sergio, 2/12/2026 18:25 a 18:40) Compra X automatica de los pagos sin comprobante y confirmacion de los
+    #    servicios sin pedido. Lo hace la accion 1906 sobre lo que acaba de listar la 1897; cada cosa tiene su llave
+    #    (qc.pagosueltos.modo y qc.servicios.modo) y en solo texto nunca escribe. Si falla, el parte sale igual con el aviso.
+    try:
+        rx = env['ir.actions.server'].sudo().browse(1906).with_context(qc_c4_lineas=lns, qc_c4_claves=cls, qc_x_solo_informa=SIN_MEMORIA).run()
+        for s in rx['params']['qc_secciones']:
+            partes.append(s[0] + ': ' + (' | '.join(filas_de(s[1]) + s[2]) or s[3]))
+    except Exception as e:
+        partes.append('E2) Compra X automatica y servicios sin pedido: no se pudo armar (' + str(e) + ')')
     # H a M) (Sergio, 2/12/2026 15:28) Finanzas: cheques, e-cheqs propios, pagos, vencimientos y cierre de mes.
     #    Lo arma la accion 1901, que solo lee e informa. Si falla, el parte sale igual con el aviso.
     try:
