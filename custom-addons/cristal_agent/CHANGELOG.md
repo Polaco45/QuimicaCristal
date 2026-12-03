@@ -7,6 +7,16 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.102.1] — 2026-12-03
+
+### Fixed — Empresas: «esponja tipo Mortimer» y la jerga que la cuenta ya usa
+Joaco: "lo he pasado 800 veces, es una esponja común". B375 le preguntaba a Daniel qué era.
+La tabla de jerga suma «Mortimer» / «esponja común» = fibra esponja (la que la cuenta lleva;
+si ninguna, Fibra Esponja Extralimp), y una regla general: un nombre raro o de jerga se busca
+en el último pedido de esa cuenta o sede (misma familia, misma cantidad) y no se pregunta.
+
+---
+
 ## [18.0.1.102.0] — 2026-12-03
 
 ### Fixed — Empresas: pedidos de quien escribe desde un número no cargado (B375)
