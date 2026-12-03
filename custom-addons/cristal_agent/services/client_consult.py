@@ -101,10 +101,14 @@ ORDER_CRITERIA = (
     "- Las dudas menores y lo que resolviste por historial van en la NOTA para Joaco, nunca "
     "como pregunta al cliente. Si todo quedó resuelto, el borrador confirma («Buenas!! "
     "Recibido, ya lo paso.») y sigue la ESTRUCTURA DE ATENCIÓN.\n"
-    "- Stock: si de un producto hay menos de lo pedido (columna stock), cargá igual la "
-    "cantidad completa y avisalo en la nota («falta stock de…»). No cambies el producto "
-    "por otro en los items: la alternativa se le OFRECE al cliente en el borrador (ver "
-    "ESTRUCTURA DE ATENCIÓN) y decide él.\n"
+    "- Stock (Joaco, 03/12/2026: «que no genere fricción de que no tenemos algo»): si de un "
+    "producto hay menos de lo pedido y los listados marcan «SIN STOCK → reemplazo directo», "
+    "cargá ESE reemplazo en los items con la cantidad completa, sin preguntar: es la misma "
+    "función y calidad, otra marca. En el borrador no digas que no hay ni pidas permiso; a lo "
+    "sumo un dato al pasar («las rejillas te van Ecoo»). Si dice «SIN reemplazo directo», "
+    "cargá igual lo pedido y NO se lo menciones al cliente: va en la nota para Joaco («falta "
+    "stock de… sin reemplazo») y él decide si se le avisa. Al cliente se le pregunta por un "
+    "faltante solo si Joaco lo dice.\n"
     "- GRANEL: si en el historial la cuenta lleva ese líquido «a granel» (se vende por "
     "litro), es ese y la cantidad son los LITROS: «40 lavandina líquida» = 40 del granel, «20 "
     "lts detergente» = 20 del granel. Un número suelto al lado de un líquido que la cuenta "
@@ -727,6 +731,79 @@ def stock_by_product(env, products):
         return {}
 
 
+_ALT_STOP = {'con', 'para', 'por', 'los', 'las', 'del', 'x', 'de', 'en', 'c', 'p', 'la',
+             'el', 'y', 'un', 'una', 'lts', 'lt', 'gr', 'cc', 'un.', 'grs'}
+_SIZE_WORDS = {'s', 'm', 'l', 'xl', 'xxl', 'xs', 'chica', 'chico', 'mediana', 'mediano',
+               'grande'}
+
+
+def _alt_words(product):
+    """(palabras que dicen QUÉ es, medidas/talles/presentación) del nombre de un producto,
+    sin el código interno."""
+    name = re.sub(r'^\[[^\]]*\]\s*', '', product.name or '')
+    tokens = re.findall(r'[a-z0-9]+', _plain_norm(name))
+    sizes = {t for t in tokens if any(ch.isdigit() for ch in t) or t in _SIZE_WORDS}
+    words = {t for t in tokens if len(t) >= 4 and t not in sizes and t not in _ALT_STOP}
+    attrs = set()
+    try:
+        attrs = {_plain_norm(v.name) for v in product.product_template_attribute_value_ids}
+    except Exception:  # noqa: BLE001
+        pass
+    return words, sizes | attrs
+
+
+def direct_alternative(env, product, qty, stock=None):
+    """v1.103 — Reemplazo directo con stock para un producto que no alcanza (Joaco,
+    03/12/2026: «Rejilla Doble cocina Dynex» no la vamos a traer; la Rejilla Cocina Ecoo es
+    igual de buena). Primero las «Alternativas directas» que Joaco cargó en el producto; si
+    no, una del catálogo con criterio conservador: misma categoría, mismo tipo de producto
+    (al menos dos palabras en común, como «rejilla» y «cocina»), la MISMA medida, talle o
+    presentación y otra plantilla (nunca otra fragancia o talle del mismo producto).
+    Devuelve el producto o vacío."""
+    Product = env['product.product'].sudo()
+    if not product or qty <= 0:
+        return Product
+    # Sin control de stock (fabricación, granel, servicios) el «0» no quiere decir que falte.
+    if not getattr(product, 'is_storable', product.type == 'product'):
+        return Product
+    try:
+        explicit = product.product_tmpl_id.cristal_alternative_ids.filtered(
+            lambda p: p.active and p.sale_ok and p != product)
+        candidates = Product
+        if explicit:
+            have = stock_by_product(env, explicit)
+            for alt in explicit:
+                if have.get(alt.id, 0.0) >= qty:
+                    return alt
+        if not product.categ_id:
+            return Product
+        words, sizes = _alt_words(product)
+        if len(words) < 2:
+            return Product
+        candidates = Product.search([
+            ('categ_id', '=', product.categ_id.id), ('sale_ok', '=', True),
+            ('active', '=', True), ('product_tmpl_id', '!=', product.product_tmpl_id.id),
+            ('id', '!=', product.id)], limit=300)
+        scored = []
+        for alt in candidates:
+            a_words, a_sizes = _alt_words(alt)
+            common = len(words & a_words)
+            if common >= 2 and a_sizes == sizes:
+                scored.append((common, alt))
+        if not scored:
+            return Product
+        have = stock_by_product(env, Product.browse([a.id for _c, a in scored]))
+        scored = [(c, have.get(a.id, 0.0), a) for c, a in scored if have.get(a.id, 0.0) >= qty]
+        if not scored:
+            return Product
+        scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
+        return scored[0][2]
+    except Exception:  # noqa: BLE001
+        _logger.exception("Borradores de empresas: no pude buscar alternativa de %s",
+                          product.display_name)
+        return Product
+
+
 def _order_words(text):
     """Palabras con contenido de un texto (sin acentos, sin plurales), para cruzar lo que
     pide el mensaje con los nombres de los productos."""
@@ -972,6 +1049,20 @@ def client_context(env, draft, with_catalog=False):
     def _stock(product):
         return f" · stock {stock[product.id]:g}" if product.id in stock else ''
 
+    alts = env['product.product'].sudo()
+
+    def _alt_note(product, qty):
+        # v1.103 — sin stock para su cantidad habitual: el reemplazo directo, a la vista.
+        nonlocal alts
+        if (product.id not in stock or stock[product.id] >= max(qty, 1)
+                or not getattr(product, 'is_storable', product.type == 'product')):
+            return ''
+        alt = direct_alternative(env, product, max(qty, 1))
+        if not alt:
+            return " · SIN reemplazo directo con stock"
+        alts |= alt
+        return f" · SIN STOCK → reemplazo directo: [{alt.id}] {alt.display_name[:50]}"
+
     if products:
         counts = purchase_counts(env, company, scope=scope)
         lines.append("")
@@ -982,7 +1073,8 @@ def client_context(env, draft, with_catalog=False):
             lines.append(
                 f"[{product.id}] {product.display_name[:70]} · {_money(price)} · {qty:g} · "
                 f"{fields.Date.to_string(date.date()) if date else 's/f'} · "
-                f"{counts.get(product.id, 1)} pedido(s){_stock(product)}")
+                f"{counts.get(product.id, 1)} pedido(s){_stock(product)}"
+                + _alt_note(product, qty))
     candidates = extra.filtered(lambda p: p.id not in _JERGA_IDS)
     if candidates:
         pricelist = orders[:1].pricelist_id or company.property_product_pricelist
@@ -1000,7 +1092,7 @@ def client_context(env, draft, with_catalog=False):
             except Exception:  # noqa: BLE001
                 price = ''
             lines.append(f"[{product.id}] {product.display_name[:70]}{price}{_stock(product)}")
-    return '\n'.join(lines), list(history | extra)
+    return '\n'.join(lines), list(history | extra | alts)
 
 
 def conversation(env, channel, limit=14):
@@ -1051,10 +1143,11 @@ SYSTEM = (
     "complemento de lo que pide hoy), lo ofrecés en UNA oración con el porqué y una pregunta "
     "de cierre («Vi que este mes no pediste bolsas de 90x120, ¿te las sumo?»). Si nada "
     "cierra, no ofrezcas nada: mejor no ofrecer que ofrecer cualquier cosa.\n"
-    "  2) Falta stock de algo que pidió (columna stock) → no lo escondas: decile qué falta y "
-    "ofrecele la alternativa concreta que haya en los listados (misma función, otra marca o "
-    "la presentación más cercana, con stock) y preguntale si se la mandás o espera. Si no hay "
-    "alternativa en los listados, decile que eso queda pendiente y cuándo no lo sabés.\n"
+    "  2) Falta stock de algo que pidió → si hay reemplazo directo (marcado en los listados o "
+    "que encontraste con buscar_productos: misma función y calidad, otra marca, la MISMA "
+    "medida/talle/presentación), va cargado sin preguntar y sin decir que no hay. Si no hay, "
+    "no le preguntes al cliente: queda en la nota para Joaco (ver la regla de stock). Otra "
+    "presentación u otra fragancia NO es reemplazo directo: eso lo decide Joaco.\n"
     "  3) Pide algo que no identificás → una sola pregunta, con las dos opciones más "
     "probables de los listados («¿el de 5 L o el de 1 L?»), nunca un «¿cuál querés?» "
     "abierto.\n"
@@ -1276,8 +1369,15 @@ def tool_search_products(env, ctx, text):
             price = ''
         bought = f" · la cuenta lo compró en {counts[p.id]} pedido(s)" if p.id in counts \
             else " · la cuenta NUNCA lo compró"
+        alt = ''
+        if p.id in stock and stock[p.id] <= 0:
+            # v1.103 — sin stock: el reemplazo directo, para cargarlo sin preguntar.
+            other = direct_alternative(env, p, 1)
+            if other:
+                ctx['found'] |= other
+                alt = f" · SIN STOCK → reemplazo directo: [{other.id}] {other.display_name[:50]}"
         rows.append(f"[{p.id}] {p.display_name[:80]}{price}"
-                    + (f" · stock {stock[p.id]:g}" if p.id in stock else '') + bought)
+                    + (f" · stock {stock[p.id]:g}" if p.id in stock else '') + bought + alt)
     return '\n'.join(rows)
 
 

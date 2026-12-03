@@ -26,3 +26,15 @@ class ProductTemplate(models.Model):
         default=50,
         help="Mayor número = aparece primero en la lista. Default 50.",
     )
+
+    # v1.103 — Joaco (03/12/2026, B378 Auxiliares del Sur): "hay otras rejillas igual de
+    # buenas que son la alternativa directa… que las encuentre y no genere fricción". Si
+    # falta stock de este producto, el agente de empresas carga la primera de estas que
+    # tenga stock, sin preguntarle al cliente.
+    cristal_alternative_ids = fields.Many2many(
+        'product.product', 'cristal_product_alternative_rel', 'tmpl_id', 'product_id',
+        string="Alternativas directas",
+        help="Productos que reemplazan a este sin consultar cuando no hay stock (misma "
+             "función y calidad, otra marca). El agente de empresas usa la primera que "
+             "tenga stock. Si no hay ninguna con stock, le pregunta a Joaco.",
+    )

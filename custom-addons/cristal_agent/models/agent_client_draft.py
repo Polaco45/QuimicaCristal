@@ -469,7 +469,8 @@ class CristalAgentClientDraft(models.Model):
                 return "hay renglones sin identificar"
             note = (self.note or '').lower()
             for mark in ('nuevo para la cuenta', 'no reconocí', 'ojo:', 'primera vez',
-                         'no pude', 'a mano', 'ya está confirmada'):
+                         'no pude', 'a mano', 'ya está confirmada',
+                         'sin reemplazo directo'):
                 if mark in note:
                     return f"la cotización tiene un aviso («{mark}»)"
         return ''
@@ -484,7 +485,7 @@ class CristalAgentClientDraft(models.Model):
             return f"la cotización está en estado {order.state}"
         note = (self.note or '').lower()
         if 'falta stock' in note:
-            return "falta stock de algo: se le ofreció una alternativa al cliente"
+            return "falta stock de algo sin reemplazo directo: lo decidís vos"
         if self.unmatched_text:
             return "hay renglones sin identificar"
         if self.suggested_text:
@@ -856,6 +857,31 @@ class CristalAgentClientDraft(models.Model):
         if ship and (order.amount_total - sum(ship.mapped('price_total'))) >= free_from:
             ship.write({'price_unit': 0.0})
 
+    def _swap_out_of_stock(self, rows, swaps):
+        """v1.103 — [(producto, cantidad)] con lo que no alcanza el stock cambiado por su
+        reemplazo directo (cc.direct_alternative). Anota en `swaps` [(original, reemplazo)].
+        Lo que no tiene reemplazo queda igual (y el aviso de stock va para Joaco)."""
+        if not rows:
+            return rows
+        try:
+            stock = cc.stock_by_product(self.env, self.env['product.product'].sudo().browse(
+                [p.id for p, _q in rows]))
+            out = []
+            for product, qty in rows:
+                if product.id in stock and stock[product.id] < qty:
+                    alt = cc.direct_alternative(self.env, product, qty)
+                    if alt:
+                        swaps.append((product, alt))
+                        out.append((alt, qty))
+                        continue
+                out.append((product, qty))
+            return out
+        except Exception:  # noqa: BLE001
+            if pc._test(self.env) is not None:
+                raise
+            _logger.exception("Borradores de empresas: no pude revisar reemplazos de stock")
+            return rows
+
     def _make_order(self, config, matched, unknown=None, suggested=None, site=None,
                     sections=None, hit=None):
         """Crea la cotización en borrador. `matched` es [(producto, cantidad)]: van como renglones.
@@ -916,6 +942,10 @@ class CristalAgentClientDraft(models.Model):
                 last = hit
             else:
                 site_flag = f"no reconocí la sede «{site}»: revisá la dirección de entrega"
+        # v1.103 — Lo que no tiene stock va con su reemplazo directo, sin preguntar.
+        swaps = []
+        matched = self._swap_out_of_stock(matched, swaps)
+        sections = [(t, self._swap_out_of_stock(rows, swaps)) for t, rows in sections]
         lines = [(0, 0, {'product_id': p.id, 'product_uom_qty': q}) for p, q in matched]
         for title, rows in sections:
             lines.append((0, 0, {'display_type': 'line_section', 'name': title[:60]}))
@@ -962,6 +992,8 @@ class CristalAgentClientDraft(models.Model):
                                       product.display_name)
         suggested = offered
         flags = [site_flag] if site_flag else []
+        flags += [f"cambié {a.display_name[:40]} por {b.display_name[:40]} (sin stock; "
+                  f"reemplazo directo)" for a, b in swaps]
         try:
             with self.env.cr.savepoint():
                 flags += self._add_shipping(order, last, company)
@@ -974,10 +1006,13 @@ class CristalAgentClientDraft(models.Model):
                 [p.id for p, _q in matched]))
             for product, qty in matched:
                 name = (product.display_name or '')[:50]
-                if product.id not in bought:
+                if product.id not in bought and product not in [b for _a, b in swaps]:
                     flags.append(f"nuevo para la cuenta: {name}")
-                if product.id in stock and stock[product.id] < qty:
-                    flags.append(f"falta stock de {name} (pide {qty:g}, hay {stock[product.id]:g})")
+                if product.id in stock and stock[product.id] < qty and getattr(
+                        product, 'is_storable', True):
+                    # Va primero: la nota se corta a los 250 caracteres.
+                    flags.insert(0, f"falta stock de {name} (pide {qty:g}, hay "
+                                    f"{stock[product.id]:g}) sin reemplazo directo: decidí vos")
         except Exception:  # noqa: BLE001
             _logger.exception("Borradores de empresas: no pude revisar los avisos de %s", order.name)
         if flags:
@@ -2013,6 +2048,44 @@ class CristalAgentClientDraft(models.Model):
                           and set(both.mapped('partner_shipping_id').ids) == {rita.id, paola.id}
                           and set(both.mapped('partner_id').ids) == {dan.id},
                           (both.mapped('partner_shipping_id.name'), both.mapped('partner_id.name')))
+                # 2j) v1.103 — B378: sin stock va el reemplazo directo, sin preguntar.
+                loc_id = int(env['ir.config_parameter'].sudo().get_param(
+                    'cristal_agent.client_draft_stock_location_id') or 8)
+                location = env['stock.location'].sudo().browse(loc_id)
+                cat = env['product.category'].create({'name': 'Zzcat Autotest'})
+
+                def storable(name, qty=0):
+                    p = env['product.product'].create({
+                        'name': name, 'sale_ok': True, 'type': 'consu', 'is_storable': True,
+                        'categ_id': cat.id, 'list_price': 100.0})
+                    if qty:
+                        env['stock.quant'].sudo()._update_available_quantity(p, location, qty)
+                    return p
+                dyn = storable('Rejilla Zzdoble Zzcocina Zzdyn')
+                ecoo = storable('Rejilla Zzcocina Zzecoo', 10)
+                storable('Rejilla Zzcocina Zzecoo 2m', 50)          # otra medida: no
+                storable('Rejilla Zzauto Zztexas', 80)              # otro tipo: no
+                blem = storable('Lustra Zzblem 400cc')
+                seiq = storable('Zzseiq protector', 5)
+                blem.product_tmpl_id.cristal_alternative_ids = [(6, 0, [seiq.id])]
+                check("stock: sin stock, el reemplazo directo es el del mismo tipo y medida",
+                      cc.direct_alternative(env, dyn, 6) == ecoo,
+                      cc.direct_alternative(env, dyn, 6).display_name)
+                check("stock: si el reemplazo no alcanza, no hay reemplazo (decide Joaco)",
+                      not cc.direct_alternative(env, dyn, 20))
+                check("stock: manda la alternativa que Joaco cargó en el producto",
+                      cc.direct_alternative(env, blem, 3) == seiq,
+                      cc.direct_alternative(env, blem, 3).display_name)
+                d_st = eco_draft(dan)
+                d_st._build_order(config, {'items': [
+                    {'texto': '6 rejillas', 'cantidad': 6, 'product_id': dyn.id},
+                    {'texto': '20 lustra', 'cantidad': 20, 'product_id': blem.id}]}, [dyn, blem])
+                got = d_st.order_id.order_line.mapped('product_id')
+                check("stock: la cotización lleva el reemplazo y lo anota para Joaco",
+                      ecoo in got and dyn not in got and 'cambié' in (d_st.note or ''),
+                      (got.mapped('name'), d_st.note))
+                check("stock: lo que no tiene reemplazo queda y te lo pregunta a vos",
+                      blem in got and 'decidí vos' in (d_st.note or ''), d_st.note)
 
                 # 2e) v1.91 — Un bloque con el nombre de una persona no es una sede: va en el
                 # mismo pedido, debajo de un título (B58: «Fede», «para Lety»).
