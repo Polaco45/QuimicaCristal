@@ -49,8 +49,11 @@ class CristalAgentClientDraft(models.Model):
         string="Cotizaciones de las otras sedes",
         help="Cuando un mismo mensaje trae pedidos para más de una sede, va una cotización "
              "por sede: la primera queda en «Cotización armada» y las demás acá.")
-    order_amount = fields.Monetary("Total de la cotización", related='order_id.amount_total',
+    # v1.101 — Con varias cotizaciones (una por sede) el total es el de todas.
+    order_amount = fields.Monetary("Total de las cotizaciones", compute='_compute_order_amount',
                                    currency_field='currency_id')
+    all_order_ids = fields.Many2many('sale.order', string="Cotizaciones armadas",
+                                     compute='_compute_order_amount')
     currency_id = fields.Many2one('res.currency', related='order_id.currency_id')
     correction_text = fields.Text("Corrección pedida")
     asked_at = fields.Datetime("Listo para aprobar")
@@ -1460,8 +1463,22 @@ class CristalAgentClientDraft(models.Model):
 
     def action_open_order(self):
         self.ensure_one()
+        orders = self.order_id | self.extra_order_ids
+        if len(orders) > 1:
+            return {'type': 'ir.actions.act_window', 'res_model': 'sale.order',
+                    'name': _("Cotizaciones de %s") % self.name,
+                    'domain': [('id', 'in', orders.ids)], 'view_mode': 'list,form',
+                    'target': 'current'}
         return {'type': 'ir.actions.act_window', 'res_model': 'sale.order',
                 'res_id': self.order_id.id, 'view_mode': 'form', 'target': 'current'}
+
+    .depends('order_id', 'extra_order_ids', 'order_id.amount_total',
+                 'extra_order_ids.amount_total')
+    def _compute_order_amount(self):
+        for rec in self:
+            orders = rec.order_id | rec.extra_order_ids
+            rec.all_order_ids = orders
+            rec.order_amount = sum(orders.mapped('amount_total'))
 
     def action_open_chat(self):
         self.ensure_one()
