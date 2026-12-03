@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Facturas de proveedor que llegan por mail (models/agent_facturas_mail.py).
+        Regla: todo lo nuevo arranca en modo prueba (docs/reglas-establecidas.md, punto 1).
+    -->
+
+    <!--
+        Parámetros qc.facturasmail.modo (prueba) y qc.facturasmail.tope (15).
+        Se crean con una función y no con registros para que la actualización del
+        módulo no falle si alguien ya los cargó a mano en la base: si existen, no se
+        tocan. Sin noupdate a propósito: tiene que correr también al actualizar.
+    -->
+    <data>
+        <function model="cristal.agent.facturas.mail" name="_crear_parametros"/>
+    </data>
+
+    <!--
+        Cron. NACE INACTIVO. noupdate="1": si se activa o se le cambia el horario, una
+        actualización no lo pisa.
+        Todos los días a las 05:45 de Argentina = 08:45 UTC (Odoo guarda UTC; Argentina
+        es UTC-3 todo el año): antes del parte diario de las 06:30, así lo que quedó
+        para Sergio ya está cuando se arma la lista del día.
+        Activarlo solo con el OK de Sergio y sin que la tarea programada de afuera
+        («Facturas de proveedores», 17:13) siga completando los mismos borradores:
+        una sola automatización por área.
+    -->
+    <data noupdate="1">
+
+        <record id="cron_facturas_mail" model="ir.cron">
+            <field name="name">Cristal Agent: facturas de proveedor que llegan por mail</field>
+            <field name="model_id" ref="model_cristal_agent_facturas_mail"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_facturas_mail()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="nextcall" eval="(DateTime.now() + timedelta(days=1)).strftime('%Y-%m-%d 08:45:00')"/>
+            <field name="active" eval="False"/>
+        </record>
+
+    </data>
+</odoo>

@@ -73,6 +73,7 @@ Características principales
         'data/pickup_staff_crons.xml',
         'data/pauta_crons.xml',
         'data/event_coupon_crons.xml',
+        'data/facturas_mail.xml',
 
         # views (los que definen acciones primero, menu al final)
         'views/agent_config_views.xml',
