@@ -1,2 +1,3 @@
 # -*- coding: utf-8 -*-
 from . import test_route
+from . import test_facturas_mail_reglas
