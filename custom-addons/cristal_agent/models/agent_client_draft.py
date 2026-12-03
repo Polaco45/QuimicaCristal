@@ -646,38 +646,77 @@ class CristalAgentClientDraft(models.Model):
     def _retarget(self, config, verdict, products):
         """v1.93 — El mensaje dice que el pedido es para OTRA cuenta u otra sede con pedidos
         propios (Magda escribe por Arena Club: «tengo un pedido para A2 Padel Indoor»). El
-        borrador pasa a ser de esa cuenta y se arma de nuevo con SU historial."""
+        borrador pasa a ser de esa cuenta y se arma de nuevo con SU historial.
+
+        v1.102 — También con VARIOS pedidos, cuando quien escribe es un contacto suelto (un
+        número que no estaba cargado) y todas las sedes que nombra son de una misma cuenta:
+        Daniel escribió desde un celular nuevo «para Economía recibe Rita… para Economía recibe
+        Paola…» (B375, 03/12/2026) y salió una sola cotización, a nombre de Fabricio, sin el
+        historial de la cooperativa. Ahora el borrador pasa a ser de Daniel de la cooperativa
+        y cada sede se arma con su último pedido."""
         self.ensure_one()
         if verdict.get('tipo') != 'pedido' or pc._test(self.env) is not None:
             return verdict, products
         groups = cc.split_by_site(verdict)
-        if len(groups) != 1 or not groups[0][0] or not self.partner_id:
+        named = [site for site, _sub in groups if site]
+        if not named or not self.partner_id:
+            return verdict, products
+        loose = cc.is_loose(self.env, self.partner_id)
+        if len(groups) != 1 and not loose:
             return verdict, products
         try:
-            order, partner, where = self._find_site(groups[0][0])
+            hits = [self._find_site(site) for site in named]
         except Exception:  # noqa: BLE001
             _logger.exception("Borradores de empresas: no pude buscar la cuenta nombrada")
             return verdict, products
-        if (where not in ('other', 'company') or not order or not partner
-                or partner == self.partner_id):
+        hits = [h for h in hits if h[2] in ('other', 'company') and h[0] and h[1]]
+        if not hits:
+            return verdict, products
+        companies = {h[1].commercial_partner_id for h in hits}
+        if len(companies) != 1:
+            return verdict, products
+        company = list(companies)[0]
+        order, partner, _where = hits[0]
+        # Quién pide: la persona de esa cuenta que es quien escribe (mismo nombre de pila) o,
+        # si no está, el que figura en el último pedido de esa sede. Nunca el último pedido
+        # de cualquier sede de la cuenta (Fabricio).
+        person = cc.writer_in(self.env, self.partner_id, company) if loose else \
+            self.env['res.partner']
+        if not person and loose and order.partner_id.commercial_partner_id == company:
+            person = order.partner_id
+        keep_sites = bool(person) or len(groups) > 1
+        new = person or partner
+        if new == self.partner_id:
             return verdict, products
         writer, original = self.partner_id.name or '', self.partner_id
         try:
             with self.env.cr.savepoint():
-                self.partner_id = partner.id
+                self.partner_id = new.id
                 v2, p2 = cc.build_draft(self.env, config, self)
         except Exception:  # noqa: BLE001
-            _logger.exception("Borradores de empresas: no pude rearmar para %s", partner.name)
+            _logger.exception("Borradores de empresas: no pude rearmar para %s", new.name)
             self.partner_id = original.id
             return verdict, products
         if v2.get('tipo') != 'pedido':
             self.partner_id = original.id
             return verdict, products
-        for item in (v2.get('items') or []):
-            if isinstance(item, dict):
-                item.pop('sede', None)      # ya es el pedido de ESA cuenta
-        v2['nota'] = (f"Escribió {writer}: pedido para {partner.display_name} (lo nombra el "
-                      f"mensaje). " + str(v2.get('nota') or ''))
+        if not keep_sites:
+            for item in (v2.get('items') or []):
+                if isinstance(item, dict):
+                    item.pop('sede', None)      # ya es el pedido de ESA cuenta
+        elif not any(isinstance(i, dict) and i.get('sede') for i in (v2.get('items') or [])):
+            # Al rearmar se olvidó la sede: va la que nombró el mensaje (una sola).
+            if len(named) == 1:
+                for item in (v2.get('items') or []):
+                    if isinstance(item, dict):
+                        item['sede'] = named[0]
+        if person and loose:
+            v2['nota'] = (f"Escribió {writer} desde un número que no está cargado: lo tomé "
+                          f"como {person.display_name} (mismo nombre). Si es así, cargale ese "
+                          f"celular ({self.mobile_number or ''}). " + str(v2.get('nota') or ''))
+        else:
+            v2['nota'] = (f"Escribió {writer}: pedido para {new.display_name} (lo nombra el "
+                          f"mensaje). " + str(v2.get('nota') or ''))
         return v2, p2
 
     def _site_order(self, scope, site):
@@ -851,6 +890,9 @@ class CristalAgentClientDraft(models.Model):
                     self.note = (f"Pide para {company.name}, que no tiene pedidos anteriores: "
                                  f"cargalo a mano. " + (self.note or ''))[:250]
                     return
+                if (h_partner.type in ('delivery', 'other') and h_partner.parent_id
+                        and last.partner_shipping_id != h_partner):
+                    ship_to = h_partner     # v1.102 — se entrega en la sede que nombra
             elif h_order:
                 last = h_order
             else:
@@ -862,6 +904,10 @@ class CristalAgentClientDraft(models.Model):
                 ship_to = h_partner
                 site_flag = f"primera vez que se arma un pedido para «{h_partner.name}»"
         if not last:
+            # v1.102 — antes se perdía en silencio (el pedido de Rita en B375).
+            self.note = (f"Un pedido{' para ' + site if site else ''} no se pudo armar: la cuenta "
+                         f"no tiene pedidos anteriores para copiar. Cargalo a mano. "
+                         + (self.note or ''))[:250]
             return
         if site and not (hit and hit[2]):
             # La sede se reconoce por el nombre de la dirección de entrega de sus pedidos.
@@ -1919,6 +1965,54 @@ class CristalAgentClientDraft(models.Model):
                 ask = magda_draft()._which_account()
                 check("dos cuentas: si no dice para cuál, se le pregunta al cliente",
                       'Zzarena' in ask and 'Zzp2' in ask and ask.endswith('?'), ask)
+                # 2i) v1.102 — B375: Daniel escribe desde un número no cargado, dos pedidos
+                # para el mismo lugar con distinta persona que recibe; hay un contacto suelto
+                # viejo con el mismo nombre de sede y sin pedidos.
+                eco = env['res.partner'].create({'name': 'Coop Zzeco Autotest',
+                                                 'is_company': True})
+                dan = env['res.partner'].create({'name': 'Danielzz', 'parent_id': eco.id,
+                                                 'type': 'contact'})
+                fab = env['res.partner'].create({'name': 'Fabzz', 'parent_id': eco.id,
+                                                 'type': 'contact'})
+                rita = env['res.partner'].create({'name': 'Zzeco (Ritazz Pereyrazz)',
+                                                  'parent_id': eco.id, 'type': 'delivery'})
+                paola = env['res.partner'].create({'name': 'Zzeco (Paolazz Arabelzz)',
+                                                   'parent_id': eco.id, 'type': 'delivery'})
+                env['res.partner'].create({'name': 'Secretaria de Zzeco (Ritazz Pereyrazz)'})
+                for who, ship in ((dan, rita), (dan, paola), (fab, eco)):
+                    env['sale.order'].create({
+                        'partner_id': who.id, 'partner_shipping_id': ship.id,
+                        'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 1})],
+                    }).write({'state': 'sale'})
+                stray = env['res.partner'].create({'name': 'Danielzz Xen Farias'})
+                check("número nuevo: el contacto suelto del chat se reconoce como suelto",
+                      cc.is_loose(env, stray) and not cc.is_loose(env, dan))
+                check("número nuevo: dentro de la cuenta es la persona con su nombre",
+                      cc.writer_in(env, stray, eco) == dan, cc.writer_in(env, stray, eco).name)
+                hit_r = cc.find_site(env, stray, cc.order_scope(env, stray),
+                                     'Secretaría de Zzeco recibe Ritazz Pereyrazz', linked=stray)
+                check("número nuevo: la sede no se va al contacto suelto sin pedidos",
+                      hit_r[2] == 'other' and hit_r[0].partner_shipping_id == rita
+                      and hit_r[0].partner_id == dan,
+                      (hit_r[2], hit_r[0].partner_shipping_id.name, hit_r[0].partner_id.name))
+
+                def eco_draft(who):
+                    return Draft.create({
+                        'wa_account_id': account.id, 'partner_id': who.id,
+                        'mobile_number': '+5493580000057', 'incoming_text': 'pedido',
+                        'last_inbound_at': fields.Datetime.now()})
+                for who, label in ((stray, 'escribe suelto'), (dan, 'ya reconocido')):
+                    d_eco = eco_draft(who)
+                    d_eco._build_order(config, {'items': [
+                        one('Secretaría de Zzeco recibe Ritazz Pereyrazz'),
+                        one('Secretaría de Zzeco recibe Paolazz Arabelzz')]}, [prod])
+                    both = d_eco.order_id | d_eco.extra_order_ids
+                    check(f"número nuevo ({label}): dos personas que reciben son dos "
+                          f"cotizaciones, cada una a su sede y a nombre de quien pide",
+                          len(both) == 2
+                          and set(both.mapped('partner_shipping_id').ids) == {rita.id, paola.id}
+                          and set(both.mapped('partner_id').ids) == {dan.id},
+                          (both.mapped('partner_shipping_id.name'), both.mapped('partner_id.name')))
 
                 # 2e) v1.91 — Un bloque con el nombre de una persona no es una sede: va en el
                 # mismo pedido, debajo de un título (B58: «Fede», «para Lety»).

@@ -7,6 +7,24 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.102.0] — 2026-12-03
+
+### Fixed — Empresas: pedidos de quien escribe desde un número no cargado (B375)
+Daniel (Coop Mant Ciudad) escribió desde un celular nuevo dos pedidos para Economía: uno lo
+recibe Rita Pereyra y otro Paola Arabel. Salió una sola cotización, a nombre de Fabricio, con
+entrega en Registro Civil y sin el historial de la cooperativa. Ahora:
+- quien escribe desde un número suelto se reconoce dentro de la cuenta por su nombre de pila
+  (`cc.writer_in`, `cc.is_loose`) y el borrador se rearma con SU historial, también cuando
+  trae varios pedidos (`_retarget`);
+- la sede de otra cuenta copia el último pedido DE ESA SEDE (quién pide y dónde se entrega),
+  no el último de toda la cuenta; un contacto suelto sin pedidos no le gana a la sede real;
+  la búsqueda también va de a dos palabras;
+- el mismo lugar con distinta persona que recibe son dos pedidos (prompt);
+- un pedido que no se puede armar deja aviso en la nota en vez de perderse.
+Autotest 2i.
+
+---
+
 ## [18.0.1.95.0] — 2026-12-01
 
 ### Changed — Empresas, camino a la autonomía (etapa 1): facturas y pagos resueltos

@@ -435,17 +435,38 @@ def find_site(env, company, scope, site, linked=None):
     if not words or len(_site_tokens(site)) < 2:
         return SO, Partner, ''
     found = Partner
-    for token in sorted(set(_site_tokens(site)), key=len, reverse=True)[:4]:
-        if token.isdigit() or len(token) < 2:
-            continue
+    longest = [t for t in sorted(set(_site_tokens(site)), key=len, reverse=True)[:5]
+               if not t.isdigit() and len(t) >= 2]
+    for token in longest[:4]:
         found |= Partner.search([('name', 'ilike', token), ('active', '=', True)], limit=80)
+    # v1.102 — Con palabras comunes («Rita», «Pereyra») las 80 primeras por palabra pueden no
+    # traer la sede buena: también de a dos palabras juntas, que es mucho más preciso.
+    for i, a in enumerate(longest):
+        for b in longest[i + 1:]:
+            found |= Partner.search([('name', 'ilike', a), ('name', 'ilike', b),
+                                     ('active', '=', True)], limit=20)
     found = found.filtered(lambda p: site_matches(site, p.name))
+    # v1.102 — Un contacto suelto y viejo sin un solo pedido («Secretaria de Economia (Rita
+    # Pereyra)», cargado aparte) no compite con la sede real de una cuenta que sí compra
+    # (B375, 03/12/2026: el pedido de Rita se perdió por ese contacto vacío).
+    def buys(p):
+        return bool(SO.search_count([('partner_id', 'child_of', p.commercial_partner_id.id)]
+                                    + done, limit=1))
+    alive = found.filtered(buys)
+    if alive:
+        found = alive
     # Primero las empresas cuyo PROPIO nombre coincide; si no, las de un contacto que coincide
     # (una misma administración puede figurar en dos empresas: ahí no se adivina).
     direct = found.filtered(lambda p: p == p.commercial_partner_id)
     companies = direct if len(direct) == 1 else found.mapped('commercial_partner_id')
     if len(companies) != 1 or companies == company:
         return SO, Partner, ''
+    # v1.102 — Si el lugar es una sede de esa cuenta, se copia el último pedido DE ESA SEDE
+    # (quién pide y a dónde se entrega), no el último de toda la cuenta: B375 salió a nombre
+    # de Fabricio con entrega en Registro Civil siendo para Economía (Paola Arabel).
+    order, target = by_orders([('partner_id', 'child_of', companies.id)], limit=300)
+    if order:
+        return order, target, 'other'
     target = found.filtered(lambda p: p == companies)[:1] or found[:1]
     order = SO.search([('partner_id', 'child_of', companies.id)] + done,
                       order='date_order desc', limit=1)
@@ -526,6 +547,32 @@ def same_number_accounts(env, number):
         lambda p: tail in (pc.digits(p.phone) + ' ' + pc.digits(p.mobile))
         and (p.parent_id or p.is_company))
     return found.mapped('commercial_partner_id')
+
+
+def is_loose(env, partner):
+    """Contacto suelto del chat: sin empresa y sin pedidos (Odoo lo creó al llegar el primer
+    mensaje de un número que no estaba cargado)."""
+    if not partner:
+        return True
+    if partner.parent_id or partner.is_company:
+        return False
+    return not env['sale.order'].sudo().search_count(
+        [('partner_id', 'child_of', partner.id), ('state', 'in', ('sale', 'done'))], limit=1)
+
+
+def writer_in(env, writer, company):
+    """v1.102 — La persona de `company` que es quien escribe, cuando escribe desde un número
+    que no está cargado: el contacto de esa empresa con el mismo nombre de pila («Daniel Xen
+    Eize Farias» por WhatsApp es «Daniel» de Coop Mant Ciudad, B375 del 03/12/2026). Uno solo,
+    o vacío si no hay o hay dudas."""
+    Partner = env['res.partner'].sudo()
+    first = (re.findall(r'[a-zñ]{3,}', _plain_norm(writer.name or '')) or [''])[0]
+    if not first or not company:
+        return Partner
+    people = Partner.search([('parent_id', 'child_of', company.id), ('type', '=', 'contact'),
+                             ('is_company', '=', False)], limit=200).filtered(
+        lambda p: (re.findall(r'[a-zñ]{3,}', _plain_norm(p.name or '')) or [''])[0] == first)
+    return people if len(people) == 1 else Partner
 
 
 # ───────────────────────── aviso a Joaco ─────────────────────────
@@ -1102,6 +1149,11 @@ SYSTEM = (
     "mensaje viene partido en bloques con el nombre de una PERSONA o un sector («Fede», «para "
     "Lety», «cocina») poné ese nombre en sede igual: el sistema se fija si es una dirección de "
     "la cuenta y, si no lo es, lo deja como un título dentro del mismo pedido.\n"
+    "Si el MISMO lugar aparece dos veces con distinta persona que recibe («para Secretaría "
+    "de Economía recibe Rita Pereyra… para Secretaría de Economía recibe Paola Arabel»), son "
+    "DOS pedidos: la sede de cada uno lleva el lugar Y la persona («Economía (Rita Pereyra)», "
+    "«Economía (Paola Arabel)»), nunca el mismo texto para los dos; y en el borrador "
+    "confirmale los dos por separado.\n"
     "No le des vueltas: resolvé cada renglón una vez con las reglas de arriba y contestá.\n\n"
     "Respondé SOLO un JSON: {\"tipo\": \"pedido|consulta|pago|reclamo|derivar|otro\", "
     "\"responder\": true|false, \"borrador\": \"texto para el cliente\", \"nota\": \"para Joaco, "
