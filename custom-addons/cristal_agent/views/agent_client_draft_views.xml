@@ -19,7 +19,7 @@
                 <field name="direction" optional="hide"/>
                 <field name="incoming_text" string="Qué escribió / por qué le escribimos"/>
                 <field name="draft_text"/>
-                <field name="order_id" optional="show"/>
+                <field name="all_order_ids" widget="many2many_tags" optional="show"/>
                 <field name="currency_id" column_invisible="1"/>
                 <field name="order_amount" optional="show"/>
                 <field name="state" widget="badge"/>
@@ -45,7 +45,7 @@
                     <button name="action_discard" type="object" string="Descartar"
                             invisible="state not in ('pending', 'collecting', 'correcting')"
                             confirm="Se descarta el borrador y se cancela la cotización que se había armado. ¿Seguimos?"/>
-                    <button name="action_open_order" type="object" string="Ver la cotización"
+                    <button name="action_open_order" type="object" string="Ver las cotizaciones"
                             invisible="not order_id"/>
                     <button name="action_open_chat" type="object" string="Abrir el chat"
                             invisible="not channel_id"/>
@@ -62,7 +62,9 @@
                             <field name="client_id"/>
                             <field name="partner_id"/>
                             <field name="mobile_number"/>
-                            <field name="order_id"/>
+                            <field name="order_id" invisible="extra_order_ids"/>
+                            <field name="extra_order_ids" invisible="1"/>
+                            <field name="all_order_ids" widget="many2many_tags" invisible="not extra_order_ids"/>
                             <field name="currency_id" invisible="1"/>
                             <field name="order_amount" invisible="not order_id"/>
                             <field name="invoice_ids" widget="many2many_tags" invisible="not invoice_ids"/>
