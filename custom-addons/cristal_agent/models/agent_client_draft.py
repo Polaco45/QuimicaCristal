@@ -1472,7 +1472,7 @@ class CristalAgentClientDraft(models.Model):
         return {'type': 'ir.actions.act_window', 'res_model': 'sale.order',
                 'res_id': self.order_id.id, 'view_mode': 'form', 'target': 'current'}
 
-    .depends('order_id', 'extra_order_ids', 'order_id.amount_total',
+    @api.depends('order_id', 'extra_order_ids', 'order_id.amount_total',
                  'extra_order_ids.amount_total')
     def _compute_order_amount(self):
         for rec in self:
