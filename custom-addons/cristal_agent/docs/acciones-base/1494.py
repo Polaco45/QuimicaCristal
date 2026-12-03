@@ -4,8 +4,8 @@
 # nombre: Cristal Cobranza: Cadencia diaria (0/5/10/15/20)
 # modelo: cristal.agent.run
 # la dispara: cron 105, cada 1 days, próxima corrida 2026-12-03 14:00:00 UTC, activo
-# última modificación en la base: 2026-12-02 18:44:24.827360 UTC
-# copiada el: 2026-12-02 20:05:26 UTC
+# última modificación en la base: 2026-12-02 21:12:04 UTC
+# copiada el: 2026-12-02 21:13:25 UTC (versión que llama a las guardas del módulo cristal_cobranza)
 # ----------------------------------------------------------------------
 # Cristal Cobranza · cadencia diaria (cambiado el 30/10/2026 por Claudio, supervisor de cobranza).
 # Antes: model.cron_cobranza() (mandaba WhatsApp + mail en los días 0/5/10).
@@ -196,37 +196,21 @@ if config and config.cobranza_enabled:
                 else:
                     resumen['skipped'] += 1
                 continue
-            # (Sergio, 2/12/2026 9:19) Minimo de cobranza: saldos vencidos de menos de $ 3.000 no reciben avisos (se cobran con la
-            # proxima compra); de $ 3.000 para arriba, cobranza normal. Con qc.cobranza.minimo.modo = activo vale qc.cobranza.minimo;
-            # en prueba sigue el minimo de la configuracion del agente (cobranza_min_amount).
-            qc_min_icp = env['ir.config_parameter'].sudo()
-            qc_min = config.cobranza_min_amount or 0.0  # unica fuente del minimo (2/12/2026): la configuracion del modulo
-            if total < qc_min:
-                resumen['skipped'] += 1
-                continue
-            # (Sergio, 2/12/2026 9:41) Cliente de Contado (o sin plazo) que se llevo mercaderia sin pagar: no recibe ningun aviso
-            # hasta que Sergio decida. Se libera de dos formas: cargando un plazo en la ficha del cliente (corren los avisos
-            # normales) o marcando 'Cobrar ya' (x_cobrar_ya) en la factura. Si el cliente tambien debe facturas con plazo, sigue normal.
-            # qc.contado.avisos.modo: 'prueba' solo lo anota en el resultado / 'activo' retiene el aviso.
-            qc_ct_ficha = partner.property_payment_term_id
-            if not qc_ct_ficha or qc_ct_ficha.id == 1:
-                qc_ct_venc = env['account.move'].sudo().search([('commercial_partner_id', '=', partner.id), ('move_type', '=', 'out_invoice'), ('state', '=', 'posted'),
-                    ('payment_state', 'in', ('not_paid', 'partial')), ('amount_residual', '>', 0), ('invoice_date_due', '<', hoy)])
-                qc_ct_ret = True
-                for qc_ct_m in qc_ct_venc:
-                    if qc_ct_m.x_cobrar_ya or (qc_ct_m.invoice_payment_term_id and qc_ct_m.invoice_payment_term_id.id != 1):
-                        qc_ct_ret = False
-                if qc_ct_venc and qc_ct_ret:
-                    if env['ir.config_parameter'].sudo().get_param('qc.contado.avisos.modo') == 'activo':
-                        resumen['skipped'] += 1
-                        lineas.append('CONTADO SIN COBRAR, espera la decision de Sergio (plazo o cobrar ya): %s (id %s) %s' % (partner.name, partner.id, ', '.join(qc_ct_venc.mapped('name'))))
-                        continue
+            # GUARDAS (Sergio, 2/12/2026): el minimo de cobranza, el contado sin cobrar y el recibo provisorio sin validar se
+            # deciden en el modulo cristal_cobranza (res.partner._cobranza_guardas_detalle, tipo 'cadencia'), que es el unico
+            # lugar de esas reglas. Aca solo se anota el resultado, con los mismos renglones de siempre. El minimo es
+            # cobranza_min_amount de la configuracion del agente; el modo del contado sale de qc.contado.avisos.modo
+            # ('prueba' lo anota y sigue / 'activo' retiene); el minimo y el provisorio frenan siempre en la cadencia.
+            qc_g = partner._cobranza_guardas_detalle('cadencia', snap=snap, config=config, hoy=hoy, incluir_dia=False)
+            for qc_gp in qc_g['prueba']:
+                if qc_gp[0] == 'contado':
                     lineas.append('PRUEBA CONTADO SIN COBRAR: con la regla activa %s (id %s) no recibiria aviso hasta la decision de Sergio' % (partner.name, partner.id))
-            # (Sergio, 27/11/2026) Cobro en la calle sin validar: si el reparto ya cobró y administración todavía no validó
-            # el recibo provisorio (aplicación Cobranza), no se le reclama al cliente.
-            if env['x_cobro_provisorio'].sudo().search_count([('x_partner_id', 'child_of', partner.id), ('x_estado', '=', 'enviado')]):
+            if qc_g['frena']:
                 resumen['skipped'] += 1
-                lineas.append('COBRO PROVISORIO SIN VALIDAR, no se reclama: %s (id %s)' % (partner.name, partner.id))
+                if qc_g['frena'][0] == 'contado':
+                    lineas.append('CONTADO SIN COBRAR, espera la decision de Sergio (plazo o cobrar ya): %s (id %s) %s' % (partner.name, partner.id, ', '.join(partner._cobranza_facturas_abiertas(vencidas_al=hoy).mapped('name'))))
+                elif qc_g['frena'][0] == 'provisorio':
+                    lineas.append('COBRO PROVISORIO SIN VALIDAR, no se reclama: %s (id %s)' % (partner.name, partner.id))
                 continue
             # (Sergio, 27/11/2026 18:40) El aviso del día del vencimiento reemplaza al día 0: si la factura más vencida
             # ya tuvo ese aviso (acción 1862), no sale el 'recordatorio de saldo vencido' y el primer reclamo es el del día 5.
