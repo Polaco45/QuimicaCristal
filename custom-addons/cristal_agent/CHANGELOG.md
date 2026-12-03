@@ -7,6 +7,27 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.103.0] — 2026-12-03
+
+### Changed — Empresas: sin stock, reemplazo directo sin fricción (B378)
+Joaco: "hay otras rejillas igual de buenas que son la alternativa directa… que las encuentre y
+no genere fricción; si no las encuentra, recién ahí me pregunta a mí, y si no, al cliente".
+Auxiliares del Sur pidió 6 Rejilla Doble cocina Dynex (sin stock) y el borrador le preguntaba
+al cliente si las dejaba pendientes. Ahora:
+- campo «Alternativas directas» en el producto (`cristal_alternative_ids`), para fijar el
+  reemplazo una vez;
+- si no hay uno cargado, `cc.direct_alternative` busca en la misma categoría uno del mismo
+  tipo (dos palabras en común) y la MISMA medida, talle o presentación, de otra plantilla
+  (nunca otra fragancia o talle), con stock para toda la cantidad; solo productos con control
+  de stock;
+- el historial y `buscar_productos` muestran «SIN STOCK → reemplazo directo», y la cotización
+  lo cambia sola aunque el modelo no lo haga (`_swap_out_of_stock`), con nota «cambié X por Y»;
+- sin reemplazo: no se le dice al cliente; la nota dice «sin reemplazo directo: decidí vos» y
+  el borrador espera tu OK.
+Autotest 2j.
+
+---
+
 ## [18.0.1.102.1] — 2026-12-03
 
 ### Fixed — Empresas: «esponja tipo Mortimer» y la jerga que la cuenta ya usa
