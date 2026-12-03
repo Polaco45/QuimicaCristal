@@ -360,6 +360,12 @@ def linked_accounts(env, draft):
     armaron desde este mismo chat (Magda es contacto de Arena Club y también pide para A2).
     Una sola = el caso común."""
     found = draft.partner_id.commercial_partner_id.sudo()
+    # v1.101 — y las otras empresas que tienen cargado el mismo celular.
+    try:
+        if found and draft.mobile_number:
+            found |= same_number_accounts(env, draft.mobile_number)
+    except Exception:  # noqa: BLE001
+        _logger.exception("Borradores de empresas: no pude ver las cuentas del número")
     Draft = env['cristal.agent.client.draft'].sudo()
     if draft.channel_id:
         key = [('channel_id', '=', draft.channel_id.id)]
@@ -485,11 +491,41 @@ def resolve_partner(env, partner, number):
                                  ('id', '!=', partner.id or 0)], order='id', limit=20)
         others = others.filtered(lambda p: tail in (pc.digits(p.phone) + ' ' + pc.digits(p.mobile)))
     with_company = others.filtered(lambda p: p.parent_id or p.is_company)
-    if len(with_company.mapped('commercial_partner_id')) > 1:
-        # El mismo celular figura en más de una empresa: no se adivina cuál es.
-        return partner
+    companies = with_company.mapped('commercial_partner_id')
+    if len(companies) > 1:
+        # v1.101 — El mismo celular figura en más de una empresa (Fabricio: Coop Mant Ciudad
+        # y Coop Informática). Antes se quedaba con el contacto suelto «.» y el borrador salía
+        # «cuenta nueva, sin historial» (B346, 03/12/2026). Ahora va la PERSONA de la empresa
+        # que más compra últimamente; las demás quedan como otras cuentas del mismo número
+        # (linked_accounts) y, si el pedido no dice para cuál es, se le pregunta.
+        def activity(company):
+            last = SO.search([('partner_id', 'child_of', company.id),
+                              ('state', 'in', ('sale', 'done'))],
+                             order='date_order desc', limit=1)
+            recent = SO.search_count([
+                ('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done')),
+                ('date_order', '>=', fields.Datetime.now() - timedelta(days=90))])
+            return (recent, last.date_order or fields.Datetime.from_string('2000-01-01'))
+        best = max(companies, key=activity)
+        mine = with_company.filtered(lambda p: p.commercial_partner_id == best)
+        people = mine.filtered(lambda p: p.type == 'contact' and not p.is_company and p.name)
+        return (people or mine)[:1] or partner
     named = with_company.filtered(lambda p: p.name)
     return (named or with_company or others)[:1] or partner
+
+
+def same_number_accounts(env, number):
+    """Empresas que tienen cargado este mismo celular (comparando los últimos 10 dígitos)."""
+    Partner = env['res.partner'].sudo()
+    tail = pc.digits(number)[-10:]
+    if len(tail) < 10:
+        return Partner
+    loose = '%' + '%'.join(tail[-8:]) + '%'
+    found = Partner.search(['|', ('phone', 'like', loose), ('mobile', 'like', loose)],
+                           limit=40).filtered(
+        lambda p: tail in (pc.digits(p.phone) + ' ' + pc.digits(p.mobile))
+        and (p.parent_id or p.is_company))
+    return found.mapped('commercial_partner_id')
 
 
 # ───────────────────────── aviso a Joaco ─────────────────────────
