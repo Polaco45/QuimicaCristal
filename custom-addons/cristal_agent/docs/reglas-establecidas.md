@@ -73,6 +73,12 @@ Ninguna automatización ejecuta esto por su cuenta; como mucho propone y espera 
   un **proveedor nuevo**. (Sergio, 2/12/2026)
 - **Pago sin comprobante:** 3 días hábiles y compra X (se espera el comprobante 3 días hábiles; si no
   llega, se carga como compra X). (Sergio, 2/12/2026)
+- **Facturas que llegan por mail o con una foto:** las lee y las carga el agente de Odoo
+  (`cristal.agent.vendor.bill`, llave `qc.facturasmail.modo`), no una tarea por fuera. Carga solo si
+  el total coincide con el comprobante; **no confirma**: el control contra la orden y la recepción
+  (acción 1693 de la base) sigue decidiendo eso. No crea proveedores ni carga notas de crédito,
+  dólares ni comprobantes a nombre de otro CUIT: eso queda anotado en el borrador. (Sergio,
+  2/12/2026; en código desde el 4/12/2026, nace en `prueba`)
 
 ## 6. Cheques
 
@@ -148,3 +154,4 @@ Lo que se verificó leyendo el repositorio ese día. Si el código cambió, vale
 | Plantillas de mail de cobranza | `cristal_cobranza/data/mail_templates.xml` (`noupdate="1"`) | Una actualización no pisa lo editado en la base. |
 | Estado de cuenta en PDF | `cristal_cobranza/report/estado_cuenta_templates.xml` (sin `noupdate`) | **Una actualización del módulo pisa** lo que se haya editado a mano en la base. Los datos de pago salen de la configuración, no del archivo. |
 | Acciones y crons del punto 9 | No están en el repo | Viven solo en la base. |
+| Facturas de proveedor por mail (4/12/2026) | `cristal_agent/models/agent_vendor_bill.py`, `services/vendor_bill_reader.py`, `data/vendor_bill_crons.xml` | Cron cada hora. Depende de la acción 1693 de la base (lee «total comprobante: $X» de las notas) y de las reglas 71 y 72. |

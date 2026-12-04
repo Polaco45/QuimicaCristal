@@ -28,3 +28,4 @@ from . import agent_client_draft
 from . import whatsapp_account
 from . import pos_mayorista
 from . import agent_event_coupon
+from . import agent_vendor_bill

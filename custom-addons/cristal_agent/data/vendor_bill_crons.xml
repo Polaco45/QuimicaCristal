@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.104 — Facturas de proveedor que llegan por mail.
+     noupdate="1": si se apaga o se le cambia el horario en la base, una actualización no lo pisa.
+     Qué hace lo decide la llave qc.facturasmail.modo (prueba / activo / apagado); sin la llave
+     cargada vale «prueba»: lee y deja una nota en el borrador, no cambia la factura. -->
+<odoo>
+    <data noupdate="1">
+
+        <record id="cron_vendor_bills_mail" model="ir.cron">
+            <field name="name">Cristal Agent: Facturas de proveedor por mail (leer y cargar los borradores)</field>
+            <field name="model_id" ref="model_cristal_agent_vendor_bill"/>
+            <field name="state">code</field>
+            <field name="code">model.cron_cargar_facturas()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">hours</field>
+            <field name="active" eval="True"/>
+        </record>
+
+    </data>
+</odoo>

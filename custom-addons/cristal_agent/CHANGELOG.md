@@ -7,6 +7,36 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.104.0] — 2026-12-04
+
+### Added — Administración: facturas de proveedor que llegan por mail (Claudio, por orden de Sergio)
+Sergio (2/12): «primero lo nativo de Odoo, después el agente de Odoo por código». Hasta hoy los
+borradores de factura de proveedor que entran por facturas@ (o que carga Guillermo con una foto)
+los completaba una tarea externa a las 17:13. Ahora lo hace el módulo, cada hora
+(`cristal.agent.vendor.bill`, cron «Facturas de proveedor por mail»):
+- lee el PDF o la foto del borrador con el modelo avanzado y saca tipo, número, fecha, CUIT,
+  importes y renglones;
+- busca al proveedor por CUIT y controla que no esté ya cargada;
+- con orden de compra abierta, arma un renglón por cada renglón de la factura atado al de la
+  orden, con la cantidad y el precio de la factura; sin orden (servicios), copia el renglón de la
+  última factura confirmada de ese proveedor;
+- carga solo si el total de Odoo coincide con el del comprobante (hasta $ 1), sumando las
+  percepciones cuando las reconoce por su porcentaje. Todo o nada;
+- deja «total comprobante: $X» en las notas: la que controla contra la orden y la recepción y
+  decide si se confirma sigue siendo la acción 1693 de la base. Este código no confirma nada.
+
+No carga y lo dice en una nota: notas de crédito y débito, comprobantes en dólares, remitos,
+comprobantes M, lo que está a nombre de otro CUIT, lo que no se lee y los proveedores que no
+existen (no crea contactos).
+
+Llave `qc.facturasmail.modo`: `prueba` (por defecto: lee y anota, no cambia la factura), `activo`
+o `apagado`. Ensayo de un borrador sin dejar nada escrito:
+`env['cristal.agent.vendor.bill'].ensayo(ID)`.
+
+Tests sin Odoo: `python3 custom-addons/cristal_agent/tests/test_vendor_bill_reader.py`.
+
+---
+
 ## [18.0.1.103.0] — 2026-12-03
 
 ### Changed — Empresas: sin stock, reemplazo directo sin fricción (B378)
