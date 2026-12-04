@@ -7,6 +7,18 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.104.1] — 2026-12-04
+
+### Fixed — Facturas por mail: el adjunto que queda colgado solo del mensaje
+Primera prueba en producción (borrador 158315, foto de una factura de Makro que mandó Guillermo
+por mail): el adjunto no tenía `res_model` ni `res_id`, estaba solo en el mensaje y como adjunto
+principal, y el flujo decía «no tiene un PDF o una imagen que se pueda leer». Ahora `_adjunto`
+suma el adjunto principal y los de los mensajes del borrador. Con el adjunto a la vista el flujo
+leyó bien la foto (tipo, número, CUIT, fecha, total y CAE), encontró al proveedor, cargó la
+cabecera y dejó la nota con el motivo por el que no confirma. Costo de la lectura: US$ 0,017.
+
+---
+
 ## [18.0.1.104.0] — 2026-12-04
 
 ### Added — Administración: facturas de proveedor que llegan por mail (Sergio, 2 y 4/12/2026)
