@@ -211,3 +211,18 @@ Para decidir más adelante; hoy esta carpeta es solo documentación.
 3. Recién después agregar el registro al XML del módulo, dentro de `<data noupdate="1">`.
 4. Dejar la acción de la base llamando al método (una línea), en modo prueba primero y con una sola
    automatización activa a la vez.
+
+## Cambios en la base después de la foto (4/12/2026)
+
+La foto de esta carpeta es del 2 y 3/12/2026. El 4/12/2026 cambiaron en la base, y todavía no se
+volvieron a copiar acá:
+
+- **1805** (recambio de bidones al validar la entrega): versión 4, con el cobro del bidón no devuelto.
+- **1812** (renglón de recambio): versión 2, suma lo que el cliente debía de antes; sin granel.
+- **1884** (parte diario): llama a la 1914 (sección K4).
+- **1914** (nueva): «QC · Parte diario · Bidones de 20 L: resumen y facturación a 30 días sin compras».
+- **1641** (cuenta de la noche de Fabricación): versión 3, con las reglas del diseño del 2/12/2026.
+- **1911** (personal, K3): sin cambios de código; `qc.personal.modo` pasó a `activo`.
+
+El código anterior de cada una quedó guardado en la base como adjunto de la propia acción
+(`accion_<id>_..._antes_del_20261204.py.txt`). Hasta que se actualice esta carpeta, vale la base.
