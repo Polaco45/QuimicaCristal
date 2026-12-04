@@ -7,6 +7,32 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.104.0] — 2026-12-04
+
+### Added — Administración: facturas de proveedor que llegan por mail (Sergio, 2 y 4/12/2026)
+Pasa al módulo lo que hacía desde afuera la tarea de las 17:13: de borrador vacío con el PDF a
+factura completa (`cristal.agent.facturas.mail`; detalle y reglas en
+`docs/facturas-proveedor-por-mail.md`). Lee el PDF o la foto, busca al proveedor por CUIT,
+carga cabecera, renglones, IVA y percepciones como el comprobante, los une a la orden de compra
+y compara pedido, recibido, facturado y precio. Deja una nota `[Facturas por mail]` con lo que
+hizo y por qué no confirma. En modo activo confirma solo la mercadería que cierra entera contra
+su orden y cancela (no borra) el borrador repetido. Escrito el 3/12 en la rama
+`claude/facturas-proveedor-por-mail`; integrado a `main` el 4/12 por Claudio.
+
+Tres cambios al integrarlo (4/12):
+- **También toma lo que sube una persona con la foto** (así las carga Guillermo desde el
+  celular): borrador sin proveedor ni referencia, con su adjunto, que nadie empezó en 20 minutos.
+- **Convive con la regla de la base 100 / acción 1693**: el flujo escribe con la marca de
+  contexto `qc_facturas_mail` y la 1693 se saltea esas escrituras, así no hay dos controles ni
+  actividades a personas por lo que carga el flujo. Lo que carga una persona lo sigue
+  controlando la 1693.
+- Sergio, 4/12: el código de este repositorio lo escribe y lo sube Claudio.
+
+**Nace apagado**: cron inactivo y `qc.facturasmail.modo` = `prueba`. Tests sin Odoo:
+`python3 custom-addons/cristal_agent/tests/test_facturas_mail_reglas.py` (53 casos).
+
+---
+
 ## [18.0.1.103.0] — 2026-12-03
 
 ### Changed — Empresas: sin stock, reemplazo directo sin fricción (B378)

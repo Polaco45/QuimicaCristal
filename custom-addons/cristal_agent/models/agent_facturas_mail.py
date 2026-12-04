@@ -45,6 +45,8 @@ PARAM_ULTIMA = 'qc.facturasmail.ultima_corrida'
 COMPANY_ID = 1                   # Crilim S.A.S.
 JOURNAL_ID = 20                  # Facturas de proveedores (donde entra el mail)
 TOPE_POR_DEFECTO = 15
+MINUTOS_ESPERA_FOTO = 20         # un borrador subido a mano se toma si nadie lo empezó en ese rato
+CTX_FLUJO = 'qc_facturas_mail'   # la acción 1693 de la base no controla lo que escribe este flujo
 DIAS_ORDENES = 180               # hasta cuándo se buscan órdenes abiertas del proveedor
 TZ_ARGENTINA = 'America/Argentina/Buenos_Aires'
 
@@ -149,7 +151,12 @@ class CristalAgentFacturasMail(models.AbstractModel):
             return True           # lo eligió una persona (por id): se mira aunque ya tenga nota
         del_mail = bool('invoice_source_email' in move._fields and move.invoice_source_email)
         if not del_mail and move.create_uid.id != SUPERUSER_ID:
-            return False          # lo creó una persona a mano
+            # Lo creó una persona. Se toma solo si es una foto o un PDF subido y nada más
+            # (sin proveedor ni referencia) y pasaron 20 minutos sin que nadie lo empiece:
+            # así sube Guillermo las facturas desde el celular (4/12/2026).
+            reciente = (fields.Datetime.now() - move.create_date) < timedelta(minutes=MINUTOS_ESPERA_FOTO)
+            if move.partner_id or move.ref or reciente:
+                return False
         return not self._ya_mirado(move)
 
     @api.model
@@ -181,6 +188,12 @@ class CristalAgentFacturasMail(models.AbstractModel):
         resultado = {'estado': 'sin_tocar', 'lectura': {}, 'hecho': [], 'informa': [],
                      'decision': {'confirmar': False, 'motivos': []},
                      'confirmada': False, 'costo': 0.0}
+        # La regla de la base «[Compras] Control de factura contra orden y recepción»
+        # (automatización 100, acción 1693) corre cada vez que cambian los renglones de un
+        # borrador y hace el mismo control que este flujo, con actividades a personas. Con
+        # esta marca en el contexto la 1693 se saltea lo que escribe el flujo: una sola
+        # automatización sobre cada factura. Lo que carga una persona lo sigue controlando ella.
+        move = move.with_context(**{CTX_FLUJO: True})
         adjunto, otros = self._adjunto(move)
         if not adjunto:
             resultado['decision']['motivos'].append(

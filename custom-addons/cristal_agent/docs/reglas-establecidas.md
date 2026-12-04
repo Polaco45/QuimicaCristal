@@ -73,6 +73,11 @@ Ninguna automatización ejecuta esto por su cuenta; como mucho propone y espera 
   un **proveedor nuevo**. (Sergio, 2/12/2026)
 - **Pago sin comprobante:** 3 días hábiles y compra X (se espera el comprobante 3 días hábiles; si no
   llega, se carga como compra X). (Sergio, 2/12/2026)
+- **Facturas que llegan por mail o que alguien sube con una foto:** las lee y las completa el agente
+  de Odoo (`cristal.agent.facturas.mail`, llave `qc.facturasmail.modo`; reglas en
+  `facturas-proveedor-por-mail.md`), no una tarea por fuera. Confirma solo la mercadería que cierra
+  entera contra su orden; lo demás queda en borrador con su nota. No crea proveedores, no paga y no
+  le escribe a nadie. (Sergio, 2/12/2026; en `main` desde el 4/12/2026, nace apagado y en `prueba`)
 
 ## 6. Cheques
 
@@ -148,3 +153,4 @@ Lo que se verificó leyendo el repositorio ese día. Si el código cambió, vale
 | Plantillas de mail de cobranza | `cristal_cobranza/data/mail_templates.xml` (`noupdate="1"`) | Una actualización no pisa lo editado en la base. |
 | Estado de cuenta en PDF | `cristal_cobranza/report/estado_cuenta_templates.xml` (sin `noupdate`) | **Una actualización del módulo pisa** lo que se haya editado a mano en la base. Los datos de pago salen de la configuración, no del archivo. |
 | Acciones y crons del punto 9 | No están en el repo | Viven solo en la base. |
+| Facturas de proveedor por mail (4/12/2026) | `cristal_agent/models/agent_facturas_mail.py`, `services/facturas_mail_reglas.py` y `facturas_mail_lector.py`, `data/facturas_mail.xml` | Cron inactivo, modo prueba. La acción 1693 de la base se saltea lo que escribe este flujo (contexto `qc_facturas_mail`). |

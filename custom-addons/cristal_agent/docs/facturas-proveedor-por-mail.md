@@ -158,7 +158,9 @@ además cosas que **no** están acá:
 1. **Cómo conviven mientras tanto.** Si el cron se prende en producción con la tarea de las 17:13
    todavía completando borradores, hay dos automatizaciones sobre lo mismo. Propuesta: probar en
    pruebaAle; al prender el cron en producción, sacarle a la tarea el paso de completar borradores.
-2. **La regla de la base 100 / 1693** (arriba): queda, se apaga o se muda.
+2. ~~La regla de la base 100 / 1693: queda, se apaga o se muda.~~ **Resuelto el 4/12/2026:** queda,
+   para lo que carga una persona. El flujo escribe con la marca de contexto `qc_facturas_mail` y la
+   1693 se saltea esas escrituras (primera línea de su bucle), así sobre cada factura actúa una sola.
 3. **Servicios sin pedido:** hoy los confirma la regla de la base dentro del parte diario. Queda
    así, o la confirmación se muda acá y la de la base se apaga.
 4. **Que lo pendiente salga en el parte diario.** `resumen_pendientes()` devuelve, por cada borrador
