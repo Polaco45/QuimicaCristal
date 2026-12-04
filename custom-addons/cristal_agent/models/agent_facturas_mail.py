@@ -171,6 +171,11 @@ class CristalAgentFacturasMail(models.AbstractModel):
         (o imagen) del borrador. Devuelve (adjunto, cuántos otros legibles hay)."""
         adjuntos = self.env['ir.attachment'].sudo().search([
             ('res_model', '=', 'account.move'), ('res_id', '=', move.id)], order='id')
+        # Lo que entra por mail a veces queda colgado solo del mensaje, sin res_model ni
+        # res_id (visto en producción el 4/12/2026 con el borrador 158315): se suma el
+        # adjunto principal y los de los mensajes del borrador.
+        adjuntos |= move.sudo().message_main_attachment_id
+        adjuntos |= move.sudo().message_ids.attachment_ids
         legibles = adjuntos.filtered(lector.adjunto_legible)
         if not legibles:
             return adjuntos.browse(), 0
