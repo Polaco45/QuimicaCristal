@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': "Cristal Agent — Claudio (Mayorista)",
-    'version': '18.0.1.104.1',
+    'version': '18.0.1.105.0',
     'summary': "Agente comercial autónomo (Claude AI) para Cristal Mayorista",
     'description': """
 Cristal Agent — Claudio
@@ -74,6 +74,7 @@ Características principales
         'data/pauta_crons.xml',
         'data/event_coupon_crons.xml',
         'data/facturas_mail.xml',
+        'data/cierre_recepciones.xml',
 
         # views (los que definen acciones primero, menu al final)
         'views/agent_config_views.xml',
@@ -87,6 +88,7 @@ Características principales
         'views/agent_supplier_draft_views.xml',
         'views/agent_client_draft_views.xml',
         'views/res_partner_views.xml',
+        'views/cierre_recepciones_views.xml',
         'views/agent_lifecycle_views.xml',
         'views/agent_pauta_views.xml',
         'views/product_mayorista_catalog_views.xml',

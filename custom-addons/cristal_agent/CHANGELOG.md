@@ -7,6 +7,17 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.105.0] — 2026-12-05
+
+### Added — Cierre de recepciones (nace apagado y en prueba)
+Nuevo flujo `cristal.agent.cierre.recepciones` que pasa adentro de Odoo parte de la tarea de las
+17:13: precio de proveedor desde la factura confirmada, flete de Cuarto de Milla (factura en
+Compras X y costo en destino) y recepciones sin factura a los 3 días para el parte. Campos nuevos
+en el proveedor: «Flete» y «Trabaja con lista de precios». Parámetros `qc.cierre.*`, cron
+inactivo a las 17:30. Reglas en `docs/cierre-recepciones.md`; 27 tests de reglas.
+
+---
+
 ## [18.0.1.104.1] — 2026-12-04
 
 ### Fixed — Facturas por mail: el adjunto que queda colgado solo del mensaje

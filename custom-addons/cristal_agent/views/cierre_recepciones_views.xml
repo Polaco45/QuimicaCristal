@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Cierre de recepciones (models/agent_cierre_recepciones.py): cómo llega la
+         mercadería de cada proveedor y si trabaja con lista de precios. -->
+    <record id="view_partner_form_qc_cierre_recepciones" model="ir.ui.view">
+        <field name="name">res.partner.form.qc.cierre.recepciones</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='purchase']" position="inside">
+                <field name="qc_flete"/>
+                <field name="qc_compra_con_lista"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -78,6 +78,12 @@ Ninguna automatización ejecuta esto por su cuenta; como mucho propone y espera 
   `facturas-proveedor-por-mail.md`), no una tarea por fuera. Confirma solo la mercadería que cierra
   entera contra su orden; lo demás queda en borrador con su nota. No crea proveedores, no paga y no
   le escribe a nadie. (Sergio, 2/12/2026; en `main` desde el 4/12/2026, nace apagado y en `prueba`)
+- **Cierre de recepciones** (precio de proveedor desde la factura, flete de Cuarto de Milla como
+  costo en destino y recepciones sin factura a los 3 días): lo hace el agente de Odoo
+  (`cristal.agent.cierre.recepciones`, llave `qc.cierre.modo`; reglas en `cierre-recepciones.md`),
+  no la tarea de las 17:13. Más de 25 % de cambio, proveedor con lista que no coincide o flete
+  sin saber quién lo trajo: no se toca y va al parte. (Diseño del 5/12/2026; nace apagado y en
+  `prueba`, en una rama `claude/` hasta el OK de Sergio)
 
 ## 6. Cheques
 

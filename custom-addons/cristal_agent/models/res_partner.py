@@ -13,6 +13,23 @@ _logger = logging.getLogger(__name__)
 class ResPartner(models.Model):
     _inherit = 'res.partner'
 
+    # ─────────── Cierre de recepciones (5/12/2026) ───────────
+    # Cómo llega la mercadería del proveedor: decide si se carga el flete de Cuarto de
+    # Milla al cerrar la recepción (criterio fletes_cuarto_de_milla). Vacío = se deduce
+    # por la ciudad y, si no se puede, va al parte (models/agent_cierre_recepciones.py).
+    qc_flete = fields.Selection([
+        ('cuarto_de_milla', 'Lo trae Cuarto de Milla'),
+        ('sin_flete', 'Sin flete (Río Cuarto o lo trae el proveedor)'),
+        ('retira', 'Lo retira Sergio'),
+    ], string="Flete", copy=False,
+        help="Cómo llega la mercadería de este proveedor. Con «Lo trae Cuarto de Milla», al "
+             "confirmarse su factura se carga el flete (4 %, o 2,5 % en materias primas y "
+             "cuñetes de cloro) sobre el neto, como costo en destino de la recepción.")
+    qc_compra_con_lista = fields.Boolean(
+        string="Trabaja con lista de precios", copy=False,
+        help="Si está marcado, el precio de proveedor sale de su lista: una factura que "
+             "difiere más de 1 % no cambia la ficha y va al parte para revisar.")
+
     # ─────────── Referencia a la memoria del agente (v1.9.5) ───────────
     # Computed con search, NO almacenado. Hace que `partner.agent_memory_id.client_type`
     # funcione en domains de Odoo (necesario para filtrar runs/actions por tipo).

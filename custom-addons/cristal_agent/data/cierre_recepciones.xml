@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Cierre de recepciones (models/agent_cierre_recepciones.py).
+        Regla: todo lo nuevo arranca en modo prueba (docs/reglas-establecidas.md, punto 1).
+        Parámetros qc.cierre.modo (prueba), qc.cierre.dias (10) y qc.cierre.sin_flete_ids:
+        se crean con una función para no pisar lo que ya esté cargado.
+    -->
+    <data>
+        <function model="cristal.agent.cierre.recepciones" name="_crear_parametros"/>
+    </data>
+
+    <!--
+        Cron. NACE INACTIVO. noupdate="1": una actualización no lo pisa.
+        Corre todos los días a las 17:30 de Argentina = 20:30 UTC: después
+        de que el agente de facturas y las personas cargaron lo del día, como la tarea de
+        las 17:13 que reemplaza. Activarlo solo con el OK de Sergio y sacándole a esa tarea
+        los pasos que hace este flujo: una sola automatización por área.
+    -->
+    <data noupdate="1">
+        <record id="cron_cierre_recepciones" model="ir.cron">
+            <field name="name">Cristal Agent: cierre de recepciones (precio de proveedor y flete)</field>
+            <field name="model_id" ref="model_cristal_agent_cierre_recepciones"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_cierre_recepciones()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="nextcall" eval="(DateTime.now() + timedelta(days=1)).strftime('%Y-%m-%d 20:30:00')"/>
+            <field name="active" eval="False"/>
+        </record>
+    </data>
+</odoo>
