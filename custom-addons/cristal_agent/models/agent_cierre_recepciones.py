@@ -32,8 +32,10 @@ import pytz
 from markupsafe import Markup
 
 from odoo import Command, api, fields, models
+from odoo.tools import html2plaintext
 
 from ..services import cierre_recepciones_reglas as reglas
+from ..services import precios_venta_reglas as pv
 
 _logger = logging.getLogger(__name__)
 
@@ -153,8 +155,9 @@ class CristalAgentCierreRecepciones(models.AbstractModel):
             producto.display_name,
             ('$ %s' % reglas.pesos(actual)) if actual is not None else 'sin precio',
             reglas.pesos(nuevo), decision['motivo'])
+        venta = self._precio_venta(move, producto, proveedor, ficha, nuevo, modo, resumen)
         if modo != 'activo':
-            return [texto]
+            return [texto] + venta
         if ficha:
             ficha.write({'price': precio, 'discount': linea.discount})
         else:
@@ -165,7 +168,7 @@ class CristalAgentCierreRecepciones(models.AbstractModel):
                 'currency_id': move.currency_id.id, 'company_id': COMPANY_ID})
         plantilla._message_log(body=Markup('<p>%s %s · %s</p>') % (
             reglas.MARCA, texto, move.ref or move.name))
-        return [texto]
+        return [texto] + venta
 
     @api.model
     def _renglon_proveedor(self, producto, proveedor):
@@ -182,6 +185,191 @@ class CristalAgentCierreRecepciones(models.AbstractModel):
             order='sequence, min_qty desc, price, id')
         propios = renglones.filtered(lambda r: r.product_id == producto)
         return (propios or renglones)[:1]
+
+    # ───────────────────────── 1 bis. precio de venta ─────────────────────────
+    @api.model
+    def _precio_venta(self, move, producto, proveedor, ficha, nuevo_neto, modo, resumen):
+        """Precio de venta en L.C 1 con el costo de reposición nuevo (skill de precios,
+        «se aplica en el momento», punto 3). Solo productos comprados (sin lista de
+        materiales) y solo si este proveedor es el principal. Lo fabricado con este
+        producto queda para el día de actualización y se informa."""
+        hecho = []
+        principal = self._proveedor_principal(producto)
+        if principal and principal.partner_id.commercial_partner_id != proveedor:
+            return hecho
+        Bom = self.env.get('mrp.bom')
+        if Bom is not None:
+            usos = self.env['mrp.bom.line'].sudo().search_count([
+                ('product_id', '=', producto.id), ('bom_id.active', '=', True)])
+            if usos:
+                resumen.setdefault('fabricados', []).append({
+                    'producto': producto.display_name, 'usado_en': usos,
+                    'que': "cambió su costo: lo fabricado con este componente se recalcula "
+                           "el día de actualización"})
+            if Bom.sudo().search_count([
+                    ('product_tmpl_id', '=', producto.product_tmpl_id.id),
+                    ('type', '=', 'normal')], limit=1):
+                return hecho
+        if not producto.sale_ok:
+            return hecho
+        factor = self._factor(producto)
+        if factor is None:
+            resumen['para_sergio'].append({
+                'producto': producto.display_name,
+                'que': "precio de venta: la categoría no tiene margen en L.C 1"})
+            return hecho
+        cotizacion = 1.0
+        moneda = (ficha.currency_id if ficha else move.currency_id)
+        if moneda and moneda != self.env.company.currency_id and moneda.name == 'USD':
+            cotizacion = moneda._get_conversion_rate(
+                moneda, self.env.ref('base.ARS'), self.env['res.company'].browse(COMPANY_ID),
+                fields.Date.context_today(self))
+        categorias = [int(x) for x in (producto.categ_id.parent_path or '').split('/') if x]
+        mp = reglas.es_materia_prima(categorias, producto.product_tmpl_id.id)
+        flete = pv.pct_flete(reglas.tipo_flete(
+            proveedor.qc_flete, proveedor.city or '', proveedor.state_id.name or '',
+            proveedor_sin_flete=proveedor.id in self._sin_flete_ids()), mp)
+        cr = pv.costo_reposicion(nuevo_neto, flete, cotizacion)
+        calculado = pv.precio_calculado(cr, factor)
+        renglon = self._renglon_lc1(producto)
+        actual = renglon.fixed_price if renglon else None
+        a_mano = bool(renglon) and self._lc1_a_mano(renglon)
+        decision = pv.decidir(actual, calculado, a_mano)
+        item = {'producto': producto.display_name, 'antes': actual, 'despues': calculado,
+                'costo_reposicion': round(cr, 2), 'flete_pct': flete,
+                'motivo': "compra %s" % (move.ref or move.name), 'accion': decision['accion']}
+        if decision['accion'] in (pv.IGUAL,):
+            return hecho
+        if decision['accion'] in (pv.A_MANO, pv.CONSULTAR):
+            resumen['para_sergio'].append(dict(item, que="precio de venta: %s"
+                                                % decision['motivo']))
+            return ["precio de venta de %s no se tocó: %s" % (producto.display_name,
+                                                              decision['motivo'])]
+        resumen.setdefault('precios_venta', []).append(item)
+        texto = "precio de venta L.C 1 de %s: %s → $ %s" % (
+            producto.display_name,
+            ('$ %s' % reglas.pesos(actual)) if actual is not None else 'sin precio',
+            reglas.pesos(calculado))
+        hecho.append(texto)
+        if modo == 'activo':
+            self._aplicar_lc1(producto, renglon, calculado, move)
+            hecho += self._aplicar_piso(producto, cr, move)
+        return hecho
+
+    @api.model
+    def _proveedor_principal(self, producto):
+        Info = self.env['product.supplierinfo'].sudo()
+        return Info.search([
+            ('product_tmpl_id', '=', producto.product_tmpl_id.id),
+            '|', ('product_id', '=', False), ('product_id', '=', producto.id),
+            ('date_start', '=', False), ('date_end', '=', False)],
+            order='sequence, min_qty desc, price, id', limit=1)
+
+    @api.model
+    def _factor(self, producto):
+        """Margen de la categoría en L.C 1. Productos con regla propia por plantilla
+        (Tratamiento sin cloro, ECOMAX) no se calculan acá: devuelve None."""
+        Item = self.env['product.pricelist.item'].sudo()
+        if Item.search_count([('pricelist_id', '=', pv.LC1), ('applied_on', '=', '1_product'),
+                              ('product_tmpl_id', '=', producto.product_tmpl_id.id),
+                              ('compute_price', '!=', 'fixed')], limit=1):
+            return None
+        reglas_categ = Item.search([('pricelist_id', '=', pv.LC1),
+                                    ('applied_on', '=', '2_product_category')])
+        descuentos = {r.categ_id.id: r.price_discount for r in reglas_categ if r.categ_id}
+        categorias = [int(x) for x in (producto.categ_id.parent_path or '').split('/') if x]
+        return pv.factor_categoria(categorias, descuentos)
+
+    @api.model
+    def _renglon_lc1(self, producto, cantidad=0.0):
+        return self.env['product.pricelist.item'].sudo().search([
+            ('pricelist_id', '=', pv.LC1), ('applied_on', '=', '0_product_variant'),
+            ('product_id', '=', producto.id), ('compute_price', '=', 'fixed'),
+            ('min_quantity', '<=', cantidad)], order='min_quantity desc, id', limit=1)
+
+    @api.model
+    def _lc1_a_mano(self, renglon):
+        """Skill de precios, paso 5 (notas «[Agente precios] Aplicado» de L.C 1)."""
+        aplicados = self.env.context.get('qc_aplicados')
+        if aplicados is None:
+            aplicados = {}
+            notas = self.env['mail.message'].sudo().search([
+                ('model', '=', 'product.pricelist'), ('res_id', '=', pv.LC1),
+                '|', ('subject', 'ilike', '[Agente precios] Aplicado'),
+                ('body', 'ilike', '[Agente precios] Aplicado')], order='id asc')
+            for nota in notas:
+                aplicados.update(pv.parsear_nota_aplicado(html2plaintext(nota.body or '')))
+        return pv.es_a_mano(fields.Datetime.to_string(renglon.write_date),
+                            renglon.fixed_price, aplicados.get(renglon.id))
+
+    @api.model
+    def _aplicar_lc1(self, producto, renglon, precio, move):
+        Lista = self.env['product.pricelist'].sudo().browse(pv.LC1)
+        if renglon:
+            renglon.write({'fixed_price': precio})
+        else:
+            renglon = self.env['product.pricelist.item'].sudo().create({
+                'pricelist_id': pv.LC1, 'applied_on': '0_product_variant',
+                'product_id': producto.id, 'product_tmpl_id': producto.product_tmpl_id.id,
+                'compute_price': 'fixed', 'fixed_price': precio})
+        hoy = fields.Date.context_today(self).isoformat()
+        Lista.message_post(
+            subject="[Agente precios] Aplicado %s" % hoy,
+            body=Markup("<p>[Agente precios] Aplicado %s (cierre de recepciones)<br/>%s:%s"
+                        "<br/>%s · %s</p>") % (hoy, renglon.id, '%.2f' % precio,
+                                               producto.display_name, move.ref or move.name),
+            message_type='comment', subtype_xmlid='mail.mt_note')
+
+    @api.model
+    def _aplicar_piso(self, producto, cr, move):
+        """Piso de 25 % en L.E 2, Mayorista y L.C 2 (skill de precios, paso 7 bis)."""
+        Item = self.env['product.pricelist.item'].sudo()
+        tramos = [(r.min_quantity, r.fixed_price) for r in Item.search([
+            ('pricelist_id', '=', pv.LC1), ('applied_on', '=', '0_product_variant'),
+            ('product_id', '=', producto.id), ('compute_price', '=', 'fixed')],
+            order='min_quantity')]
+        hecho = []
+        for lista_id in pv.LISTAS_CON_PISO:
+            general = Item.search([('pricelist_id', '=', lista_id), ('applied_on', '=', '3_global'),
+                                   ('base', '=', 'pricelist'), ('base_pricelist_id', '=', pv.LC1)],
+                                  limit=1)
+            if not general:
+                continue
+            cambios = []
+            for cantidad, fijo in pv.renglones_piso(tramos, cr, general.price_discount,
+                                                    general.price_round):
+                propio = Item.search([('pricelist_id', '=', lista_id),
+                                      ('applied_on', '=', '0_product_variant'),
+                                      ('product_id', '=', producto.id),
+                                      ('min_quantity', '=', cantidad)], limit=1)
+                if fijo is not None:
+                    valores = {'compute_price': 'fixed', 'fixed_price': fijo}
+                    if propio:
+                        if propio.compute_price != 'fixed' or abs(propio.fixed_price - fijo) > 0.5:
+                            propio.write(valores)
+                            cambios.append('%s:%s' % (propio.id, '%.2f' % fijo))
+                    else:
+                        nuevo = Item.create(dict(valores, pricelist_id=lista_id,
+                                                 applied_on='0_product_variant',
+                                                 product_id=producto.id,
+                                                 product_tmpl_id=producto.product_tmpl_id.id,
+                                                 min_quantity=cantidad))
+                        cambios.append('%s:%s' % (nuevo.id, '%.2f' % fijo))
+                elif propio and propio.compute_price == 'fixed':
+                    propio.write({'compute_price': 'formula', 'base': 'pricelist',
+                                  'base_pricelist_id': pv.LC1,
+                                  'price_discount': general.price_discount,
+                                  'price_round': general.price_round})
+                    cambios.append('%s:formula' % propio.id)
+            if cambios:
+                hoy = fields.Date.context_today(self).isoformat()
+                self.env['product.pricelist'].sudo().browse(lista_id).message_post(
+                    subject="[Agente precios] Aplicado %s" % hoy,
+                    body=Markup("<p>[Agente precios] Aplicado %s (piso 25 %%)<br/>%s<br/>%s"
+                                "</p>") % (hoy, ' '.join(cambios), producto.display_name),
+                    message_type='comment', subtype_xmlid='mail.mt_note')
+                hecho.append("piso de 25 %% en la lista %s: %s" % (lista_id, ' '.join(cambios)))
+        return hecho
 
     # ───────────────────────── 2. flete ─────────────────────────
     @api.model
@@ -388,8 +576,9 @@ class CristalAgentCierreRecepciones(models.AbstractModel):
     def _anotar_corrida(self, resumen):
         resumen = dict(resumen)
         resumen['cuando'] = datetime.now(pytz.timezone(TZ_ARGENTINA)).strftime('%d/%m/%Y %H:%M')
-        for clave in ('precios', 'fletes', 'para_sergio', 'sin_factura'):
-            resumen[clave] = resumen[clave][:60]
+        for clave in ('precios', 'precios_venta', 'fabricados', 'fletes', 'para_sergio',
+                      'sin_factura'):
+            resumen[clave] = resumen.get(clave, [])[:60]
         try:
             self.env['ir.config_parameter'].sudo().set_param(
                 PARAM_ULTIMA, json.dumps(resumen, ensure_ascii=False, default=str))

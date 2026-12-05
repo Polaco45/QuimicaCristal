@@ -22,7 +22,14 @@ renglones de una orden de compra y todavía no tiene la nota `[Cierre de recepci
    esa factura: una factura en Compras X (31) a Transporte Cuarto de Milla (65014), sin IVA,
    producto Transporte (11876), con el renglón y la referencia como los cargados a mano hasta
    hoy, y el costo en destino nativo sobre la recepción, repartido por costo y validado.
-3. **Nota** en la factura (`_message_log`, no notifica) con lo que hizo. Esa nota es la marca
+3. **Precio de venta en L.C 1** (cuando el precio de proveedor cambió y ese proveedor es el
+   principal del producto): costo de reposición = neto × cotización (dólar BNA cargado en Odoo si
+   la ficha está en USD) × (1 + flete: 0 % sin flete, 2,5 % materia prima, 4 % el resto); precio =
+   costo × factor de la categoría más específica con margen en L.C 1, redondeado a $10. Después,
+   piso de 25 % en L.E 2, Mayorista y L.C 2 (renglón propio a costo × 1,5125 donde la fórmula no
+   llega; vuelve a fórmula donde ya lo supera). Nota «[Agente precios] Aplicado AAAA-MM-DD (cierre
+   de recepciones)» en L.C 1 con `item_id:precio`, y «(piso 25 %)» en cada lista tocada.
+4. **Nota** en la factura (`_message_log`, no notifica) con lo que hizo. Esa nota es la marca
    para no volver a cerrarla.
 
 Además, en cada corrida arma la lista de **recepciones sin factura a los 3 días** (validadas en
@@ -48,11 +55,20 @@ los últimos 30 días, con orden, y con algo recibido y no facturado).
 | Lo que retira Sergio no lleva flete | Criterio fletes_cuarto_de_milla |
 | No se carga dos veces: se busca la referencia «Flete SM/IN/…» | Tarea 17:13, punto 4(d) |
 | Recepción sin factura a los 3 días: al parte | Tarea 17:13, punto 4(e) |
+| Precio de venta: se aplica en el momento con el costo que estamos recibiendo, sin umbral | Sergio, 26/11/2026 16:29 y 16:36 (skill de precios) |
+| Más de 25 % de cambio en el precio de venta: no se aplica, va al parte | Skill de precios |
+| Precio puesto a mano (escrito después del 2/10/2026 y no figura en una nota «[Agente precios] Aplicado», o distinto a la última): no se toca | Skill de precios, paso 5 |
+| Renglón en $ 0 o $ 1: se toma como sin precio y se carga | Criterio precios_productos_nuevos_automatico |
+| Piso de 25 % en L.E 2, Mayorista y L.C 2 | Criterio precios_piso_25_le2_mayorista |
 
 ## Qué NO hace (y quién lo hace)
 
 - Cargar y confirmar facturas: `cristal.agent.facturas.mail`.
-- Precio de venta en L.C 1: siguiente etapa de este flujo (mientras tanto, la tarea de las 17:13).
+- Precio de venta de lo **fabricado** con un componente que cambió de costo: queda para el día de
+  actualización (tarea del 15) y sale en el resumen como «fabricados». Productos con regla propia
+  por plantilla en L.C 1 (Tratamiento sin cloro, ECOMAX) tampoco se calculan acá.
+- La planilla de precios aplicados en el Drive y el aviso al celular: se reemplazan por la nota en
+  L.C 1 y la sección del parte (cambio a confirmar con Sergio).
 - Fecha esperada de la recepción: nativo, con el plazo de entrega del precio de proveedor; la
   regla 82 la copia a la recepción.
 - Actividad por recepción vencida: cron 155.

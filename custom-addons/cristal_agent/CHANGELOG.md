@@ -16,6 +16,9 @@ Compras X y costo en destino) y recepciones sin factura a los 3 días para el pa
 en el proveedor: «Flete» y «Trabaja con lista de precios». Parámetros `qc.cierre.*`, cron
 inactivo a las 17:30. Reglas en `docs/cierre-recepciones.md`; 27 tests de reglas.
 
+Incluye el precio de venta en L.C 1 de los productos comprados cuando cambia el costo de
+reposición, con el piso de 25 % en L.E 2, Mayorista y L.C 2 (9 tests más).
+
 ---
 
 ## [18.0.1.104.1] — 2026-12-04
