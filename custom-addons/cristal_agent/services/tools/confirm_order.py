@@ -123,6 +123,17 @@ class ConfirmOrder(AgentTool):
                                        "Preguntale cuál prefiere."}
         config = env['cristal.agent.config'].sudo().get_active()
         problems = self._problems(env, config, partner, order)
+        # v1.105 — Vender con stock (Sergio, 2/12/2026): las presentaciones propias se
+        # confirman si hay stock o una orden de fabricación que las cubra (con esa fecha);
+        # sin orden, no se confirma y se da la fecha estimada de la cola.
+        from .. import fabricacion_stock as fab
+        lines = order.order_line.filtered(
+            lambda l: not l.display_type and l.product_id and not getattr(l, 'is_delivery', False))
+        revision = fab.revisar_pedido(env, order, lines)
+        if revision['modo'] == 'activo':
+            problems += revision['problemas']
+        if problems:
+            fab.anotar(order, revision, confirmado=False)
         from ..owner_confirm import owner_confirm_enabled, autonomous_guidance
         if problems and not owner_confirm_enabled(env):
             # v1.76 — Joaco ya no confirma pedidos: se resuelve con el cliente.
@@ -146,9 +157,20 @@ class ConfirmOrder(AgentTool):
             body=f"Confirmado por Claudio (mayorista, lista de control OK). Pago: {PAYMENTS[payment]}.")
         # v1.73 — la forma de pago queda en el pedido (sale en el detalle de pago).
         order.with_context(from_cristal_agent=True).write({'cristal_payment': payment})
+        if revision['modo'] == 'activo' and revision['fecha_lista'] \
+                and not order.route_departure_id:
+            order.with_context(from_cristal_agent=True).write(
+                {'commitment_date': fab.compromiso_utc(env, revision['fecha_lista'])})
         order.with_context(from_cristal_agent=True).action_confirm()
+        fab.anotar(order, revision, confirmado=True)
         _logger.info("✅ Claudio confirmó %s (%s, %s)", order.name, partner.name, payment)
         payment_detail = "\n".join(order._cristal_payment_detail())
+        fabricacion_msg = ""
+        if revision['modo'] == 'activo' and revision['fecha_lista']:
+            fabricacion_msg = (
+                f" FABRICACIÓN: parte del pedido se está envasando ({revision['texto']}). "
+                f"Decile al cliente que el pedido queda listo el "
+                f"{revision['fecha_lista']:%d/%m} y sale desde ese día; no prometas antes.")
         try:
             if config.internal_channel_id:
                 config.internal_channel_id.sudo().with_context(from_cristal_agent=True).message_post(
@@ -176,5 +198,6 @@ class ConfirmOrder(AgentTool):
                            "vacíos con tapa." if pickup else
                            "Envío: el reparto en Río Cuarto es por la mañana y nunca los miércoles; "
                            "decile que le avisamos el día de entrega (no prometas día ni hora).")
+                + fabricacion_msg
                 + " NO escales a Joaco por este pedido: ya está confirmado y avisado."),
         }

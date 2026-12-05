@@ -7,6 +7,30 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.105.0] — 2026-12-05
+
+### Added — Ventas: vender solo lo que hay (diseño de Fabricación de Sergio, 2/12/2026)
+«El vendedor IA no vende lo que no hay: mira el stock y, si no hay, da la fecha en que está
+planificado.» Hasta ahora los productos de fabricación propia (rubros Fabricación y Fraccionado)
+se daban siempre por disponibles. Ahora, al confirmar un pedido mayorista (`confirm_order`), cada
+presentación propia se mira con `services/fabricacion_stock.py`:
+- **Hay stock** (depósito menos lo vendido sin entregar): se confirma como siempre.
+- **No hay, pero una orden de fabricación confirmada lo cubre**: se confirma, la fecha
+  comprometida pasa a ser la de esa orden (9:00) y el bot le dice al cliente desde cuándo sale.
+  Si es un pedido de la ruta del camión y la orden termina ese día o después, no se confirma.
+- **No hay ni orden**: no se confirma; el bot le da la fecha estimada de la cola (tercer día de
+  planta, sin jueves, sábados, domingos ni feriados) y ofrece confirmar el resto.
+Cada caso deja una nota `[Vender con stock]` en la cotización, que el Repaso diario de
+fabricación lee como «vendido sin stock». `search_products` muestra el stock libre de esas
+presentaciones.
+
+Parámetro `qc.vendesinstock.modo`: **nace en prueba** (sin parámetro = prueba): no frena nada y
+solo deja la nota con lo que habría hecho. `activo` aplica la regla; `apagado` vuelve a lo de
+antes. Feriados extra en `qc.fabricacion.no_se_trabaja` (fechas ISO separadas por coma).
+Consumidor final (`confirm_cf_order`) ya frenaba por stock libre: no cambia.
+
+---
+
 ## [18.0.1.104.1] — 2026-12-04
 
 ### Fixed — Facturas por mail: el adjunto que queda colgado solo del mensaje

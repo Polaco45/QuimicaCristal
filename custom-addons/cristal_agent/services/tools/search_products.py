@@ -318,6 +318,10 @@ class SearchProducts(AgentTool):
             if partner.exists() and partner.property_product_pricelist:
                 pricelist = partner.property_product_pricelist
 
+        # v1.105 — Vender con stock: en modo activo las presentaciones propias muestran su
+        # stock libre (lo vendido sin entregar ya descontado).
+        from .. import fabricacion_stock as fab
+        con_stock_propio = fab.modo(env) == 'activo'
         results, sin_precio = [], []
         for p in products:
             price = p.list_price
@@ -334,6 +338,16 @@ class SearchProducts(AgentTool):
                 qty = 0.0
             if price <= 1.0:
                 sin_precio.append(p.display_name)
+            if mto and con_stock_propio and fab.aplica(p):
+                libre = max((p.qty_available or 0.0) - (p.outgoing_qty or 0.0), 0.0)
+                disponible = (f'{libre:g} libres; se fabrica: si no alcanza, el pedido toma '
+                              f'la fecha de fabricación (te la da confirm_order)')
+                mto_qty = libre
+            else:
+                disponible = ('se fabrica a pedido: SIEMPRE se puede cotizar' if mto
+                              else ('sin seguimiento de stock' if not p.is_storable
+                                    else f'{qty:g} en stock'))
+                mto_qty = None if mto else qty
             results.append({
                 'id': p.id,
                 'name': p.display_name,
@@ -343,10 +357,8 @@ class SearchProducts(AgentTool):
                 'pricelist': pricelist.name if pricelist else 'list_price',
                 'uom': p.uom_id.name if p.uom_id else '',
                 'a_pedido': mto,
-                'disponible': ('se fabrica a pedido: SIEMPRE se puede cotizar' if mto
-                               else ('sin seguimiento de stock' if not p.is_storable
-                                     else f'{qty:g} en stock')),
-                'qty_available': None if mto else qty,
+                'disponible': disponible,
+                'qty_available': mto_qty,
                 'is_mayorista_catalog': bool(p.product_tmpl_id.is_mayorista_catalog),
                 'sin_precio': price <= 1.0,
             })
@@ -368,7 +380,13 @@ class SearchProducts(AgentTool):
                 f"No hubo match EXACTO de '{query}'; estos se parecen (sinónimos/palabra "
                 f"clave). ELEGÍ el que claramente es lo que pidió y ofrecéselo. NO escales ni "
                 f"digas 'no tenemos' por una diferencia de palabras.")
-        if any(r['a_pedido'] for r in results):
+        if con_stock_propio and any(r['a_pedido'] for r in results):
+            msg.append(
+                "FABRICACIÓN PROPIA: los productos a_pedido=true se cotizan siempre, pero "
+                "se entregan con lo que hay: si 'disponible' no alcanza, el pedido sale "
+                "con la fecha de fabricación que te devuelve confirm_order. No prometas "
+                "entrega inmediata de lo que no tiene stock libre.")
+        elif any(r['a_pedido'] for r in results):
             msg.append(
                 "A PEDIDO: los productos marcados a_pedido=true (granel, bases, fraccionado) "
                 "los fabricamos nosotros: se cotizan y se venden SIEMPRE, aunque figure 0 de "

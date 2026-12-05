@@ -268,6 +268,14 @@ def autonomous_guidance(problems):
         elif p.startswith('no hay stock suficiente de'):
             tips.append(p + ": decíselo y preguntale si lo confirmás con lo que hay "
                             "(ajustá la cantidad) o si espera la reposición")
+        elif p.startswith('no hay stock de') and 'ni orden de fabricación' in p:
+            tips.append(p + ": decile que ese producto se fabrica y que estimamos tenerlo para "
+                            "esa fecha; ofrecé confirmar el resto ahora (sacalo de la "
+                            "cotización) o esperar todo junto. No lo confirmes con ese producto "
+                            "hasta que haya stock u orden cargada")
+        elif p.startswith('lo que se está fabricando queda listo'):
+            tips.append(p + ": ofrecé la salida siguiente del camión (get_route_info) o "
+                            "retiro en planta desde esa fecha")
         elif p.startswith('tiene facturas vencidas'):
             tips.append("tiene saldo vencido: decile con respeto que para confirmar primero "
                         "hay que regularizarlo y pasale el saldo; no confirmes hasta entonces")
