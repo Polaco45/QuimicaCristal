@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ═════════ Recorrido ═════════ -->
+    <record id="view_reparto_recorrido_list" model="ir.ui.view">
+        <field name="name">cristal.reparto.recorrido.list</field>
+        <field name="model">cristal.reparto.recorrido</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="fecha"/>
+                <field name="vuelta"/>
+                <field name="chofer_id"/>
+                <field name="cant_paradas"/>
+                <field name="cant_pendientes"/>
+                <field name="a_cobrar" sum="A cobrar"/>
+                <field name="km_previsto"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="state" widget="badge"
+                       decoration-info="state == 'confirmado'" decoration-warning="state in ('en_curso', 'cerrado')"
+                       decoration-success="state == 'rendido'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_reparto_recorrido_form" model="ir.ui.view">
+        <field name="name">cristal.reparto.recorrido.form</field>
+        <field name="model">cristal.reparto.recorrido</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_proponer" type="object" string="Proponer entregas y cobros"
+                            invisible="state not in ('borrador', 'confirmado')"
+                            groups="cristal_reparto.group_reparto_deposito"/>
+                    <button name="action_confirmar" type="object" string="Confirmar reparto" class="oe_highlight"
+                            invisible="state != 'borrador'" groups="cristal_reparto.group_reparto_deposito"/>
+                    <button name="action_volver_a_armar" type="object" string="Volver a armar"
+                            invisible="state != 'confirmado'" groups="cristal_reparto.group_reparto_deposito"/>
+                    <button name="action_reordenar" type="object" string="Rearmar el orden"
+                            invisible="state not in ('confirmado', 'en_curso')"
+                            groups="cristal_reparto.group_reparto_deposito"/>
+                    <button name="action_empezar" type="object" string="Empezar recorrido" class="oe_highlight"
+                            invisible="state != 'confirmado'"/>
+                    <button name="action_cerrar" type="object" string="Cerrar recorrido" class="oe_highlight"
+                            invisible="state != 'en_curso'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="borrador,confirmado,en_curso,cerrado,rendido"/>
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="name"/></h1></div>
+                    <group>
+                        <group>
+                            <field name="fecha" readonly="state != 'borrador'"/>
+                            <field name="vuelta" readonly="state != 'borrador'"/>
+                            <field name="chofer_id" readonly="state not in ('borrador', 'confirmado')"/>
+                            <field name="vehiculo"/>
+                        </group>
+                        <group>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="a_cobrar"/>
+                            <field name="km_previsto"/>
+                            <field name="inicio" invisible="not inicio"/>
+                            <field name="fin" invisible="not fin"/>
+                            <field name="km_gps" invisible="not fin"/>
+                            <field name="cerrado_sin_gps" invisible="not cerrado_sin_gps"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Paradas" name="paradas">
+                            <field name="parada_ids" readonly="state in ('cerrado', 'rendido')">
+                                <list editable="bottom" default_order="sequence"
+                                      decoration-muted="state == 'hecha'" decoration-danger="state == 'no_hecha'"
+                                      decoration-warning="not ubicada">
+                                    <field name="sequence" string="N°" readonly="1"/>
+                                    <field name="tipo"/>
+                                    <field name="partner_id"/>
+                                    <field name="direccion"/>
+                                    <field name="ubicada" column_invisible="1"/>
+                                    <field name="picking_id" required="tipo == 'entrega'"
+                                           domain="[('picking_type_code', '=', 'outgoing'), ('state', '=', 'assigned')]"/>
+                                    <field name="hora_desde" widget="float_time" optional="show"/>
+                                    <field name="hora_hasta" widget="float_time" optional="show"/>
+                                    <field name="currency_id" column_invisible="1"/>
+                                    <field name="importe_a_cobrar" sum="A cobrar"/>
+                                    <field name="forma_pago" optional="show"/>
+                                    <field name="nota" optional="show"/>
+                                    <field name="state" widget="badge"/>
+                                    <field name="motivo" optional="show"/>
+                                    <field name="motivo_nota" optional="hide"/>
+                                    <field name="resuelta_el" optional="hide"/>
+                                    <button name="action_no_hecha" type="object" string="No se pudo" icon="fa-times"
+                                            invisible="state != 'pendiente'"/>
+                                    <button name="action_sacar_del_recorrido" type="object" string="Sacar" icon="fa-sign-out"
+                                            invisible="state != 'pendiente'"
+                                            groups="cristal_reparto.group_reparto_deposito"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Cierre" name="cierre" invisible="state in ('borrador', 'confirmado')">
+                            <group>
+                                <field name="odometro" readonly="state != 'en_curso'"/>
+                                <field name="odometro_foto" widget="image" readonly="state != 'en_curso'"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_reparto_recorrido" model="ir.actions.act_window">
+        <field name="name">Reparto del día</field>
+        <field name="res_model">cristal.reparto.recorrido</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- ═════════ Pasar a cobrar ═════════ -->
+    <record id="view_reparto_cobro_list" model="ir.ui.view">
+        <field name="name">cristal.reparto.parada.cobro.list</field>
+        <field name="model">cristal.reparto.parada</field>
+        <field name="arch" type="xml">
+            <list editable="top">
+                <field name="tipo" column_invisible="1"/>
+                <field name="fecha_pedida"/>
+                <field name="partner_id"/>
+                <field name="direccion"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="importe_a_cobrar" sum="A cobrar"/>
+                <field name="hora_desde" widget="float_time" optional="hide"/>
+                <field name="hora_hasta" widget="float_time" optional="hide"/>
+                <field name="nota"/>
+                <field name="cargado_por"/>
+                <field name="recorrido_id" readonly="1"/>
+                <field name="state" widget="badge" readonly="1"/>
+                <field name="motivo" readonly="1" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_reparto_cobro" model="ir.actions.act_window">
+        <field name="name">Pasar a cobrar</field>
+        <field name="res_model">cristal.reparto.parada</field>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_reparto_cobro_list"/>
+        <field name="domain">[('tipo', '=', 'cobro')]</field>
+        <field name="context">{'default_tipo': 'cobro'}</field>
+    </record>
+
+    <!-- ═════════ Celulares y recorrido GPS ═════════ -->
+    <record id="view_reparto_celular_list" model="ir.ui.view">
+        <field name="name">cristal.reparto.celular.list</field>
+        <field name="model">cristal.reparto.celular</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="name"/>
+                <field name="identificador"/>
+                <field name="user_id"/>
+                <field name="ultima_senal"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+    <record id="action_reparto_celular" model="ir.actions.act_window">
+        <field name="name">Celulares</field>
+        <field name="res_model">cristal.reparto.celular</field>
+        <field name="view_mode">list</field>
+    </record>
+
+    <record id="view_reparto_punto_list" model="ir.ui.view">
+        <field name="name">cristal.reparto.punto.list</field>
+        <field name="model">cristal.reparto.punto</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0">
+                <field name="fecha"/>
+                <field name="celular_id"/>
+                <field name="user_id"/>
+                <field name="recorrido_id"/>
+                <field name="lat"/>
+                <field name="lon"/>
+                <field name="velocidad"/>
+                <field name="precision"/>
+            </list>
+        </field>
+    </record>
+    <record id="action_reparto_punto" model="ir.actions.act_window">
+        <field name="name">Movimientos del celular</field>
+        <field name="res_model">cristal.reparto.punto</field>
+        <field name="view_mode">list</field>
+    </record>
+
+    <!-- ═════════ Menú ═════════ -->
+    <menuitem id="menu_reparto_root" name="Reparto" sequence="45"
+              groups="cristal_reparto.group_reparto_repartidor"/>
+    <menuitem id="menu_reparto_recorridos" name="Reparto del día" parent="menu_reparto_root"
+              action="action_reparto_recorrido" sequence="10"/>
+    <menuitem id="menu_reparto_cobros" name="Pasar a cobrar" parent="menu_reparto_root"
+              action="action_reparto_cobro" sequence="20" groups="cristal_reparto.group_reparto_cobros"/>
+    <menuitem id="menu_reparto_puntos" name="Movimientos del celular" parent="menu_reparto_root"
+              action="action_reparto_punto" sequence="30" groups="cristal_reparto.group_reparto_cobros"/>
+    <menuitem id="menu_reparto_celulares" name="Celulares" parent="menu_reparto_root"
+              action="action_reparto_celular" sequence="90" groups="cristal_reparto.group_reparto_deposito"/>
+</odoo>

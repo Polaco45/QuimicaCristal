@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="seq_reparto_recorrido" model="ir.sequence">
+        <field name="name">Recorrido de reparto</field>
+        <field name="code">cristal.reparto.recorrido</field>
+        <field name="prefix">REP/%(year)s/</field>
+        <field name="padding">4</field>
+        <field name="company_id" eval="False"/>
+    </record>
+</odoo>
