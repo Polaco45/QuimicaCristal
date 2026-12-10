@@ -218,7 +218,7 @@ class RepartoParada(models.Model):
                         "Se pasó 3 veces a cobrarle a %s sin cobrar: no se vuelve a proponer.")
                         % p.partner_id.display_name)
                 continue
-            p.copy({
+            p.sudo().copy({
                 'recorrido_id': False, 'validacion': 'propuesto', 'origen': 'reintento',
                 'intentos': p.intentos + 1, 'fecha_pedida': fields.Date.context_today(p),
                 'importe_a_cobrar': p.importe_a_cobrar,
@@ -361,7 +361,7 @@ class RepartoParada(models.Model):
             if 'x_cobro_provisorio' not in self.env:
                 raise UserError(_("La aplicación Cobranza no está en esta base."))
             desde = p.recorrido_id.inicio or fields.Datetime.now().replace(hour=0, minute=0, second=0)
-            usados = self.search([('cobro_res_id', '!=', 0), ('id', '!=', p.id)]).mapped('cobro_res_id')
+            usados = self.sudo().search([('cobro_res_id', '!=', 0), ('id', '!=', p.id)]).mapped('cobro_res_id')
             recibo = self.env['x_cobro_provisorio'].sudo().search([
                 ('x_partner_id', 'child_of', p.partner_id.commercial_partner_id.id),
                 ('x_fecha', '>=', desde), ('id', 'not in', usados),
