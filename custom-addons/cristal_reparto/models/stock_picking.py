@@ -26,9 +26,11 @@ class StockPicking(models.Model):
             # La entrega validada marca sola su parada como hecha, con hora y coordenadas.
             salidas = self.filtered(lambda p: p.state == 'done' and p.picking_type_code == 'outgoing')
             if salidas:
-                self.env['cristal.reparto.parada'].sudo().search([
+                paradas = self.env['cristal.reparto.parada'].sudo().search([
                     ('picking_id', 'in', salidas.ids), ('state', '=', 'pendiente'),
-                ])._marcar_hecha()
+                ])
+                paradas._actualizar_importe()
+                paradas._marcar_hecha()
         except Exception:  # noqa: BLE001
             _logger.exception("Reparto: no se pudo marcar la parada como hecha")
         return res

@@ -343,6 +343,7 @@ class RepartoRecorrido(models.Model):
                 raise UserError(_("Este recorrido ya salió."))
             if not rec.parada_ids:
                 raise UserError(_("Todavía no hay nada cargado para repartir."))
+            rec.parada_ids._actualizar_importe()
             rec._reordenar()
             pos = rec._ultima_posicion()
             rec.write({

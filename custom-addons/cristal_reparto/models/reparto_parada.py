@@ -42,6 +42,8 @@ class RepartoParada(models.Model):
         ('pagado', 'Ya pagó'),
         ('cuenta', 'Cuenta corriente: no cobrar'),
     ], string="Cómo paga")
+    cobro_decidido = fields.Boolean(string="Cobro decidido por el vendedor", copy=False,
+                                    help="El vendedor fijó qué se cobra en esta parada; Odoo no lo recalcula.")
     nota = fields.Char(string="Nota para el repartidor")
     cargado_por = fields.Many2one('res.users', string="Lo cargó", default=lambda s: s.env.user, readonly=True)
     state = fields.Selection([
@@ -112,15 +114,31 @@ class RepartoParada(models.Model):
 
     @api.model
     def _importe_a_cobrar_de(self, picking):
-        """Lo que hay que cobrar al entregar: el total del pedido si es de
-        contado (sin plazo de pago o plazo inmediato). Con plazo, nada.
-        TODO paso (b): restar lo ya pagado y leer «cómo paga» del pedido."""
+        """Lo que hay que cobrar al entregar, según la forma de cobro del cliente
+        (Sergio, 10/12/2026): de contado (sin plazo o plazo inmediato) se cobra
+        lo que el pedido todavía no tenga pago; con plazo no se cobra nada.
+        Los casos con duda (deuda vencida anterior) los decide el vendedor."""
         so = picking.sale_id
         if not so:
             return 0.0
         term = so.payment_term_id
         contado = not term or all(not l.nb_days for l in term.line_ids)
-        return so.amount_total if contado else 0.0
+        if not contado:
+            return 0.0
+        facturas = so.invoice_ids.filtered(lambda m: m.state == 'posted' and m.move_type == 'out_invoice')
+        if facturas:
+            return sum(facturas.mapped('amount_residual'))
+        return so.amount_total
+
+    def _actualizar_importe(self):
+        """Vuelve a mirar si el pedido ya está pago (por ejemplo, transfirió
+        antes de que llegue el reparto). Solo entregas pendientes sin decisión
+        manual del vendedor."""
+        for p in self.filtered(lambda x: x.tipo == 'entrega' and x.state == 'pendiente'
+                               and not x.cobro_decidido and x.picking_id):
+            nuevo = self._importe_a_cobrar_de(p.picking_id)
+            if abs(nuevo - p.importe_a_cobrar) > 0.01:
+                p.importe_a_cobrar = nuevo
 
     # ─────────── El recorrido se rearma solo ───────────
     def _rearmar(self, recorridos):
