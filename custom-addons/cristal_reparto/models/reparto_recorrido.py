@@ -242,6 +242,92 @@ class RepartoRecorrido(models.Model):
         self.filtered(lambda r: r.state == 'confirmado').write({'state': 'borrador'})
         return True
 
+    # ─────────── Próxima parada y aviso al cliente ───────────
+    def _proxima_parada(self):
+        self.ensure_one()
+        pend = self.parada_ids.filtered(lambda p: p.state == 'pendiente').sorted('sequence')
+        return pend[:1]
+
+    def _parada_trabada(self):
+        """Parada ya entregada a la que le falta el cobro: no se sigue sin
+        cargarlo o decir por qué no cobró (Sergio, 10/12/2026)."""
+        self.ensure_one()
+        return self.parada_ids.filtered(lambda p: p.state == 'hecha' and p.cobro_estado == 'falta')[:1]
+
+    def _avisar_proxima(self):
+        """«Tu pedido está próximo a tu domicilio» al cliente de la próxima
+        entrega, desde el número de administración. En prueba no manda nada:
+        deja anotado a quién le habría avisado."""
+        for rec in self:
+            p = rec._proxima_parada()
+            if not p or p.tipo != 'entrega' or p.aviso_llegada:
+                continue
+            if rec.parada_ids.filtered(lambda x: x.partner_id.commercial_partner_id ==
+                                       p.partner_id.commercial_partner_id and x.aviso_llegada):
+                continue
+            p.aviso_llegada = fields.Datetime.now()
+            if rec._modo() != 'activo':
+                rec.message_post(body=_("[PRUEBA] Aviso «está próximo a tu domicilio» que se habría mandado a %s.")
+                                 % p.partner_id.display_name)
+                continue
+            # TODO activo: enviar la plantilla de utilidad aprobada por Meta
+            # (parámetro cristal_reparto.wa_template_llegada) por la cuenta de administración.
+            rec.message_post(body=_("Aviso de llegada pendiente de plantilla para %s.") % p.partner_id.display_name)
+
+    def action_mi_recorrido(self):
+        """Pantalla del repartidor: sus paradas del recorrido en curso o por salir."""
+        rec = self.search([('chofer_id', '=', self.env.uid),
+                           ('state', 'in', ('en_curso', 'confirmado', 'borrador'))],
+                          order='state desc, fecha, id', limit=1)
+        if not rec:
+            raise UserError(_("No tenés ningún reparto armado."))
+        return {
+            'type': 'ir.actions.act_window', 'name': rec.name,
+            'res_model': 'cristal.reparto.recorrido', 'res_id': rec.id,
+            'view_mode': 'form', 'target': 'current',
+        }
+
+    def action_agregar_combustible(self):
+        """Suma una parada «Cargar combustible». La estación se elige de los
+        contactos; el orden se rearma y la parada no cuenta como desvío."""
+        self.ensure_one()
+        uid = self.env['ir.config_parameter'].sudo().get_param('cristal_reparto.estacion_partner_id')
+        estacion = self.env['res.partner'].browse(int(uid)).exists() if uid and uid.isdigit() else False
+        if not estacion:
+            raise UserError(_("Falta cargar la estación de servicio habitual (parámetro cristal_reparto.estacion_partner_id)."))
+        self.env['cristal.reparto.parada'].sudo().create({
+            'recorrido_id': self.id, 'tipo': 'combustible', 'partner_id': estacion.id,
+        })
+        return True
+
+    # ─────────── Rendición ───────────
+    rendicion_cobrado = fields.Monetary(string="Cobrado en la calle", compute='_compute_rendicion')
+    rendicion_no_cobrado = fields.Monetary(string="Quedó sin cobrar", compute='_compute_rendicion')
+    rendicion_recibido = fields.Monetary(string="Recibido por el depósito", copy=False)
+    rendicion_diferencia = fields.Monetary(string="Diferencia", compute='_compute_rendicion')
+    rendicion_nota = fields.Text(string="Nota de la rendición", copy=False)
+    rendido_por = fields.Many2one('res.users', string="Recibió", readonly=True, copy=False)
+    rendido_el = fields.Datetime(string="Rendido el", readonly=True, copy=False)
+
+    @api.depends('parada_ids.cobrado', 'parada_ids.importe_a_cobrar', 'rendicion_recibido')
+    def _compute_rendicion(self):
+        for rec in self:
+            cobrado = sum(rec.parada_ids.mapped('cobrado'))
+            rec.rendicion_cobrado = cobrado
+            rec.rendicion_no_cobrado = max(0.0, sum(rec.parada_ids.mapped('importe_a_cobrar')) - cobrado)
+            rec.rendicion_diferencia = rec.rendicion_recibido - cobrado
+
+    def action_rendir(self):
+        """El depósito recibe la rendición. TODO: abrir lo cobrado por medio
+        (efectivo, cheques, transferencias), bidones de 20 L y devoluciones."""
+        for rec in self:
+            if rec.state != 'cerrado':
+                raise UserError(_("Primero hay que cerrar el recorrido."))
+            if abs(rec.rendicion_diferencia) > 0.01 and not rec.rendicion_nota:
+                raise UserError(_("Hay una diferencia: anotá qué pasó antes de confirmar."))
+            rec.write({'state': 'rendido', 'rendido_por': self.env.uid, 'rendido_el': fields.Datetime.now()})
+        return True
+
     # ─────────── Salida y cierre ───────────
     def _ultima_posicion(self, minutos=10):
         """Última posición del celular del repartidor en los últimos minutos."""
@@ -264,6 +350,7 @@ class RepartoRecorrido(models.Model):
                 'inicio': fields.Datetime.now(),
                 'inicio_lat': pos.lat, 'inicio_lon': pos.lon,
             })
+            rec._avisar_proxima()
         return True
 
     def action_cerrar(self):
@@ -276,6 +363,9 @@ class RepartoRecorrido(models.Model):
                 raise UserError(_("Este recorrido no está en la calle."))
             if rec.parada_ids.filtered(lambda p: p.state == 'pendiente'):
                 raise UserError(_("Quedan paradas sin resolver: marcá cada una como hecha o no hecha, con el motivo."))
+            if rec._parada_trabada():
+                raise UserError(_("Falta cargar el cobro de %s o marcar por qué no cobró.")
+                                % rec._parada_trabada().partner_id.display_name)
             if not rec.odometro_foto:
                 raise UserError(_("Para cerrar hace falta la foto del odómetro."))
             pos = rec._ultima_posicion()
