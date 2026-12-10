@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Cristal — Reparto',
-    'version': '18.0.0.3.0',
+    'version': '18.0.0.4.0',
     'summary': 'Una sola aplicación para el reparto: lista del día, hoja de ruta, '
                'entregas, cobros en la calle, recorrido por GPS y rendición.',
     'description': """
@@ -22,7 +22,7 @@ En prueba no escribe en entregas ni manda mensajes.
     'author': 'Química Cristal',
     'category': 'Inventory/Delivery',
     'license': 'LGPL-3',
-    'depends': ['stock', 'sale_stock', 'mail', 'cristal_agent', 'cristal_ruteo'],
+    'depends': ['stock', 'sale_stock', 'account', 'mail', 'cristal_agent', 'cristal_ruteo'],
     'data': [
         'security/reparto_security.xml',
         'security/ir.model.access.csv',

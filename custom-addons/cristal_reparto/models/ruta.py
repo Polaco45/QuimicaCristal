@@ -101,3 +101,57 @@ def distancia_a_ruta_km(punto, ruta):
         d = math.hypot(ax + t * dx, ay + t * dy)
         mejor = d if mejor is None else min(mejor, d)
     return mejor
+
+
+def paradas_detectadas(puntos, min_minutos=10, radio_m=60):
+    """Lugares donde el vehículo estuvo quieto. puntos: lista de (ts_segundos,
+    lat, lon) en orden. Devuelve [(ts_inicio, ts_fin, lat, lon)] de cada
+    detención de al menos `min_minutos` dentro de un radio de `radio_m`."""
+    res, i, n = [], 0, len(puntos)
+    while i < n:
+        j = i
+        while j + 1 < n and distancia_km(puntos[i][1:], puntos[j + 1][1:]) * 1000 <= radio_m:
+            j += 1
+        if j > i and puntos[j][0] - puntos[i][0] >= min_minutos * 60:
+            res.append((puntos[i][0], puntos[j][0], puntos[i][1], puntos[i][2]))
+            i = j + 1
+        else:
+            i += 1
+    return res
+
+
+def en_horario(dia_semana, hora, camion=False):
+    """Horario de reparto (Sergio, 10/12/2026). dia_semana: 0 = lunes.
+    Lunes a viernes 8 a 13 y 17 a 20; jueves de camión, corrido de 8 a 20;
+    sábado 9 a 13 (horario del negocio); domingo, nunca."""
+    if dia_semana == 6:
+        return False
+    if dia_semana == 5:
+        return 9 <= hora < 13
+    if camion and dia_semana == 3:
+        return 8 <= hora < 20
+    return 8 <= hora < 13 or 17 <= hora < 20
+
+
+def franja_de_hora(hora):
+    """Para la carga inicial del horario del cliente: a qué franja corresponde
+    una hora de entrega. None si cae fuera del horario de reparto."""
+    if 8 <= hora < 13.5:
+        return 'manana'
+    if 17 <= hora < 20.5:
+        return 'tarde'
+    return None
+
+
+def horario_habitual(horas):
+    """Horario a dejar en la ficha según las horas (decimales) de las entregas
+    de los últimos meses. Devuelve ('manana' | 'tarde' | 'consultar', cantidad).
+    'consultar' si cayeron fuera de horario o repartidas (Sergio, 10/12/2026)."""
+    franjas = [franja_de_hora(h) for h in horas]
+    validas = [f for f in franjas if f]
+    if not validas or len(validas) < len(franjas) / 2.0:
+        return ('consultar', len(horas))
+    m, t = validas.count('manana'), validas.count('tarde')
+    if m and t and min(m, t) / float(m + t) > 0.34:
+        return ('consultar', len(horas))
+    return ('manana' if m >= t else 'tarde', len(horas))

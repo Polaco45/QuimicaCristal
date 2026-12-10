@@ -42,6 +42,23 @@ class RepartoParada(models.Model):
         ('pagado', 'Ya pagó'),
         ('cuenta', 'Cuenta corriente: no cobrar'),
     ], string="Cómo paga")
+    validacion = fields.Selection([
+        ('propuesto', 'A validar'),
+        ('va', 'Va'),
+        ('no_va', 'No va'),
+    ], string="Validación", default='va', required=True, copy=False,
+        help="Un cobro solo entra en el recorrido cuando una persona le pone «Va» (Sergio, 10/12/2026).")
+    origen = fields.Selection([
+        ('manual', 'Cargado a mano'),
+        ('pedido', 'Decidido al confirmar el pedido'),
+        ('programado', 'Cobro programado del cliente'),
+        ('cobranza', 'Gestión de cobranza'),
+        ('cliente', 'Lo pidió el cliente por WhatsApp'),
+        ('reintento', 'No se cobró en un reparto anterior'),
+    ], string="De dónde salió", default='manual', copy=False)
+    intentos = fields.Integer(string="Veces que se pasó sin cobrar", default=0, copy=False)
+    validado_por = fields.Many2one('res.users', string="Validó", readonly=True, copy=False)
+    deuda_cliente = fields.Monetary(string="Debe en total", compute='_compute_deuda_cliente')
     cobro_decidido = fields.Boolean(string="Cobro decidido por el vendedor", copy=False,
                                     help="El vendedor fijó qué se cobra en esta parada; Odoo no lo recalcula.")
     nota = fields.Char(string="Nota para el repartidor")
@@ -140,6 +157,73 @@ class RepartoParada(models.Model):
             if abs(nuevo - p.importe_a_cobrar) > 0.01:
                 p.importe_a_cobrar = nuevo
 
+    def _compute_deuda_cliente(self):
+        for p in self:
+            p.deuda_cliente = p.partner_id.commercial_partner_id.sudo().credit
+
+    def _tomar_del_pedido(self):
+        """Horario y decisión de cobro que vienen del pedido o de la ficha."""
+        for p in self.filtered(lambda x: x.tipo == 'entrega'):
+            vals = {}
+            so = p.picking_id.sale_id
+            if so and so.reparto_franja == 'hora' and so.reparto_hora:
+                vals.update(hora_desde=so.reparto_hora, hora_hasta=so.reparto_hora + 0.5)
+            elif so and so.reparto_franja == 'mediodia':
+                vals.update(hora_desde=12.0, hora_hasta=13.0)
+            elif not (so and so.reparto_franja):
+                _v, desde, hasta = p.partner_id._reparto_ventana()
+                if desde or hasta:
+                    vals.update(hora_desde=desde, hora_hasta=hasta)
+            decidido = so._reparto_cobro_decidido() if so else None
+            if decidido is not None:
+                vals.update(importe_a_cobrar=decidido[0], cobro_decidido=True, origen='pedido')
+                if decidido[1]:
+                    vals['forma_pago'] = decidido[1]
+            if vals:
+                p.with_context(reparto_sin_reordenar=True).write(vals)
+
+    def _entrar_al_recorrido(self):
+        """Un cobro validado para hoy (o antes) entra al recorrido local que se
+        está armando, si hay uno. Si no hay, entra cuando se arme el próximo."""
+        hoy = fields.Date.context_today(self)
+        sueltos = self.filtered(lambda p: p.tipo == 'cobro' and p.validacion == 'va' and not p.recorrido_id
+                                and p.state == 'pendiente' and (p.fecha_pedida or hoy) <= hoy)
+        if not sueltos:
+            return
+        rec = self.env['cristal.reparto.recorrido'].sudo().search([
+            ('fecha', '=', hoy), ('vuelta', '!=', 'camion'), ('state', 'in', ('borrador', 'confirmado')),
+        ], order='id', limit=1)
+        if rec:
+            sueltos.sudo().write({'recorrido_id': rec.id})
+
+    def action_va(self):
+        self.write({'validacion': 'va', 'validado_por': self.env.uid})
+        self._entrar_al_recorrido()
+        return True
+
+    def action_no_va(self):
+        for p in self:
+            if p.state != 'pendiente':
+                raise UserError(_("Esta parada ya está resuelta."))
+        self.write({'validacion': 'no_va', 'validado_por': self.env.uid, 'recorrido_id': False})
+        return True
+
+    def _reprogramar_no_cobrado(self):
+        """Un cobro que no se pudo hacer vuelve a «Cobros a validar» para el
+        próximo reparto. A la tercera vez no se propone más: queda para el parte."""
+        for p in self.filtered(lambda x: x.tipo == 'cobro' and x.state == 'no_hecha'):
+            if p.intentos + 1 >= 3:
+                if p.recorrido_id:
+                    p.recorrido_id.message_post(body=_(
+                        "Se pasó 3 veces a cobrarle a %s sin cobrar: no se vuelve a proponer.")
+                        % p.partner_id.display_name)
+                continue
+            p.copy({
+                'recorrido_id': False, 'validacion': 'propuesto', 'origen': 'reintento',
+                'intentos': p.intentos + 1, 'fecha_pedida': fields.Date.context_today(p),
+                'importe_a_cobrar': p.importe_a_cobrar,
+            })
+
     # ─────────── El recorrido se rearma solo ───────────
     def _rearmar(self, recorridos):
         if self.env.context.get('reparto_sin_reordenar'):
@@ -149,6 +233,8 @@ class RepartoParada(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         recs = super().create(vals_list)
+        recs._tomar_del_pedido()
+        recs._entrar_al_recorrido()
         recs._rearmar(recs.mapped('recorrido_id'))
         return recs
 

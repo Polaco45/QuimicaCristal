@@ -145,7 +145,7 @@ class RepartoRecorrido(models.Model):
                 Parada.with_context(reparto_sin_reordenar=True).create(nuevas)
             sueltos = Parada.search([
                 ('recorrido_id', '=', False), ('tipo', '=', 'cobro'),
-                ('state', '=', 'pendiente'), ('fecha_pedida', '<=', rec.fecha),
+                ('validacion', '=', 'va'), ('state', '=', 'pendiente'), ('fecha_pedida', '<=', rec.fecha),
             ])
             if sueltos and rec.vuelta != 'camion':
                 sueltos.with_context(reparto_sin_reordenar=True).write({'recorrido_id': rec.id})
@@ -181,7 +181,7 @@ class RepartoRecorrido(models.Model):
             if not rec:
                 rec = self.create({'fecha': hoy, 'vuelta': vuelta})
                 sueltos = Parada.search([('recorrido_id', '=', False), ('tipo', '=', 'cobro'),
-                                         ('state', '=', 'pendiente'), ('fecha_pedida', '<=', hoy)])
+                                         ('validacion', '=', 'va'), ('state', '=', 'pendiente'), ('fecha_pedida', '<=', hoy)])
                 if sueltos and vuelta != 'camion':
                     sueltos.with_context(reparto_sin_reordenar=True).write({'recorrido_id': rec.id})
             Parada.with_context(reparto_sin_reordenar=True).create({
@@ -387,4 +387,11 @@ class RepartoRecorrido(models.Model):
             })
             if not en_negocio:
                 rec.message_post(body=_("Cerrado por el depósito sin confirmación del GPS."))
+            # Lo que no se pudo: la entrega vuelve al próximo reparto; el cobro, a validar de nuevo.
+            no_hechas = rec.parada_ids.filtered(lambda p: p.state == 'no_hecha')
+            no_hechas._reprogramar_no_cobrado()
+            entregas = no_hechas.filtered(lambda p: p.tipo == 'entrega').mapped('picking_id') \
+                .filtered(lambda k: k.state == 'assigned')
+            if entregas:
+                self.sudo()._sumar_entregas(entregas)
         return True

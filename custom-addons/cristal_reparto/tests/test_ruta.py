@@ -57,6 +57,32 @@ class TestRuta(unittest.TestCase):
         self.assertLess(ruta.distancia_a_ruta_km((-33.12, -64.3801), r), 0.05)
         self.assertAlmostEqual(ruta.distancia_a_ruta_km((-33.12, -64.36), r), 1.86, places=1)
 
+    def test_paradas_detectadas(self):
+        base = (-33.12, -64.38)
+        pts = [(0, -33.10, -64.38), (60, -33.11, -64.38)]
+        pts += [(120 + 60 * i, base[0], base[1] + 0.00001 * i) for i in range(13)]  # 12 min quieto
+        pts += [(1000, -33.14, -64.38)]
+        det = ruta.paradas_detectadas(pts)
+        self.assertEqual(len(det), 1)
+        self.assertEqual(det[0][0], 120)
+        self.assertEqual(ruta.paradas_detectadas(pts[:6]), [])
+
+    def test_horario(self):
+        self.assertTrue(ruta.en_horario(0, 9.5))
+        self.assertFalse(ruta.en_horario(0, 14))
+        self.assertTrue(ruta.en_horario(3, 14, camion=True))
+        self.assertFalse(ruta.en_horario(3, 14))
+        self.assertTrue(ruta.en_horario(5, 10))
+        self.assertFalse(ruta.en_horario(5, 18))
+        self.assertFalse(ruta.en_horario(6, 10))
+
+    def test_horario_habitual(self):
+        self.assertEqual(ruta.horario_habitual([9, 10, 11.5]), ('manana', 3))
+        self.assertEqual(ruta.horario_habitual([18, 19, 9]), ('tarde', 3))
+        self.assertEqual(ruta.horario_habitual([9, 18]), ('consultar', 2))
+        self.assertEqual(ruta.horario_habitual([15, 22]), ('consultar', 2))
+        self.assertEqual(ruta.horario_habitual([10]), ('manana', 1))
+
 
 if __name__ == '__main__':
     unittest.main()

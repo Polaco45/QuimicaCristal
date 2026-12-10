@@ -246,13 +246,21 @@
         <field name="name">cristal.reparto.parada.cobro.list</field>
         <field name="model">cristal.reparto.parada</field>
         <field name="arch" type="xml">
-            <list editable="top">
+            <list editable="top" decoration-info="validacion == 'propuesto'" decoration-muted="validacion == 'no_va'">
                 <field name="tipo" column_invisible="1"/>
+                <field name="validacion" widget="badge" readonly="1"/>
+                <button name="action_va" type="object" string="Va" icon="fa-check"
+                        invisible="validacion == 'va' or state != 'pendiente'"/>
+                <button name="action_no_va" type="object" string="No va" icon="fa-times"
+                        invisible="validacion == 'no_va' or state != 'pendiente'"/>
+                <field name="origen" readonly="1"/>
                 <field name="fecha_pedida"/>
                 <field name="partner_id"/>
                 <field name="direccion"/>
                 <field name="currency_id" column_invisible="1"/>
                 <field name="importe_a_cobrar" sum="A cobrar"/>
+                <field name="deuda_cliente" optional="show"/>
+                <field name="intentos" optional="show"/>
                 <field name="hora_desde" widget="float_time" optional="hide"/>
                 <field name="hora_hasta" widget="float_time" optional="hide"/>
                 <field name="nota"/>
@@ -265,7 +273,7 @@
     </record>
 
     <record id="action_reparto_cobro" model="ir.actions.act_window">
-        <field name="name">Pasar a cobrar</field>
+        <field name="name">Cobros a validar</field>
         <field name="res_model">cristal.reparto.parada</field>
         <field name="view_mode">list</field>
         <field name="view_id" ref="view_reparto_cobro_list"/>
@@ -315,6 +323,68 @@
         <field name="view_mode">list</field>
     </record>
 
+    <!-- ═════════ Avisos de desvío ═════════ -->
+    <record id="view_reparto_alerta_list" model="ir.ui.view">
+        <field name="name">cristal.reparto.alerta.list</field>
+        <field name="model">cristal.reparto.alerta</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0">
+                <field name="fecha"/>
+                <field name="user_id"/>
+                <field name="recorrido_id"/>
+                <field name="tipo"/>
+                <field name="detalle"/>
+                <field name="mapa" widget="url"/>
+            </list>
+        </field>
+    </record>
+    <record id="action_reparto_alerta" model="ir.actions.act_window">
+        <field name="name">Avisos de desvío</field>
+        <field name="res_model">cristal.reparto.alerta</field>
+        <field name="view_mode">list</field>
+    </record>
+
+    <!-- ═════════ Ficha del cliente y pedido ═════════ -->
+    <record id="view_partner_form_reparto" model="ir.ui.view">
+        <field name="name">res.partner.form.reparto</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="Reparto" name="reparto">
+                    <group>
+                        <group string="Horario de entrega">
+                            <field name="reparto_franja"/>
+                            <field name="reparto_hora" widget="float_time" invisible="reparto_franja != 'hora'"/>
+                            <field name="reparto_franja_estimada" invisible="not reparto_franja_estimada"/>
+                        </group>
+                        <group string="Cobro programado">
+                            <field name="reparto_cobro_cada_dias"/>
+                            <field name="reparto_cobro_dia" invisible="not reparto_cobro_cada_dias"/>
+                            <field name="reparto_cobro_proximo" invisible="not reparto_cobro_cada_dias"/>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_order_form_reparto" model="ir.ui.view">
+        <field name="name">sale.order.form.reparto</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='payment_term_id']" position="after">
+                <field name="reparto_franja"/>
+                <field name="reparto_hora" widget="float_time" invisible="reparto_franja != 'hora'"/>
+                <field name="reparto_deuda_vencida" invisible="not reparto_deuda_vencida"
+                       decoration-danger="reparto_deuda_vencida"/>
+                <field name="reparto_cobrar"/>
+                <field name="reparto_forma_pago" invisible="reparto_cobrar == 'nada'"/>
+            </xpath>
+        </field>
+    </record>
+
     <!-- ═════════ Menú ═════════ -->
     <menuitem id="menu_reparto_root" name="Reparto" sequence="45"
               groups="cristal_reparto.group_reparto_repartidor"/>
@@ -322,10 +392,12 @@
               action="action_reparto_mis_paradas" sequence="5"/>
     <menuitem id="menu_reparto_recorridos" name="Reparto del día" parent="menu_reparto_root"
               action="action_reparto_recorrido" sequence="10"/>
-    <menuitem id="menu_reparto_cobros" name="Pasar a cobrar" parent="menu_reparto_root"
+    <menuitem id="menu_reparto_cobros" name="Cobros a validar" parent="menu_reparto_root"
               action="action_reparto_cobro" sequence="20" groups="cristal_reparto.group_reparto_cobros"/>
     <menuitem id="menu_reparto_puntos" name="Movimientos del celular" parent="menu_reparto_root"
               action="action_reparto_punto" sequence="30" groups="cristal_reparto.group_reparto_cobros"/>
+    <menuitem id="menu_reparto_alertas" name="Avisos de desvío" parent="menu_reparto_root"
+              action="action_reparto_alerta" sequence="40" groups="cristal_reparto.group_reparto_cobros"/>
     <menuitem id="menu_reparto_celulares" name="Celulares" parent="menu_reparto_root"
               action="action_reparto_celular" sequence="90" groups="cristal_reparto.group_reparto_deposito"/>
 </odoo>
