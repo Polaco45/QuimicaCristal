@@ -11,6 +11,9 @@ _logger = logging.getLogger(__name__)
 COMPANY_DOMAIN = 'quimicacristal.com.ar'
 FALLBACK_ALIAS = 'bandeja'          # bandeja@ → proyecto "Bandeja general"
 AUTO_PRECEDENCE = ('bulk', 'junk', 'list', 'auto_reply')
+# Encabezados donde queda la dirección real cuando el mail llega reenviado.
+FORWARD_HEADERS = ('X-Forwarded-To', 'X-Forwarded-For', 'Delivered-To', 'X-Original-To',
+                   'Resent-To', 'Envelope-To')
 
 
 class MailThread(models.AbstractModel):
@@ -37,6 +40,10 @@ class MailThread(models.AbstractModel):
     def _cristal_fallback_route(self, message, message_dict):
         recipients = email_split(' '.join(str(message_dict.get(k) or '')
                                           for k in ('to', 'cc', 'recipients')))
+        # Sergio (10/12/2026): crilimsas@gmail.com reenvía con un filtro a bandeja@. El
+        # reenvío de Gmail deja el «Para» original (crilimsas@gmail.com); la dirección
+        # de la empresa solo viaja en estos encabezados.
+        recipients += email_split(' '.join(str(message.get(h) or '') for h in FORWARD_HEADERS))
         if not any(r.lower().endswith('@' + COMPANY_DOMAIN) for r in recipients):
             return []
         if self._cristal_is_automatic(message, message_dict):
