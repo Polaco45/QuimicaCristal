@@ -112,20 +112,53 @@
                         </page>
                         <page string="Rendición" name="rendicion" invisible="state not in ('cerrado', 'rendido')">
                             <group>
-                                <group>
-                                    <field name="a_cobrar"/>
-                                    <field name="rendicion_cobrado"/>
-                                    <field name="rendicion_no_cobrado"/>
+                                <group string="Lo que tiene que entregar">
+                                    <field name="rendicion_efectivo"/>
+                                    <field name="rendicion_cheques"/>
+                                    <field name="rendicion_cant_cheques"/>
+                                    <field name="rendicion_a_rendir"/>
+                                    <field name="rendicion_transferencias"/>
                                 </group>
-                                <group>
+                                <group string="Lo que recibe el depósito">
                                     <field name="rendicion_recibido" readonly="state != 'cerrado'"/>
                                     <field name="rendicion_diferencia"/>
+                                    <field name="a_cobrar"/>
+                                    <field name="rendicion_no_cobrado"/>
                                     <field name="rendido_por" invisible="not rendido_por"/>
                                     <field name="rendido_el" invisible="not rendido_el"/>
                                 </group>
                             </group>
                             <field name="rendicion_nota" placeholder="Qué pasó con la diferencia o con lo que no se cobró"
                                    readonly="state != 'cerrado'"/>
+                            <separator string="No entregado o no cobrado"/>
+                            <field name="no_entregado_ids">
+                                <list>
+                                    <field name="partner_id"/>
+                                    <field name="tipo"/>
+                                    <field name="state"/>
+                                    <field name="motivo"/>
+                                    <field name="motivo_nota"/>
+                                    <field name="currency_id" column_invisible="1"/>
+                                    <field name="importe_a_cobrar"/>
+                                    <field name="cobrado"/>
+                                    <field name="motivo_no_cobro"/>
+                                </list>
+                            </field>
+                            <separator string="Bidones y devoluciones que vuelven"/>
+                            <field name="devolucion_ids">
+                                <list>
+                                    <field name="name"/>
+                                    <field name="partner_id"/>
+                                    <field name="origin"/>
+                                    <field name="state"/>
+                                </list>
+                            </field>
+                            <group string="Vehículo">
+                                <field name="odometro"/>
+                                <field name="km_gps"/>
+                                <field name="litros_cargados"/>
+                                <field name="gasto_combustible"/>
+                            </group>
                         </page>
                     </notebook>
                 </sheet>
@@ -357,6 +390,10 @@
                             <field name="reparto_franja"/>
                             <field name="reparto_hora" widget="float_time" invisible="reparto_franja != 'hora'"/>
                             <field name="reparto_franja_estimada" invisible="not reparto_franja_estimada"/>
+                        </group>
+                        <group string="Cobranza">
+                            <button name="action_reparto_pasar_a_cobrar" type="object" string="Pasar a cobrar"
+                                    class="btn-primary" groups="cristal_reparto.group_reparto_cobros"/>
                         </group>
                         <group string="Cobro programado">
                             <field name="reparto_cobro_cada_dias"/>

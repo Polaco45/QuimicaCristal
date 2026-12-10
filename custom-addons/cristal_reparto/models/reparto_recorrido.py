@@ -302,24 +302,86 @@ class RepartoRecorrido(models.Model):
 
     # ─────────── Rendición ───────────
     rendicion_cobrado = fields.Monetary(string="Cobrado en la calle", compute='_compute_rendicion')
+    rendicion_efectivo = fields.Monetary(string="Efectivo a rendir", compute='_compute_rendicion')
+    rendicion_cheques = fields.Monetary(string="Cheques a rendir", compute='_compute_rendicion')
+    rendicion_cant_cheques = fields.Integer(string="Cantidad de cheques", compute='_compute_rendicion')
+    rendicion_transferencias = fields.Monetary(string="Transferencias (no se rinden)", compute='_compute_rendicion')
+    rendicion_a_rendir = fields.Monetary(string="Total a entregar al depósito", compute='_compute_rendicion')
     rendicion_no_cobrado = fields.Monetary(string="Quedó sin cobrar", compute='_compute_rendicion')
     rendicion_recibido = fields.Monetary(string="Recibido por el depósito", copy=False)
     rendicion_diferencia = fields.Monetary(string="Diferencia", compute='_compute_rendicion')
     rendicion_nota = fields.Text(string="Nota de la rendición", copy=False)
     rendido_por = fields.Many2one('res.users', string="Recibió", readonly=True, copy=False)
     rendido_el = fields.Datetime(string="Rendido el", readonly=True, copy=False)
+    devolucion_ids = fields.Many2many('stock.picking', string="Bidones y devoluciones que vuelven",
+                                      compute='_compute_devoluciones')
+    no_entregado_ids = fields.Many2many('cristal.reparto.parada', string="No entregado o no cobrado",
+                                        compute='_compute_devoluciones')
+    litros_cargados = fields.Float(string="Litros cargados", compute='_compute_combustible')
+    gasto_combustible = fields.Monetary(string="Combustible", compute='_compute_combustible')
 
-    @api.depends('parada_ids.cobrado', 'parada_ids.importe_a_cobrar', 'rendicion_recibido')
+    def _medios_del_recibo(self, recibo_ids):
+        """Suma lo cobrado por medio leyendo los renglones de los recibos
+        provisorios. Devuelve dict efectivo/cheques/transferencias/cant_cheques."""
+        res = {'efectivo': 0.0, 'cheques': 0.0, 'transferencias': 0.0, 'cant_cheques': 0}
+        if not recibo_ids or 'x_cobro_provisorio_linea' not in self.env:
+            return res
+        Linea = self.env['x_cobro_provisorio_linea'].sudo()
+        etiquetas = dict(Linea._fields['x_tipo'].selection or []) if 'x_tipo' in Linea._fields else {}
+        for l in Linea.search([('x_cobro_id', 'in', recibo_ids)]):
+            nombre = ('%s %s' % (l.x_tipo or '', etiquetas.get(l.x_tipo) or '')).lower()
+            if 'cheq' in nombre:
+                res['cheques'] += l.x_importe
+                res['cant_cheques'] += 1
+            elif 'transf' in nombre or 'mercado' in nombre or 'qr' in nombre:
+                res['transferencias'] += l.x_importe
+            else:
+                res['efectivo'] += l.x_importe
+        return res
+
+    @api.depends('parada_ids.cobrado', 'parada_ids.importe_a_cobrar', 'parada_ids.cobro_res_id',
+                 'rendicion_recibido')
     def _compute_rendicion(self):
         for rec in self:
             cobrado = sum(rec.parada_ids.mapped('cobrado'))
+            medios = rec._medios_del_recibo([i for i in rec.parada_ids.mapped('cobro_res_id') if i])
+            if not (medios['efectivo'] or medios['cheques'] or medios['transferencias']):
+                medios['efectivo'] = cobrado  # sin detalle de medios: todo se rinde
             rec.rendicion_cobrado = cobrado
+            rec.rendicion_efectivo = medios['efectivo']
+            rec.rendicion_cheques = medios['cheques']
+            rec.rendicion_cant_cheques = medios['cant_cheques']
+            rec.rendicion_transferencias = medios['transferencias']
+            rec.rendicion_a_rendir = medios['efectivo'] + medios['cheques']
             rec.rendicion_no_cobrado = max(0.0, sum(rec.parada_ids.mapped('importe_a_cobrar')) - cobrado)
-            rec.rendicion_diferencia = rec.rendicion_recibido - cobrado
+            rec.rendicion_diferencia = rec.rendicion_recibido - rec.rendicion_a_rendir
+
+    def _compute_devoluciones(self):
+        """Lo que tiene que volver al depósito: los traslados de bidones sucios y
+        las devoluciones creadas durante el recorrido (los arma la regla de
+        bidones al validar cada entrega), y las paradas que no se hicieron."""
+        Pk = self.env['stock.picking'].sudo()
+        for rec in self:
+            rec.no_entregado_ids = rec.parada_ids.filtered(
+                lambda p: p.state == 'no_hecha' or p.cobro_estado in ('no_cobro', 'parcial', 'falta'))
+            if not rec.inicio:
+                rec.devolucion_ids = Pk.browse()
+                continue
+            rec.devolucion_ids = Pk.search([
+                ('write_date', '>=', rec.inicio), ('state', 'not in', ('cancel', 'draft')),
+                '|', ('origin', 'ilike', 'Bidones sucios que volvieron del reparto'),
+                ('return_id', 'in', rec.parada_ids.mapped('picking_id').ids),
+            ])
+
+    def _compute_combustible(self):
+        for rec in self:
+            cargas = rec.parada_ids.filtered(lambda p: p.tipo == 'combustible' and p.state == 'hecha')
+            rec.litros_cargados = sum(cargas.mapped('litros'))
+            rec.gasto_combustible = sum(cargas.mapped('importe_combustible'))
 
     def action_rendir(self):
-        """El depósito recibe la rendición. TODO: abrir lo cobrado por medio
-        (efectivo, cheques, transferencias), bidones de 20 L y devoluciones."""
+        """El depósito recibe la rendición: cuenta efectivo y cheques contra lo
+        que dice la pantalla. Si hay diferencia, tiene que anotar qué pasó."""
         for rec in self:
             if rec.state != 'cerrado':
                 raise UserError(_("Primero hay que cerrar el recorrido."))
@@ -327,6 +389,68 @@ class RepartoRecorrido(models.Model):
                 raise UserError(_("Hay una diferencia: anotá qué pasó antes de confirmar."))
             rec.write({'state': 'rendido', 'rendido_por': self.env.uid, 'rendido_el': fields.Datetime.now()})
         return True
+
+    # ─────────── Odómetro, informe del día y costo del mes ───────────
+    def _odometro_anterior(self):
+        """Última lectura de odómetro conocida de este vehículo (o del repartidor
+        si no hay vehículo cargado), antes de este recorrido."""
+        self.ensure_one()
+        dom = [('id', '!=', self.id), ('odometro', '>', 0)]
+        dom.append(('vehiculo', '=', self.vehiculo) if self.vehiculo else ('chofer_id', '=', self.chofer_id.id))
+        prev = self.sudo().search(dom, order='fin desc, id desc', limit=1)
+        cargas = self.env['cristal.reparto.parada'].sudo().search([
+            ('recorrido_id', '=', self.id), ('odometro', '>', 0)], order='resuelta_el desc', limit=1)
+        return max(prev.odometro or 0.0, cargas.odometro or 0.0)
+
+    @api.model
+    def _texto_del_dia(self, fecha=None):
+        """Renglón del reparto para el parte diario. Solo lee. Lo llama el parte
+        (acción 1884) cuando Sergio active la sección; también sirve a mano."""
+        fecha = fecha or datetime.datetime.now(TZ).date()
+        recs = self.sudo().search([('fecha', '=', fecha)], order='id')
+        if not recs:
+            return 'R) REPARTO %s: no hubo recorridos.' % fecha.strftime('%d/%m')
+        partes = []
+        for r in recs:
+            hechas = r.parada_ids.filtered(lambda p: p.state == 'hecha')
+            no = r.parada_ids.filtered(lambda p: p.state == 'no_hecha')
+            alertas = self.env['cristal.reparto.alerta'].sudo().search_count([('recorrido_id', '=', r.id)])
+            partes.append(
+                '%s (%s, %s): %s paradas hechas, %s no hechas%s; cobrado $ %s, sin cobrar $ %s; '
+                'km GPS %s, previstos %s; combustible %s l $ %s; avisos de desvío %s%s%s' % (
+                    r.name, dict(self._fields['vuelta'].selection).get(r.vuelta, ''),
+                    dict(self._fields['state'].selection).get(r.state, ''),
+                    len(hechas), len(no),
+                    (' (' + ', '.join(['%s: %s' % (p.partner_id.display_name, dict(p._fields['motivo'].selection).get(p.motivo) or 'sin motivo') for p in no[:8]]) + ')') if no else '',
+                    round(r.rendicion_cobrado, 2), round(r.rendicion_no_cobrado, 2),
+                    r.km_gps, r.km_previsto, r.litros_cargados, round(r.gasto_combustible, 2), alertas,
+                    ('; diferencia de rendición $ %s' % round(r.rendicion_diferencia, 2)) if r.state == 'rendido' and abs(r.rendicion_diferencia) > 0.01 else '',
+                    '; odómetro a revisar' if r.odometro_a_revisar else ''))
+        return 'R) REPARTO %s: ' % fecha.strftime('%d/%m') + ' | '.join(partes)
+
+    @api.model
+    def _costo_del_mes(self, anio, mes):
+        """Costo del reparto de un mes, por vehículo. Devuelve lista de dicts:
+        vehiculo, recorridos, entregas, cobros, km, litros, combustible,
+        costo_km, costo_entrega. Services y arreglos los suma Mantenimiento."""
+        desde = datetime.date(anio, mes, 1)
+        hasta = datetime.date(anio + (mes == 12), (mes % 12) + 1, 1)
+        res = {}
+        for r in self.sudo().search([('fecha', '>=', desde), ('fecha', '<', hasta),
+                                     ('state', 'in', ('cerrado', 'rendido'))]):
+            v = res.setdefault(r.vehiculo or 'Sin vehículo', {
+                'vehiculo': r.vehiculo or 'Sin vehículo', 'recorridos': 0, 'entregas': 0, 'cobros': 0,
+                'km': 0.0, 'litros': 0.0, 'combustible': 0.0})
+            v['recorridos'] += 1
+            v['entregas'] += len(r.parada_ids.filtered(lambda p: p.tipo == 'entrega' and p.state == 'hecha'))
+            v['cobros'] += len(r.parada_ids.filtered(lambda p: p.tipo == 'cobro' and p.state == 'hecha'))
+            v['km'] += r.km_gps
+            v['litros'] += r.litros_cargados
+            v['combustible'] += r.gasto_combustible
+        for v in res.values():
+            v['costo_km'] = round(v['combustible'] / v['km'], 2) if v['km'] else 0.0
+            v['costo_entrega'] = round(v['combustible'] / v['entregas'], 2) if v['entregas'] else 0.0
+        return list(res.values())
 
     # ─────────── Salida y cierre ───────────
     def _ultima_posicion(self, minutos=10):
@@ -378,12 +502,19 @@ class RepartoRecorrido(models.Model):
                     "El recorrido se cierra en el negocio. El celular no figura en el negocio: "
                     "si ya llegaste y el GPS no responde, pedile al depósito que lo cierre."))
             puntos = rec.punto_ids.sorted('fecha')
+            km_gps = ruta.km_del_recorrido([(p.lat, p.lon) for p in puntos])
+            from ..services import lector_fotos
+            legible, km, dudoso = lector_fotos.leer_odometro(
+                rec, 'odometro_foto', rec._odometro_anterior(), km_gps)
+            if not legible:
+                raise UserError(_("La foto del odómetro no se lee. Sacale otra donde se vean bien los kilómetros."))
             rec.write({
+                'odometro': km, 'odometro_a_revisar': dudoso,
                 'state': 'cerrado',
                 'fin': fields.Datetime.now(),
                 'fin_lat': pos.lat, 'fin_lon': pos.lon,
                 'cerrado_sin_gps': not en_negocio,
-                'km_gps': ruta.km_del_recorrido([(p.lat, p.lon) for p in puntos]),
+                'km_gps': km_gps,
             })
             if not en_negocio:
                 rec.message_post(body=_("Cerrado por el depósito sin confirmación del GPS."))

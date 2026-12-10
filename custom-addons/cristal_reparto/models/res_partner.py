@@ -109,3 +109,23 @@ class ResPartner(models.Model):
             while prox <= hoy:
                 prox += datetime.timedelta(days=p.reparto_cobro_cada_dias)
             p.reparto_cobro_proximo = prox
+
+    def action_reparto_pasar_a_cobrar(self):
+        """Botón de la gestión de cobranza: el vendedor acordó que hay que pasar.
+        Crea el cobro ya validado (lo decide una persona) y abre la lista para
+        ajustar el día y el importe."""
+        self.ensure_one()
+        cli = self.commercial_partner_id
+        if cli.credit <= 0:
+            from odoo.exceptions import UserError
+            raise UserError("Este cliente no tiene saldo para cobrar.")
+        parada = self.env['cristal.reparto.parada'].create({
+            'tipo': 'cobro', 'partner_id': self.id, 'importe_a_cobrar': cli.credit,
+            'validacion': 'va', 'validado_por': self.env.uid, 'origen': 'cobranza',
+        })
+        return {
+            'type': 'ir.actions.act_window', 'name': 'Pasar a cobrar',
+            'res_model': 'cristal.reparto.parada', 'view_mode': 'list',
+            'view_id': self.env.ref('cristal_reparto.view_reparto_cobro_list').id,
+            'domain': [('id', '=', parada.id)], 'target': 'current',
+        }

@@ -384,17 +384,35 @@ class RepartoParada(models.Model):
         return True
 
     def action_combustible_listo(self):
-        """Valida la carga de combustible: pide las dos fotos y nada más."""
+        """Valida la carga de combustible: pide las dos fotos y nada más. Si una
+        foto no se puede leer, pide otra antes de seguir viaje."""
+        from ..services import lector_fotos
         for p in self:
             if p.tipo != 'combustible':
                 continue
             if not p.ticket_foto or not p.odometro_foto:
                 raise UserError(_("Sacá la foto del ticket y la foto del odómetro para seguir."))
+            ok_t, litros, importe, dudoso_t = lector_fotos.leer_ticket(p)
+            if not ok_t:
+                raise UserError(_("La foto del ticket no se lee. Sacale otra, bien de frente y con luz."))
+            anterior = p.recorrido_id._odometro_anterior() if p.recorrido_id else 0.0
+            ok_o, km, dudoso_o = lector_fotos.leer_odometro(p, 'odometro_foto', anterior)
+            if not ok_o:
+                raise UserError(_("La foto del odómetro no se lee. Sacale otra donde se vean bien los kilómetros."))
+            p.write({'litros': litros, 'importe_combustible': importe, 'odometro': km,
+                     'lectura_a_revisar': bool(dudoso_t or dudoso_o)})
             p._marcar_hecha()
-            p._leer_fotos()
         return True
 
-    def _leer_fotos(self):
-        """Lee litros, importe y km de las fotos. TODO: conectar con el lector
-        de imágenes del agente (cristal_agent); hasta entonces queda «a revisar»."""
-        self.write({'lectura_a_revisar': True})
+    @api.model
+    def _proponer_cobro_cliente(self, partner, fecha, importe=0.0, mensaje=''):
+        """Punto de entrada para el agente y la gestión de cobranza: el cliente
+        pidió que pasen a cobrar. Queda en «Cobros a validar»; nunca entra solo."""
+        partner = partner.commercial_partner_id
+        return self.sudo().create({
+            'tipo': 'cobro', 'partner_id': partner.id,
+            'importe_a_cobrar': importe or partner.credit,
+            'fecha_pedida': fecha or fields.Date.context_today(self),
+            'validacion': 'propuesto', 'origen': 'cliente',
+            'nota': (mensaje or '')[:200] or False,
+        })
