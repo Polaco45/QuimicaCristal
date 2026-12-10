@@ -31,7 +31,7 @@
                     <button name="action_proponer" type="object" string="Proponer entregas y cobros"
                             invisible="state not in ('borrador', 'confirmado')"
                             groups="cristal_reparto.group_reparto_deposito"/>
-                    <button name="action_confirmar" type="object" string="Confirmar reparto" class="oe_highlight"
+                    <button name="action_confirmar" type="object" string="Confirmar reparto"
                             invisible="state != 'borrador'" groups="cristal_reparto.group_reparto_deposito"/>
                     <button name="action_volver_a_armar" type="object" string="Volver a armar"
                             invisible="state != 'confirmado'" groups="cristal_reparto.group_reparto_deposito"/>
@@ -39,7 +39,7 @@
                             invisible="state not in ('confirmado', 'en_curso')"
                             groups="cristal_reparto.group_reparto_deposito"/>
                     <button name="action_empezar" type="object" string="Empezar recorrido" class="oe_highlight"
-                            invisible="state != 'confirmado'"/>
+                            invisible="state not in ('borrador', 'confirmado') or not parada_ids"/>
                     <button name="action_cerrar" type="object" string="Cerrar recorrido" class="oe_highlight"
                             invisible="state != 'en_curso'"/>
                     <field name="state" widget="statusbar" statusbar_visible="borrador,confirmado,en_curso,cerrado,rendido"/>
@@ -96,7 +96,8 @@
                         </page>
                         <page string="Cierre" name="cierre" invisible="state in ('borrador', 'confirmado')">
                             <group>
-                                <field name="odometro" readonly="state != 'en_curso'"/>
+                                <field name="odometro"/>
+                                <field name="odometro_a_revisar" invisible="not odometro_a_revisar"/>
                                 <field name="odometro_foto" widget="image" readonly="state != 'en_curso'"/>
                             </group>
                         </page>

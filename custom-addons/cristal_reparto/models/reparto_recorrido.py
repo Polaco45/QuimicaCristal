@@ -53,7 +53,9 @@ class RepartoRecorrido(models.Model):
     fin_lon = fields.Float(digits=(10, 7), readonly=True, copy=False)
     cerrado_sin_gps = fields.Boolean(string="Cerrado sin GPS", readonly=True, copy=False,
                                      help="Lo cerró el depósito porque el GPS no dejaba cerrar en el negocio.")
-    odometro = fields.Float(string="Odómetro al cerrar (km)", digits=(10, 0), copy=False)
+    odometro = fields.Float(string="Odómetro al cerrar (km)", digits=(10, 0), copy=False, readonly=True,
+                            help="Lo lee Odoo de la foto; el repartidor no lo escribe (Sergio, 10/12/2026).")
+    odometro_a_revisar = fields.Boolean(string="Odómetro a revisar", copy=False, readonly=True)
     odometro_foto = fields.Image(string="Foto del odómetro", max_width=1600, max_height=1600, copy=False)
     km_gps = fields.Float(string="Km por GPS", digits=(8, 1), readonly=True, copy=False)
     punto_ids = fields.One2many('cristal.reparto.punto', 'recorrido_id', string="Recorrido GPS")
@@ -150,6 +152,46 @@ class RepartoRecorrido(models.Model):
             rec._reordenar()
         return True
 
+    @api.model
+    def _vuelta_de_ahora(self, picking):
+        """A qué vuelta va una entrega que se acaba de cargar: la del camión si
+        su pedido es de la salida de hoy; si no, mañana hasta las 13 y tarde después."""
+        ahora = datetime.datetime.now(TZ)
+        dep = picking.sale_id.route_departure_id if picking.sale_id else False
+        if dep and dep.date == ahora.date():
+            return 'camion'
+        return 'manana' if ahora.hour < 13 else 'tarde'
+
+    @api.model
+    def _sumar_entregas(self, entregas):
+        """Suma entregas recién cargadas al recorrido que se está armando (lo
+        crea si no hay). Si el repartidor ya salió, van al recorrido siguiente."""
+        Parada = self.env['cristal.reparto.parada']
+        hoy = datetime.datetime.now(TZ).date()
+        tocados = self.browse()
+        for pk in entregas:
+            so = pk.sale_id
+            if so and so.cristal_delivery_mode == 'retiro':
+                continue
+            if Parada.search_count([('picking_id', '=', pk.id), ('state', '=', 'pendiente')]):
+                continue
+            vuelta = self._vuelta_de_ahora(pk)
+            rec = self.search([('fecha', '=', hoy), ('vuelta', '=', vuelta),
+                               ('state', 'in', ('borrador', 'confirmado'))], order='id desc', limit=1)
+            if not rec:
+                rec = self.create({'fecha': hoy, 'vuelta': vuelta})
+                sueltos = Parada.search([('recorrido_id', '=', False), ('tipo', '=', 'cobro'),
+                                         ('state', '=', 'pendiente'), ('fecha_pedida', '<=', hoy)])
+                if sueltos and vuelta != 'camion':
+                    sueltos.with_context(reparto_sin_reordenar=True).write({'recorrido_id': rec.id})
+            Parada.with_context(reparto_sin_reordenar=True).create({
+                'recorrido_id': rec.id, 'tipo': 'entrega', 'partner_id': pk.partner_id.id,
+                'picking_id': pk.id, 'importe_a_cobrar': Parada._importe_a_cobrar_de(pk),
+            })
+            tocados |= rec
+        tocados._reordenar()
+        return tocados
+
     # ─────────── Hoja de ruta ───────────
     def _reordenar(self):
         """Arma (o rearma) el orden de las paradas pendientes. Las ya hechas
@@ -211,8 +253,11 @@ class RepartoRecorrido(models.Model):
 
     def action_empezar(self):
         for rec in self:
-            if rec.state != 'confirmado':
-                raise UserError(_("El depósito todavía no confirmó este reparto."))
+            if rec.state not in ('borrador', 'confirmado'):
+                raise UserError(_("Este recorrido ya salió."))
+            if not rec.parada_ids:
+                raise UserError(_("Todavía no hay nada cargado para repartir."))
+            rec._reordenar()
             pos = rec._ultima_posicion()
             rec.write({
                 'state': 'en_curso',
@@ -231,8 +276,8 @@ class RepartoRecorrido(models.Model):
                 raise UserError(_("Este recorrido no está en la calle."))
             if rec.parada_ids.filtered(lambda p: p.state == 'pendiente'):
                 raise UserError(_("Quedan paradas sin resolver: marcá cada una como hecha o no hecha, con el motivo."))
-            if not rec.odometro_foto or not rec.odometro:
-                raise UserError(_("Para cerrar hace falta la foto del odómetro y los kilómetros."))
+            if not rec.odometro_foto:
+                raise UserError(_("Para cerrar hace falta la foto del odómetro."))
             pos = rec._ultima_posicion()
             origen = rec._origen()
             en_negocio = bool(pos) and bool(origen[0]) and \
