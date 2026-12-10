@@ -24,6 +24,7 @@ class MailThread(models.AbstractModel):
         """Sergio (03/11): lo que llega a cualquier dirección @quimicacristal.com.ar y no
         coincide con ningún alias entra a la Bandeja general en vez de rebotar, salvo
         rebotes y respuestas automáticas (esos siguen el camino normal de Odoo)."""
+        self._cristal_add_forwarded_recipients(message, message_dict)
         try:
             return super().message_route(message, message_dict, model=model, thread_id=thread_id,
                                          custom_values=custom_values)
@@ -35,6 +36,27 @@ class MailThread(models.AbstractModel):
                          message_dict.get('email_from'), message_dict.get('to'),
                          message_dict.get('message_id'))
             return route
+
+    @api.model
+    def _cristal_add_forwarded_recipients(self, message, message_dict):
+        """Sergio (10/12/2026): crilimsas@gmail.com reenvía con un filtro a bandeja@. Gmail
+        deja «Para: crilimsas@gmail.com» y la dirección de la empresa solo viaja en los
+        encabezados de reenvío; sin ella Odoo no encuentra el alias (o lo toma como escrito
+        al catchall y lo rebota). Se suma esa dirección a los destinatarios antes de rutear."""
+        current = email_split(' '.join(str(message_dict.get(k) or '') for k in ('to', 'cc', 'recipients')))
+        if any(r.lower().endswith('@' + COMPANY_DOMAIN) for r in current):
+            return
+        forwarded = []
+        for r in email_split(' '.join(str(message.get(h) or '') for h in FORWARD_HEADERS)):
+            r = r.lower()
+            if r.endswith('@' + COMPANY_DOMAIN) and r not in forwarded:
+                forwarded.append(r)
+        if not forwarded:
+            return
+        for key in ('to', 'recipients'):
+            message_dict[key] = ','.join(filter(None, [message_dict.get(key)] + forwarded))
+        _logger.info("Mail %s reenviado a %s: se rutea por esa dirección",
+                     message_dict.get('message_id'), ', '.join(forwarded))
 
     @api.model
     def _cristal_fallback_route(self, message, message_dict):
