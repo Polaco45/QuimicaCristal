@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="seq_reparto_recorrido" model="ir.sequence">
+        <field name="name">Recorrido de reparto</field>
+        <field name="code">cristal.reparto.recorrido</field>
+        <field name="prefix">REP/%(year)s/</field>
+        <field name="padding">4</field>
+        <field name="company_id" eval="False"/>
+    </record>
+    <!-- Crons: nacen apagados. Se prenden con el OK de Sergio. -->
+    <record id="cron_reparto_cobros_programados" model="ir.cron">
+        <field name="name">Reparto: proponer cobros programados (6:00)</field>
+        <field name="model_id" ref="base.model_res_partner"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_reparto_cobros_programados()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="nextcall">2026-12-11 09:00:00</field>
+        <field name="active" eval="False"/>
+    </record>
+    <record id="cron_reparto_controlar" model="ir.cron">
+        <field name="name">Reparto: control de desvíos y movimientos (cada 10 min)</field>
+        <field name="model_id" ref="model_cristal_reparto_alerta"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_controlar()</field>
+        <field name="interval_number">10</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="False"/>
+    </record>
+</odoo>

@@ -1,0 +1,11 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_recorrido_repartidor,recorrido repartidor,model_cristal_reparto_recorrido,group_reparto_repartidor,1,1,0,0
+access_recorrido_deposito,recorrido deposito,model_cristal_reparto_recorrido,group_reparto_deposito,1,1,1,0
+access_parada_repartidor,parada repartidor,model_cristal_reparto_parada,group_reparto_repartidor,1,1,0,0
+access_parada_cobros,parada cobros,model_cristal_reparto_parada,group_reparto_cobros,1,1,1,1
+access_punto_cobros,punto cobros,model_cristal_reparto_punto,group_reparto_cobros,1,0,0,0
+access_celular_deposito,celular deposito,model_cristal_reparto_celular,group_reparto_deposito,1,0,0,0
+access_celular_admin,celular admin,model_cristal_reparto_celular,base.group_system,1,1,1,1
+access_punto_admin,punto admin,model_cristal_reparto_punto,base.group_system,1,0,0,1
+access_alerta_cobros,alerta cobros,model_cristal_reparto_alerta,group_reparto_cobros,1,0,0,0
+access_alerta_admin,alerta admin,model_cristal_reparto_alerta,base.group_system,1,1,1,1

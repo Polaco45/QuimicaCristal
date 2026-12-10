@@ -1,0 +1,418 @@
+# -*- coding: utf-8 -*-
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError, ValidationError
+
+MOTIVOS = [
+    ('ausente', 'No había nadie'),
+    ('cerrado', 'Estaba cerrado'),
+    ('rechazo', 'No quiso recibir'),
+    ('sin_plata', 'No tenía el pago'),
+    ('paga_despues', 'Dijo que paga después'),
+    ('direccion', 'Dirección equivocada'),
+    ('sin_tiempo', 'No se llegó'),
+    ('otro', 'Otro (anotar)'),
+]
+
+
+class RepartoParada(models.Model):
+    _name = 'cristal.reparto.parada'
+    _description = 'Parada de reparto (entrega o cobro)'
+    _order = 'recorrido_id, sequence, id'
+    _rec_name = 'partner_id'
+
+    recorrido_id = fields.Many2one('cristal.reparto.recorrido', string="Recorrido", ondelete='set null', index=True)
+    sequence = fields.Integer(string="Orden", default=999)
+    tipo = fields.Selection([('entrega', 'Entrega'), ('cobro', 'Solo cobrar'),
+                             ('combustible', 'Cargar combustible')],
+                            string="Tipo", required=True, default='cobro')
+    partner_id = fields.Many2one('res.partner', string="Cliente", required=True, index=True)
+    direccion = fields.Char(string="Dirección", compute='_compute_direccion')
+    ubicada = fields.Boolean(string="En el mapa", compute='_compute_direccion')
+    picking_id = fields.Many2one('stock.picking', string="Entrega", index=True)
+    sale_id = fields.Many2one('sale.order', related='picking_id.sale_id', string="Pedido")
+    fecha_pedida = fields.Date(string="Para el día", default=fields.Date.context_today,
+                               help="Día en que hay que pasar. Si no se cobra, sigue saliendo hasta resolverse.")
+    hora_desde = fields.Float(string="Desde", help="Hora desde la que se puede pasar (12,5 = 12:30).")
+    hora_hasta = fields.Float(string="Hasta")
+    currency_id = fields.Many2one('res.currency', default=lambda s: s.env.company.currency_id)
+    importe_a_cobrar = fields.Monetary(string="A cobrar")
+    forma_pago = fields.Selection([
+        ('efectivo', 'Efectivo o cheque al entregar'),
+        ('transferencia', 'Transferencia al entregar'),
+        ('pagado', 'Ya pagó'),
+        ('cuenta', 'Cuenta corriente: no cobrar'),
+    ], string="Cómo paga")
+    validacion = fields.Selection([
+        ('propuesto', 'A validar'),
+        ('va', 'Va'),
+        ('no_va', 'No va'),
+    ], string="Validación", default='va', required=True, copy=False,
+        help="Un cobro solo entra en el recorrido cuando una persona le pone «Va» (Sergio, 10/12/2026).")
+    origen = fields.Selection([
+        ('manual', 'Cargado a mano'),
+        ('pedido', 'Decidido al confirmar el pedido'),
+        ('programado', 'Cobro programado del cliente'),
+        ('cobranza', 'Gestión de cobranza'),
+        ('cliente', 'Lo pidió el cliente por WhatsApp'),
+        ('reintento', 'No se cobró en un reparto anterior'),
+    ], string="De dónde salió", default='manual', copy=False)
+    intentos = fields.Integer(string="Veces que se pasó sin cobrar", default=0, copy=False)
+    validado_por = fields.Many2one('res.users', string="Validó", readonly=True, copy=False)
+    deuda_cliente = fields.Monetary(string="Debe en total", compute='_compute_deuda_cliente')
+    cobro_decidido = fields.Boolean(string="Cobro decidido por el vendedor", copy=False,
+                                    help="El vendedor fijó qué se cobra en esta parada; Odoo no lo recalcula.")
+    nota = fields.Char(string="Nota para el repartidor")
+    cargado_por = fields.Many2one('res.users', string="Lo cargó", default=lambda s: s.env.user, readonly=True)
+    state = fields.Selection([
+        ('pendiente', 'Pendiente'),
+        ('hecha', 'Hecha'),
+        ('no_hecha', 'No se pudo'),
+    ], string="Estado", default='pendiente', required=True, copy=False)
+    motivo = fields.Selection(MOTIVOS, string="Motivo", copy=False)
+    motivo_nota = fields.Char(string="Detalle del motivo", copy=False)
+    resuelta_el = fields.Datetime(string="Hora", readonly=True, copy=False)
+    lat = fields.Float(string="Latitud", digits=(10, 7), readonly=True, copy=False)
+    lon = fields.Float(string="Longitud", digits=(10, 7), readonly=True, copy=False)
+    cobrado = fields.Monetary(string="Cobrado", copy=False)
+    cobro_res_id = fields.Integer(string="Recibo provisorio (id)", copy=False, readonly=True)
+    cobro_estado = fields.Selection([
+        ('no_aplica', 'No hay que cobrar'),
+        ('falta', 'Falta cargar el cobro'),
+        ('cobrado', 'Cobrado'),
+        ('parcial', 'Cobró una parte'),
+        ('no_cobro', 'No cobró'),
+    ], string="Cobro", compute='_compute_cobro_estado', store=True)
+    motivo_no_cobro = fields.Selection(MOTIVOS, string="Por qué no cobró", copy=False)
+    es_la_proxima = fields.Boolean(string="Próxima parada", compute='_compute_es_la_proxima')
+    aviso_llegada = fields.Datetime(string="Aviso «está llegando»", readonly=True, copy=False)
+    # Combustible: el repartidor solo saca las fotos; los datos los lee Odoo (Sergio, 10/12/2026)
+    ticket_foto = fields.Image(string="Foto del ticket", max_width=1600, max_height=1600, copy=False)
+    odometro_foto = fields.Image(string="Foto del odómetro", max_width=1600, max_height=1600, copy=False)
+    litros = fields.Float(string="Litros", digits=(8, 2), readonly=True, copy=False)
+    importe_combustible = fields.Monetary(string="Importe del ticket", readonly=True, copy=False)
+    odometro = fields.Float(string="Odómetro (km)", digits=(10, 0), readonly=True, copy=False)
+    lectura_a_revisar = fields.Boolean(string="Lectura a revisar", readonly=True, copy=False)
+
+    @api.depends('state', 'importe_a_cobrar', 'cobrado', 'motivo_no_cobro', 'tipo')
+    def _compute_cobro_estado(self):
+        for p in self:
+            if p.tipo == 'combustible' or p.importe_a_cobrar <= 0:
+                p.cobro_estado = 'no_aplica'
+            elif p.cobrado >= p.importe_a_cobrar - 0.01:
+                p.cobro_estado = 'cobrado'
+            elif p.cobrado > 0:
+                p.cobro_estado = 'parcial'
+            elif p.motivo_no_cobro or p.state == 'no_hecha':
+                p.cobro_estado = 'no_cobro'
+            else:
+                p.cobro_estado = 'falta'
+
+    @api.depends('state', 'sequence', 'recorrido_id.parada_ids.state', 'recorrido_id.state')
+    def _compute_es_la_proxima(self):
+        for p in self:
+            rec = p.recorrido_id
+            prox = rec._proxima_parada() if rec and rec.state == 'en_curso' else p.browse()
+            p.es_la_proxima = bool(prox) and prox == p
+
+    @api.depends('partner_id', 'partner_id.street', 'partner_id.city', 'partner_id.partner_latitude')
+    def _compute_direccion(self):
+        for p in self:
+            d = p.partner_id
+            p.direccion = ', '.join([x for x in (d.street, d.city) if x]) or False
+            p.ubicada = bool(d.partner_latitude and d.partner_longitude)
+
+    @api.constrains('tipo', 'picking_id', 'importe_a_cobrar')  # combustible no pide nada
+    def _check_coherencia(self):
+        for p in self:
+            if p.tipo == 'entrega' and not p.picking_id:
+                raise ValidationError(_("Una parada de entrega necesita su entrega."))
+            if p.tipo == 'cobro' and p.importe_a_cobrar <= 0:
+                raise ValidationError(_("Para pasar a cobrar hay que poner el importe."))
+
+    @api.model
+    def _importe_a_cobrar_de(self, picking):
+        """Lo que hay que cobrar al entregar, según la forma de cobro del cliente
+        (Sergio, 10/12/2026): de contado (sin plazo o plazo inmediato) se cobra
+        lo que el pedido todavía no tenga pago; con plazo no se cobra nada.
+        Los casos con duda (deuda vencida anterior) los decide el vendedor."""
+        so = picking.sale_id
+        if not so:
+            return 0.0
+        term = so.payment_term_id
+        contado = not term or all(not l.nb_days for l in term.line_ids)
+        if not contado:
+            return 0.0
+        facturas = so.invoice_ids.filtered(lambda m: m.state == 'posted' and m.move_type == 'out_invoice')
+        if facturas:
+            return sum(facturas.mapped('amount_residual'))
+        return so.amount_total
+
+    def _actualizar_importe(self):
+        """Vuelve a mirar si el pedido ya está pago (por ejemplo, transfirió
+        antes de que llegue el reparto). Solo entregas pendientes sin decisión
+        manual del vendedor."""
+        for p in self.filtered(lambda x: x.tipo == 'entrega' and x.state == 'pendiente'
+                               and not x.cobro_decidido and x.picking_id):
+            nuevo = self._importe_a_cobrar_de(p.picking_id)
+            if abs(nuevo - p.importe_a_cobrar) > 0.01:
+                p.importe_a_cobrar = nuevo
+
+    def _compute_deuda_cliente(self):
+        for p in self:
+            p.deuda_cliente = p.partner_id.commercial_partner_id.sudo().credit
+
+    def _tomar_del_pedido(self):
+        """Horario y decisión de cobro que vienen del pedido o de la ficha."""
+        for p in self.filtered(lambda x: x.tipo == 'entrega'):
+            vals = {}
+            so = p.picking_id.sale_id
+            if so and so.reparto_franja == 'hora' and so.reparto_hora:
+                vals.update(hora_desde=so.reparto_hora, hora_hasta=so.reparto_hora + 0.5)
+            elif so and so.reparto_franja == 'mediodia':
+                vals.update(hora_desde=12.0, hora_hasta=13.0)
+            elif not (so and so.reparto_franja):
+                _v, desde, hasta = p.partner_id._reparto_ventana()
+                if desde or hasta:
+                    vals.update(hora_desde=desde, hora_hasta=hasta)
+            decidido = so._reparto_cobro_decidido() if so else None
+            if decidido is not None:
+                vals.update(importe_a_cobrar=decidido[0], cobro_decidido=True, origen='pedido')
+                if decidido[1]:
+                    vals['forma_pago'] = decidido[1]
+            if vals:
+                p.with_context(reparto_sin_reordenar=True).write(vals)
+
+    def _entrar_al_recorrido(self):
+        """Un cobro validado para hoy (o antes) entra al recorrido local que se
+        está armando, si hay uno. Si no hay, entra cuando se arme el próximo."""
+        hoy = fields.Date.context_today(self)
+        sueltos = self.filtered(lambda p: p.tipo == 'cobro' and p.validacion == 'va' and not p.recorrido_id
+                                and p.state == 'pendiente' and (p.fecha_pedida or hoy) <= hoy)
+        if not sueltos:
+            return
+        rec = self.env['cristal.reparto.recorrido'].sudo().search([
+            ('fecha', '=', hoy), ('vuelta', '!=', 'camion'), ('state', 'in', ('borrador', 'confirmado')),
+        ], order='id', limit=1)
+        if rec:
+            sueltos.sudo().write({'recorrido_id': rec.id})
+
+    def action_va(self):
+        self.write({'validacion': 'va', 'validado_por': self.env.uid})
+        self._entrar_al_recorrido()
+        return True
+
+    def action_no_va(self):
+        for p in self:
+            if p.state != 'pendiente':
+                raise UserError(_("Esta parada ya está resuelta."))
+        self.write({'validacion': 'no_va', 'validado_por': self.env.uid, 'recorrido_id': False})
+        return True
+
+    def _reprogramar_no_cobrado(self):
+        """Un cobro que no se pudo hacer vuelve a «Cobros a validar» para el
+        próximo reparto. A la tercera vez no se propone más: queda para el parte."""
+        for p in self.filtered(lambda x: x.tipo == 'cobro' and x.state == 'no_hecha'):
+            if p.intentos + 1 >= 3:
+                if p.recorrido_id:
+                    p.recorrido_id.message_post(body=_(
+                        "Se pasó 3 veces a cobrarle a %s sin cobrar: no se vuelve a proponer.")
+                        % p.partner_id.display_name)
+                continue
+            p.sudo().copy({
+                'recorrido_id': False, 'validacion': 'propuesto', 'origen': 'reintento',
+                'intentos': p.intentos + 1, 'fecha_pedida': fields.Date.context_today(p),
+                'importe_a_cobrar': p.importe_a_cobrar,
+            })
+
+    # ─────────── El recorrido se rearma solo ───────────
+    def _rearmar(self, recorridos):
+        if self.env.context.get('reparto_sin_reordenar'):
+            return
+        recorridos.filtered(lambda r: r.state in ('confirmado', 'en_curso'))._reordenar()
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        recs = super().create(vals_list)
+        recs._tomar_del_pedido()
+        recs._entrar_al_recorrido()
+        recs._rearmar(recs.mapped('recorrido_id'))
+        return recs
+
+    def write(self, vals):
+        antes = self.mapped('recorrido_id')
+        res = super().write(vals)
+        if {'recorrido_id', 'partner_id', 'hora_desde', 'hora_hasta', 'state'} & set(vals):
+            self._rearmar(antes | self.mapped('recorrido_id'))
+        return res
+
+    def unlink(self):
+        for p in self:
+            if p.state != 'pendiente':
+                raise UserError(_("Una parada ya resuelta no se borra: queda en el registro del recorrido."))
+        recorridos = self.mapped('recorrido_id')
+        res = super().unlink()
+        self.browse()._rearmar(recorridos)
+        return res
+
+    def action_sacar_del_recorrido(self):
+        """El depósito saca una parada del reparto (cambio de último momento).
+        La entrega vuelve a quedar libre; el cobro queda cargado para otro día."""
+        for p in self:
+            if p.state != 'pendiente':
+                raise UserError(_("Esta parada ya está resuelta."))
+        entregas = self.filtered(lambda p: p.tipo == 'entrega')
+        (self - entregas).write({'recorrido_id': False})
+        entregas.unlink()
+        return True
+
+    # ─────────── Resolver la parada ───────────
+    def _sello(self):
+        """Hora y coordenadas del celular al resolver la parada."""
+        self.ensure_one()
+        vals = {'resuelta_el': fields.Datetime.now()}
+        if self.recorrido_id:
+            pos = self.recorrido_id._ultima_posicion(minutos=5)
+            if pos:
+                vals.update({'lat': pos.lat, 'lon': pos.lon})
+        return vals
+
+    def action_no_hecha(self):
+        for p in self:
+            if not p.motivo:
+                raise UserError(_("Elegí el motivo por el que no se pudo."))
+            if p.motivo == 'otro' and not p.motivo_nota:
+                raise UserError(_("Anotá qué pasó."))
+            p.write(dict(p._sello(), state='no_hecha'))
+        return True
+
+    # ─────────── Pantalla del repartidor ───────────
+    def _no_saltear_cobro(self):
+        """No se pasa a otra parada con un cobro sin resolver en la anterior."""
+        self.ensure_one()
+        trabada = self.recorrido_id._parada_trabada() if self.recorrido_id else self.browse()
+        if trabada and trabada != self:
+            raise UserError(_("Antes de seguir, cargá el cobro de %s o marcá por qué no cobró.")
+                            % trabada.partner_id.display_name)
+
+    def action_ir(self):
+        """Abre Google Maps navegando a la parada."""
+        self.ensure_one()
+        self._no_saltear_cobro()
+        d = self.partner_id
+        if d.partner_latitude and d.partner_longitude:
+            destino = '%s,%s' % (d.partner_latitude, d.partner_longitude)
+        else:
+            destino = ', '.join([x for x in (d.street, d.city or 'Río Cuarto', 'Córdoba') if x])
+        from werkzeug.urls import url_encode
+        return {
+            'type': 'ir.actions.act_url', 'target': 'new',
+            'url': 'https://www.google.com/maps/dir/?' + url_encode({
+                'api': 1, 'destination': destino, 'travelmode': 'driving'}),
+        }
+
+    def action_abrir_entrega(self):
+        """Abre la entrega para validarla como hoy (firma y «Recibido por»).
+        Al validarse, la parada se marca hecha sola (ver stock_picking.py)."""
+        self.ensure_one()
+        if not self.picking_id:
+            raise UserError(_("Esta parada no tiene entrega."))
+        self._no_saltear_cobro()
+        return {
+            'type': 'ir.actions.act_window', 'res_model': 'stock.picking',
+            'res_id': self.picking_id.id, 'view_mode': 'form', 'target': 'current',
+        }
+
+    def _marcar_hecha(self):
+        for p in self.filtered(lambda x: x.state == 'pendiente'):
+            p.write(dict(p._sello(), state='hecha'))
+            if p.recorrido_id:
+                p.recorrido_id._avisar_proxima()
+
+    def _cobro_pendiente(self):
+        self.ensure_one()
+        return self.cobro_estado == 'falta'
+
+    def action_cobrar(self):
+        """Abre la pantalla de cobro (recibo provisorio de Cobranza) con el
+        cliente cargado. Si el pedido paga por transferencia, abre con ese medio."""
+        self.ensure_one()
+        if 'x_cobro_provisorio' not in self.env:
+            raise UserError(_("La aplicación Cobranza no está en esta base."))
+        ctx = {
+            'default_x_partner_id': self.partner_id.commercial_partner_id.id,
+            'reparto_parada_id': self.id,
+        }
+        Linea = self.env.get('x_cobro_provisorio_linea')
+        if Linea is not None and 'x_tipo' in Linea._fields:
+            busca = 'transfer' if self.forma_pago == 'transferencia' else 'efectivo'
+            for valor, etiqueta in (Linea._fields['x_tipo'].selection or []):
+                if busca in (etiqueta or '').lower() or busca in (valor or '').lower():
+                    ctx['default_x_linea_ids'] = [(0, 0, {'x_tipo': valor, 'x_importe': self.importe_a_cobrar})]
+                    break
+        return {
+            'type': 'ir.actions.act_window', 'res_model': 'x_cobro_provisorio',
+            'view_mode': 'form', 'target': 'current', 'context': ctx,
+        }
+
+    def action_cobro_cargado(self):
+        """Busca el recibo provisorio que el repartidor cargó para este cliente
+        desde que salió y anota lo cobrado."""
+        for p in self:
+            if 'x_cobro_provisorio' not in self.env:
+                raise UserError(_("La aplicación Cobranza no está en esta base."))
+            desde = p.recorrido_id.inicio or fields.Datetime.now().replace(hour=0, minute=0, second=0)
+            usados = self.sudo().search([('cobro_res_id', '!=', 0), ('id', '!=', p.id)]).mapped('cobro_res_id')
+            recibo = self.env['x_cobro_provisorio'].sudo().search([
+                ('x_partner_id', 'child_of', p.partner_id.commercial_partner_id.id),
+                ('x_fecha', '>=', desde), ('id', 'not in', usados),
+            ], order='id desc', limit=1)
+            if not recibo:
+                raise UserError(_("No encuentro un recibo de %s cargado en este recorrido. "
+                                  "Cargá el cobro o marcá por qué no cobró.") % p.partner_id.display_name)
+            p.write({'cobro_res_id': recibo.id, 'cobrado': recibo.x_total})
+            if p.tipo == 'cobro':
+                p._marcar_hecha()
+        return True
+
+    def action_no_cobro(self):
+        for p in self:
+            if not p.motivo_no_cobro:
+                raise UserError(_("Elegí por qué no cobró."))
+            if p.tipo == 'cobro':
+                p.motivo = p.motivo_no_cobro
+                p.action_no_hecha()
+        return True
+
+    def action_combustible_listo(self):
+        """Valida la carga de combustible: pide las dos fotos y nada más. Si una
+        foto no se puede leer, pide otra antes de seguir viaje."""
+        from ..services import lector_fotos
+        for p in self:
+            if p.tipo != 'combustible':
+                continue
+            if not p.ticket_foto or not p.odometro_foto:
+                raise UserError(_("Sacá la foto del ticket y la foto del odómetro para seguir."))
+            ok_t, litros, importe, dudoso_t = lector_fotos.leer_ticket(p)
+            if not ok_t:
+                raise UserError(_("La foto del ticket no se lee. Sacale otra, bien de frente y con luz."))
+            anterior = p.recorrido_id._odometro_anterior() if p.recorrido_id else 0.0
+            ok_o, km, dudoso_o = lector_fotos.leer_odometro(p, 'odometro_foto', anterior)
+            if not ok_o:
+                raise UserError(_("La foto del odómetro no se lee. Sacale otra donde se vean bien los kilómetros."))
+            p.write({'litros': litros, 'importe_combustible': importe, 'odometro': km,
+                     'lectura_a_revisar': bool(dudoso_t or dudoso_o)})
+            p._marcar_hecha()
+        return True
+
+    @api.model
+    def _proponer_cobro_cliente(self, partner, fecha, importe=0.0, mensaje=''):
+        """Punto de entrada para el agente y la gestión de cobranza: el cliente
+        pidió que pasen a cobrar. Queda en «Cobros a validar»; nunca entra solo."""
+        partner = partner.commercial_partner_id
+        return self.sudo().create({
+            'tipo': 'cobro', 'partner_id': partner.id,
+            'importe_a_cobrar': importe or partner.credit,
+            'fecha_pedida': fecha or fields.Date.context_today(self),
+            'validacion': 'propuesto', 'origen': 'cliente',
+            'nota': (mensaje or '')[:200] or False,
+        })
