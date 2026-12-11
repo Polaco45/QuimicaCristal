@@ -1,6 +1,6 @@
 # Cristal — Mi día · instalar y probar
 
-Módulo `cristal_jornada` 18.0.0.2.0. Depende de `cristal_reparto` (rama
+Módulo `cristal_jornada` 18.0.0.3.0. Depende de `cristal_reparto` (rama
 `claude/reparto-app-20261210`), por eso esta rama sale de esa. No está probado
 dentro de Odoo: solo las cuentas (`python3 tests/test_plan_dia.py`, 10 pruebas).
 

@@ -29,6 +29,7 @@ TIPOS = [
     ('etiquetar', 'Etiquetar envases'),
     ('envasar', 'Envasar'),
     ('contar', 'Contar y cerrar la orden'),
+    ('acomodar', 'Acomodar la mercadería envasada'),
     ('lavar_tanque', 'Lavar el tanque'),
     ('lavar_bidones', 'Lavar bidones'),
     ('recepcion', 'Recibir y controlar mercadería'),
@@ -282,9 +283,11 @@ class JornadaTarea(models.Model):
                             pd.minutos_envasado(litros), sec, **comun)
                 cerrar = crear(deposito, 'contar', _("Contar y cerrar %s · %s") % (nombre, mo.name),
                                pd.MIN_CONTAR_CERRAR, sec + 1, depende_de_id=env.id, **comun)
-                lavar = crear(operario, 'lavar_tanque', _("Lavar el tanque · %s") % mo.name,
-                              pd.MIN_LAVAR_TANQUE, sec + 2, depende_de_id=env.id, **comun)
-                nuevas |= env | cerrar | lavar
+                # El tanque queda escurriendo mientras Guillermo cuenta y Adrián
+                # acomoda; se lava recién antes de la próxima carga (Sergio, 11/12/2026).
+                acomodar = crear(operario, 'acomodar', _("Acomodar lo envasado · %s · %s") % (nombre, mo.name),
+                                 pd.MIN_ACOMODAR, sec + 2, depende_de_id=cerrar.id, **comun)
+                nuevas |= env | cerrar | acomodar
             else:
                 if es_jueves:
                     continue
@@ -292,9 +295,11 @@ class JornadaTarea(models.Model):
                              pd.MIN_PREPARAR_MP, sec, **comun)
                 ctrl = crear(deposito, 'control_mp', _("Controlar materia prima · %s · %s") % (nombre, mo.name),
                              pd.MIN_CONTROL_MP, sec + 1, depende_de_id=prep.id, **comun)
+                lavar = crear(operario, 'lavar_tanque', _("Lavar el tanque antes de cargar · %s") % mo.name,
+                              pd.MIN_LAVAR_TANQUE, sec + 2, depende_de_id=ctrl.id, **comun)
                 carga = crear(operario, 'cargar', _("Cargar el tanque y dejar mezclando · %s · %s") % (nombre, mo.name),
-                              pd.MIN_CARGAR_TANQUE, sec + 2, depende_de_id=ctrl.id, **comun)
-                nuevas |= prep | ctrl | carga
+                              pd.MIN_CARGAR_TANQUE, sec + 3, depende_de_id=lavar.id, **comun)
+                nuevas |= prep | ctrl | lavar | carga
             sec += 5
 
         # 3. Guillermo: lo que se envasa el próximo día de planta se etiqueta hoy.
