@@ -6,6 +6,9 @@ Tiempos dados por Sergio el 11/12/2026:
   · reparto en Río Cuarto: 5 pedidos por hora;
   · envasar: 2 horas cada 1.000 litros;
   · preparar una fabricación: 30 minutos (20 de materia prima y 10 de carga);
+  · controlar la materia prima: 5 minutos; lavar el tanque: 10 minutos;
+    preparar un pedido: 5 minutos; lavar un bidón de 20 L: 2 minutos (19/11);
+  · reparto habitual: 10 a 12 pedidos por día; algún día 20, otros 4 o 5;
   · jornada: 8 a 13 y 17 a 20; sábado 9 a 13; domingo no se trabaja.
 Las horas son minutos desde las 0:00, hora de Córdoba.
 """
@@ -15,12 +18,13 @@ PEDIDOS_POR_HORA = 5.0
 MIN_POR_1000_L = 120.0
 MIN_PREPARAR_MP = 20
 MIN_CARGAR_TANQUE = 10
-MIN_CONTROL_MP = 10
+MIN_CONTROL_MP = 5
 MIN_VISCOSIDAD = 15
 MIN_CONTAR_CERRAR = 15
-MIN_LAVAR_TANQUE = 30
+MIN_LAVAR_TANQUE = 10
+MIN_LAVAR_BIDON = 2
 MIN_ETIQUETAR_POR_100_L = 10
-MIN_PREPARAR_PEDIDO = 6
+MIN_PREPARAR_PEDIDO = 5
 MIN_CONTROL_CARGA = 15
 MIN_RENDICION = 15
 MIN_RECEPCION = 15

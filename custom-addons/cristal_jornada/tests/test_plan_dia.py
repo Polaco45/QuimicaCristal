@@ -25,6 +25,8 @@ class TestPlanDia(unittest.TestCase):
         self.assertEqual(pd.minutos_envasado(1000), 120)
         self.assertEqual(pd.minutos_envasado(750), 90)
         self.assertEqual(pd.MIN_PREPARAR_MP + pd.MIN_CARGAR_TANQUE, 30)
+        self.assertEqual((pd.MIN_CONTROL_MP, pd.MIN_LAVAR_TANQUE, pd.MIN_PREPARAR_PEDIDO, pd.MIN_LAVAR_BIDON), (5, 10, 5, 2))
+        self.assertEqual(pd.minutos_reparto(20), 240)
 
     def test_bloques(self):
         self.assertEqual(pd.bloques(VIERNES), [(480, 780), (1020, 1200)])
@@ -33,17 +35,17 @@ class TestPlanDia(unittest.TestCase):
         self.assertEqual(pd.bloques(datetime.date(2026, 12, 25), ['2026-12-25']), [])
 
     def test_dia_normal_12_pedidos(self):
-        tareas = [t('reparto', 144, fija=True), t('envasar', 120), t('lavar', 30, entera=True),
+        tareas = [t('reparto', 144, fija=True), t('envasar', 120), t('lavar', 10, entera=True),
                   t('preparar', 20, entera=True), t('cargar', 10, entera=True)]
         puestas, pasan = pd.armar(pd.bloques(VIERNES), tareas)
         self.assertEqual(pasan, [])
         d = {p['clave']: p for p in puestas}
         self.assertEqual((d['reparto']['inicio'], d['reparto']['fin']), (480, 624))
         self.assertEqual((d['envasar']['inicio'], d['envasar']['fin']), (624, 744))
-        self.assertEqual(d['lavar']['fin'], 774)
-        self.assertEqual(d['preparar']['inicio'], 1020)  # no entra entera a la mañana
+        self.assertEqual(d['lavar']['fin'], 754)
+        self.assertEqual(d['preparar']['inicio'], 754)
 
-    def test_dia_cargado_30_pedidos(self):
+    def test_dia_muy_cargado(self):
         tareas = [t('reparto', 360, fija=True), t('preparar', 20, entera=True),
                   t('cargar', 10, entera=True), t('envasar_a', 90), t('envasar_b', 120)]
         puestas, pasan = pd.armar(pd.bloques(VIERNES), tareas)

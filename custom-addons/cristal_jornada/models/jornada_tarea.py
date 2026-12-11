@@ -50,7 +50,7 @@ MOTIVOS = [
 class JornadaTarea(models.Model):
     _name = 'cristal.jornada.tarea'
     _description = 'Tarea del día'
-    _order = 'fecha desc, hora_prevista, secuencia, id'
+    _order = 'fecha desc, ahora desc, hora_prevista, secuencia, id'
 
     name = fields.Char(string="Tarea", required=True)
     fecha = fields.Date(string="Día", required=True, default=fields.Date.context_today, index=True)
@@ -84,6 +84,10 @@ class JornadaTarea(models.Model):
     nota = fields.Char(string="Nota")
     automatica = fields.Boolean(string="La armó Odoo", default=False, readonly=True)
     puede_iniciar = fields.Boolean(compute='_compute_puede_iniciar')
+    sin_horario = fields.Boolean(string="Sin horario", readonly=True,
+                                 help="Tarea del depósito: se hace en los ratos libres del mostrador, en el orden de la lista.")
+    ahora = fields.Boolean(string="Te están esperando", readonly=True,
+                           help="El paso anterior ya está finalizado y el otro espera este para seguir.")
 
     @api.depends('inicio', 'fin')
     def _compute_reales(self):
@@ -270,7 +274,7 @@ class JornadaTarea(models.Model):
             if tipo_mo == TIPO_LAVADO:
                 nuevas |= crear(operario, 'lavar_bidones',
                                 _("Lavar %d bidones · %s") % (mo.product_qty, mo.name),
-                                max(15, int(mo.product_qty * 1.5)), 800 + sec, **comun)
+                                max(10, int(mo.product_qty * pd.MIN_LAVAR_BIDON)), 800 + sec, **comun)
             elif tipo_mo == TIPO_ENVASADO:
                 if es_jueves:
                     continue
@@ -278,7 +282,9 @@ class JornadaTarea(models.Model):
                             pd.minutos_envasado(litros), sec, **comun)
                 cerrar = crear(deposito, 'contar', _("Contar y cerrar %s · %s") % (nombre, mo.name),
                                pd.MIN_CONTAR_CERRAR, sec + 1, depende_de_id=env.id, **comun)
-                nuevas |= env | cerrar
+                lavar = crear(operario, 'lavar_tanque', _("Lavar el tanque · %s") % mo.name,
+                              pd.MIN_LAVAR_TANQUE, sec + 2, depende_de_id=env.id, **comun)
+                nuevas |= env | cerrar | lavar
             else:
                 if es_jueves:
                     continue
@@ -337,6 +343,15 @@ class JornadaTarea(models.Model):
         """Pone la hora de cada tarea pendiente de esa persona. Lo que no
         entra se pasa al próximo día de trabajo."""
         tramos = pd.bloques(fecha, self._no_se_trabaja())
+        if user == self._deposito() and user != self._operario():
+            # Guillermo atiende el mostrador: sus tareas no llevan hora, las
+            # hace en los ratos libres y nunca se pasan solas de día
+            # (Sergio, 11/12/2026). Lo único que lo llama es el control de la
+            # materia prima, cuando Adrián la tiene lista.
+            self.sudo().search([('user_id', '=', user.id), ('fecha', '=', fecha),
+                                ('state', '=', 'pendiente')]).write(
+                {'sin_horario': True, 'hora_prevista': 0, 'hora_fin_prevista': 0, 'excede': 0})
+            return self.browse()
         ocupadas = self.sudo().search([('user_id', '=', user.id), ('fecha', '=', fecha),
                                        ('state', '=', 'en_curso')])
         if ocupadas and fecha == self._hoy():
@@ -409,7 +424,7 @@ class JornadaTarea(models.Model):
                     t.depende_de_id.name, t.depende_de_id.user_id.name))
             abierta = self.sudo().search([('user_id', '=', t.user_id.id), ('state', '=', 'en_curso'),
                                           ('id', '!=', t.id)], limit=1)
-            if abierta:
+            if abierta and not t.sin_horario:
                 raise UserError(_("Primero finalizá lo que tenés en curso: %s.") % abierta.name)
             t.write({'state': 'en_curso', 'inicio': fields.Datetime.now()})
             if t.tipo == 'reparto' and t.recorrido_id:
@@ -423,9 +438,28 @@ class JornadaTarea(models.Model):
                 raise UserError(_("Para finalizar, primero hay que iniciar la tarea."))
             if t.tipo == 'reparto' and t.recorrido_id and t.recorrido_id.state in ('borrador', 'confirmado', 'en_curso'):
                 raise UserError(_("El reparto se finaliza cerrando el recorrido en el negocio."))
-            t.write({'state': 'hecha', 'fin': fields.Datetime.now()})
+            t.write({'state': 'hecha', 'fin': fields.Datetime.now(), 'ahora': False})
+            t._llamar_al_que_sigue()
             t._reacomodar_si_hace_falta()
         return True
+
+    def _llamar_al_que_sigue(self):
+        """Si otra persona espera este paso para seguir (el control de la
+        materia prima, el conteo del envasado), su tarea sube primera en su
+        lista y le salta el aviso en pantalla."""
+        for t in self:
+            sigue = self.sudo().search([('depende_de_id', '=', t.id), ('state', '=', 'pendiente'),
+                                        ('user_id', '!=', t.user_id.id)])
+            if not sigue:
+                continue
+            sigue.write({'ahora': True})
+            for s in sigue:
+                try:
+                    s.user_id.partner_id._bus_send('simple_notification', {
+                        'title': _("%s te espera") % t.user_id.name, 'message': s.name,
+                        'sticky': True, 'type': 'warning'})
+                except Exception:  # el aviso en pantalla no frena el trabajo
+                    _logger.info("Mi día: no salió el aviso en pantalla de %s", s.name)
 
     def _reacomodar_si_hace_falta(self):
         """Si terminó más de 10 minutos antes o después de lo previsto, lo

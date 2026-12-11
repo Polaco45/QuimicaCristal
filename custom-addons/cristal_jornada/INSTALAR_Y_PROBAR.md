@@ -1,13 +1,14 @@
 # Cristal — Mi día · instalar y probar
 
-Módulo `cristal_jornada` 18.0.0.1.0. Depende de `cristal_reparto` (rama
+Módulo `cristal_jornada` 18.0.0.2.0. Depende de `cristal_reparto` (rama
 `claude/reparto-app-20261210`), por eso esta rama sale de esa. No está probado
 dentro de Odoo: solo las cuentas (`python3 tests/test_plan_dia.py`, 10 pruebas).
 
 ## Qué hace
 - Arma el día de cada persona: reparto primero (5 pedidos por hora) y, en lo
   que queda, las órdenes de fabricación de ese día por urgencia (menos días
-  de stock primero). Preparar 20 + 10 min; envasar 2 h cada 1.000 L.
+  de stock primero). Preparar 20 + 10 min; controlar 5; envasar 2 h cada 1.000 L; lavar el tanque 10; lavar un bidón 2; preparar un pedido 5.
+- Las tareas de Guillermo no llevan hora (atiende el mostrador): son una lista para los ratos libres. Cuando Adrián finaliza «Preparar la materia prima», el control de Guillermo sube primero con el cartel AHORA y le salta el aviso en pantalla.
 - Lo que no entra queda «Pasada a otro día». En `activo` además mueve la
   fecha de la orden de fabricación al próximo día de planta.
 - Cada tarea: Iniciar y Finalizar. Un paso no inicia si el anterior de esa

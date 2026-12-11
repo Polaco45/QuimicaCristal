@@ -4,14 +4,18 @@
         <field name="name">cristal.jornada.tarea.kanban</field>
         <field name="model">cristal.jornada.tarea</field>
         <field name="arch" type="xml">
-            <kanban default_order="hora_prevista, secuencia, id" create="0" group_create="0" class="o_kanban_mobile">
+            <kanban default_order="ahora desc, hora_prevista, secuencia, id" create="0" group_create="0" class="o_kanban_mobile">
                 <field name="state"/>
                 <field name="puede_iniciar"/>
                 <field name="excede"/>
+                <field name="sin_horario"/>
+                <field name="ahora"/>
                 <templates>
                     <t t-name="card">
                         <div class="d-flex justify-content-between">
-                            <strong>
+                            <strong t-if="record.ahora.raw_value" class="text-danger">AHORA · te están esperando</strong>
+                            <strong t-elif="record.sin_horario.raw_value">Cuando tengas un rato</strong>
+                            <strong t-else="">
                                 <field name="hora_prevista" widget="float_time"/> a
                                 <field name="hora_fin_prevista" widget="float_time"/>
                             </strong>
