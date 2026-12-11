@@ -24,6 +24,11 @@ hoy cada cosa (repo o base), para saber qué mirar.
   2/12/2026)
 - **Todo lo nuevo arranca en modo prueba.** Cada regla nueva tiene su parámetro de sistema
   `qc.<regla>.modo` con valor `prueba` o `activo`, y nace en `prueba`. (Sergio, 2/12/2026)
+- **Quién escribe en este repositorio.** La automatización de Administración y de Fabricación la
+  arman Sergio y Claudio (el gerente de IA): Claudio escribe en el repositorio y sube los cambios él
+  mismo, sin que haya que avisarle a Joaquín cada vez («la automatización la estamos haciendo
+  nosotros»). Cada cambio va en una rama `claude/...`, probado, y recién después a `main`; en el mismo
+  cambio se actualiza este archivo. (Sergio, 4/12/2026)
 
 ## 2. Lo que decide siempre Sergio
 
@@ -68,6 +73,11 @@ Ninguna automatización ejecuta esto por su cuenta; como mucho propone y espera 
   un **proveedor nuevo**. (Sergio, 2/12/2026)
 - **Pago sin comprobante:** 3 días hábiles y compra X (se espera el comprobante 3 días hábiles; si no
   llega, se carga como compra X). (Sergio, 2/12/2026)
+- **Facturas que llegan por mail o que alguien sube con una foto:** las lee y las completa el agente
+  de Odoo (`cristal.agent.facturas.mail`, llave `qc.facturasmail.modo`; reglas en
+  `facturas-proveedor-por-mail.md`), no una tarea por fuera. Confirma solo la mercadería que cierra
+  entera contra su orden; lo demás queda en borrador con su nota. No crea proveedores, no paga y no
+  le escribe a nadie. (Sergio, 2/12/2026; en `main` desde el 4/12/2026, nace apagado y en `prueba`)
 
 ## 6. Cheques
 
@@ -88,8 +98,23 @@ Ninguna automatización ejecuta esto por su cuenta; como mucho propone y espera 
   (Sergio, 2/12/2026)
 - **Ya no se vende a granel.** La regla de recambio cuenta solo los productos de 20 L entregados.
   (Sergio, 2/12/2026)
-- **El bidón que no vuelve se factura** en la entrega siguiente o a los 30 días. (Sergio, 2/12/2026)
-- **Los bidones a favor quedan a favor** mientras el cliente siga comprando. (Sergio, 2/12/2026)
+- **El bidón que no vuelve se factura** en la entrega siguiente o a los 30 días. La primera vez queda
+  anotado en «Bidones de 20 L que debe» (`x_bidones_adeudados` del cliente) y no se cobra; sale la
+  leyenda «Debe 1 bidón de 20 L. Si no lo devuelve en la próxima entrega, se factura.» en el remito y
+  en el mail de la factura. En la entrega siguiente, lo que debía de antes y no devolvió se agrega solo
+  al pedido como Bidon Plástico (20 lts) al precio de su lista y entra en la factura de esa entrega. Si
+  pasa 30 días sin recibir una entrega, se le factura solo. (Sergio, 2/12/2026; armado en la base el
+  4/12/2026 y activo desde ese día por orden de Sergio: `qc.bidones.modo` = `activo`)
+- **Los bidones a favor quedan a favor** mientras el cliente siga comprando: quedan en negativo y se
+  descuentan solos de los recambios siguientes. Nota de crédito solo si deja de comprar, y la decide
+  Sergio. (Sergio, 2/12/2026)
+- A Sergio no le llega un aviso por cada caso: hay un resumen en el parte (sección K4).
+- Dónde vive (en la base, no en el repo): acción 1805 (al validar la entrega: cuenta, cobro y
+  leyenda), acción 1812 (renglón de recambio: los de hoy más los que debía), acción 1914 (resumen K4 y
+  facturación a 30 días, la llama la 1884), campo `x_bidones_leyenda` del cliente, vista qweb
+  `report_delivery_document_qc_bidones_leyenda` y un bloque en la plantilla de mail 8. El cobro en la
+  entrega depende de que `create_invoice_on_delivery_v2_updated` facture DESPUÉS de validar: no cambiar
+  ese orden sin revisar la 1805.
 
 ## 9. Reglas que hoy viven en la base y una actualización NO debe pisar
 
@@ -99,7 +124,7 @@ datos **no debe pisarlas, borrarlas ni duplicarlas** (por ejemplo, creando en el
 cron que haga lo mismo). (Sergio, 2/12/2026)
 
 - Acciones de servidor (`ir.actions.server`), por id: **1823, 1820, 1494, 1862, 1840, 1587, 1842,
-  1884, 1897**.
+  1884, 1897, 1901, 1911, 1805, 1812, 1813, 1914, 1641**.
 - Tareas programadas (`ir.cron`), por id: **238, 235, 105, 247, 241, 252**.
 
 Cómo se muda una de estas a código del módulo (se desprende de las reglas del punto 1):
@@ -128,3 +153,4 @@ Lo que se verificó leyendo el repositorio ese día. Si el código cambió, vale
 | Plantillas de mail de cobranza | `cristal_cobranza/data/mail_templates.xml` (`noupdate="1"`) | Una actualización no pisa lo editado en la base. |
 | Estado de cuenta en PDF | `cristal_cobranza/report/estado_cuenta_templates.xml` (sin `noupdate`) | **Una actualización del módulo pisa** lo que se haya editado a mano en la base. Los datos de pago salen de la configuración, no del archivo. |
 | Acciones y crons del punto 9 | No están en el repo | Viven solo en la base. |
+| Facturas de proveedor por mail (4/12/2026) | `cristal_agent/models/agent_facturas_mail.py`, `services/facturas_mail_reglas.py` y `facturas_mail_lector.py`, `data/facturas_mail.xml` | Cron inactivo, modo prueba. La acción 1693 de la base se saltea lo que escribe este flujo (contexto `qc_facturas_mail`). |

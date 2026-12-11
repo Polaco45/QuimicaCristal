@@ -7,6 +7,165 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.104.1] — 2026-12-04
+
+### Fixed — Facturas por mail: el adjunto que queda colgado solo del mensaje
+Primera prueba en producción (borrador 158315, foto de una factura de Makro que mandó Guillermo
+por mail): el adjunto no tenía `res_model` ni `res_id`, estaba solo en el mensaje y como adjunto
+principal, y el flujo decía «no tiene un PDF o una imagen que se pueda leer». Ahora `_adjunto`
+suma el adjunto principal y los de los mensajes del borrador. Con el adjunto a la vista el flujo
+leyó bien la foto (tipo, número, CUIT, fecha, total y CAE), encontró al proveedor, cargó la
+cabecera y dejó la nota con el motivo por el que no confirma. Costo de la lectura: US$ 0,017.
+
+---
+
+## [18.0.1.104.0] — 2026-12-04
+
+### Added — Administración: facturas de proveedor que llegan por mail (Sergio, 2 y 4/12/2026)
+Pasa al módulo lo que hacía desde afuera la tarea de las 17:13: de borrador vacío con el PDF a
+factura completa (`cristal.agent.facturas.mail`; detalle y reglas en
+`docs/facturas-proveedor-por-mail.md`). Lee el PDF o la foto, busca al proveedor por CUIT,
+carga cabecera, renglones, IVA y percepciones como el comprobante, los une a la orden de compra
+y compara pedido, recibido, facturado y precio. Deja una nota `[Facturas por mail]` con lo que
+hizo y por qué no confirma. En modo activo confirma solo la mercadería que cierra entera contra
+su orden y cancela (no borra) el borrador repetido. Escrito el 3/12 en la rama
+`claude/facturas-proveedor-por-mail`; integrado a `main` el 4/12 por Claudio.
+
+Tres cambios al integrarlo (4/12):
+- **También toma lo que sube una persona con la foto** (así las carga Guillermo desde el
+  celular): borrador sin proveedor ni referencia, con su adjunto, que nadie empezó en 20 minutos.
+- **Convive con la regla de la base 100 / acción 1693**: el flujo escribe con la marca de
+  contexto `qc_facturas_mail` y la 1693 se saltea esas escrituras, así no hay dos controles ni
+  actividades a personas por lo que carga el flujo. Lo que carga una persona lo sigue
+  controlando la 1693.
+- Sergio, 4/12: el código de este repositorio lo escribe y lo sube Claudio.
+
+**Nace apagado**: cron inactivo y `qc.facturasmail.modo` = `prueba`. Tests sin Odoo:
+`python3 custom-addons/cristal_agent/tests/test_facturas_mail_reglas.py` (53 casos).
+
+---
+
+## [18.0.1.103.0] — 2026-12-03
+
+### Changed — Empresas: sin stock, reemplazo directo sin fricción (B378)
+Joaco: "hay otras rejillas igual de buenas que son la alternativa directa… que las encuentre y
+no genere fricción; si no las encuentra, recién ahí me pregunta a mí, y si no, al cliente".
+Auxiliares del Sur pidió 6 Rejilla Doble cocina Dynex (sin stock) y el borrador le preguntaba
+al cliente si las dejaba pendientes. Ahora:
+- campo «Alternativas directas» en el producto (`cristal_alternative_ids`), para fijar el
+  reemplazo una vez;
+- si no hay uno cargado, `cc.direct_alternative` busca en la misma categoría uno del mismo
+  tipo (dos palabras en común) y la MISMA medida, talle o presentación, de otra plantilla
+  (nunca otra fragancia o talle), con stock para toda la cantidad; solo productos con control
+  de stock;
+- el historial y `buscar_productos` muestran «SIN STOCK → reemplazo directo», y la cotización
+  lo cambia sola aunque el modelo no lo haga (`_swap_out_of_stock`), con nota «cambié X por Y»;
+- sin reemplazo: no se le dice al cliente; la nota dice «sin reemplazo directo: decidí vos» y
+  el borrador espera tu OK.
+Autotest 2j.
+
+---
+
+## [18.0.1.102.1] — 2026-12-03
+
+### Fixed — Empresas: «esponja tipo Mortimer» y la jerga que la cuenta ya usa
+Joaco: "lo he pasado 800 veces, es una esponja común". B375 le preguntaba a Daniel qué era.
+La tabla de jerga suma «Mortimer» / «esponja común» = fibra esponja (la que la cuenta lleva;
+si ninguna, Fibra Esponja Extralimp), y una regla general: un nombre raro o de jerga se busca
+en el último pedido de esa cuenta o sede (misma familia, misma cantidad) y no se pregunta.
+
+---
+
+## [18.0.1.102.0] — 2026-12-03
+
+### Fixed — Empresas: pedidos de quien escribe desde un número no cargado (B375)
+Daniel (Coop Mant Ciudad) escribió desde un celular nuevo dos pedidos para Economía: uno lo
+recibe Rita Pereyra y otro Paola Arabel. Salió una sola cotización, a nombre de Fabricio, con
+entrega en Registro Civil y sin el historial de la cooperativa. Ahora:
+- quien escribe desde un número suelto se reconoce dentro de la cuenta por su nombre de pila
+  (`cc.writer_in`, `cc.is_loose`) y el borrador se rearma con SU historial, también cuando
+  trae varios pedidos (`_retarget`);
+- la sede de otra cuenta copia el último pedido DE ESA SEDE (quién pide y dónde se entrega),
+  no el último de toda la cuenta; un contacto suelto sin pedidos no le gana a la sede real;
+  la búsqueda también va de a dos palabras;
+- el mismo lugar con distinta persona que recibe son dos pedidos (prompt);
+- un pedido que no se puede armar deja aviso en la nota en vez de perderse.
+Autotest 2i.
+
+---
+
+## [18.0.1.95.0] — 2026-12-01
+
+### Changed — Empresas, camino a la autonomía (etapa 1): facturas y pagos resueltos
+Joaco: "si te piden una factura, que puedas resolver todo con inteligencia". El borrador ya no
+dice «ya te la paso» cuando el dato está en Odoo: ve las facturas y notas de crédito emitidas
+de la cuenta, el saldo, los pedidos sin facturar y los datos para transferir (parámetro
+`cristal_agent.client_draft_transfer_data`). Si piden una factura, va el PDF adjunto
+(`invoice_ids`, `cc.invoice_pdf`, `pc.wa_send(attachments=)`); si preguntan cuánto deben, el
+saldo detallado y el alias; si mandan un comprobante, queda en la ficha con la foto y una tarea
+para quien verifica cobros (`_log_receipt`). Sigue saliendo con el OK de Joaco.
+
+## [18.0.1.94.0] — 2026-12-01
+
+### Changed — Empresas: un contacto que pide para más de una cuenta
+Joaco: "con A2 tiene que entender que esa persona escribe para A2 y para Arena… le pregunta
+[al cliente]… hay que ir llevándolo a la autonomía". Las cuentas de un contacto son la suya y
+las de las cotizaciones ya armadas desde su chat (`cc.linked_accounts`). Si el mensaje nombra
+una («para A2», «para Arena»), el pedido va a esa; si nombra dos, un pedido por cuenta; si no
+dice para cuál, no se asume por pedidos anteriores: el borrador le pregunta al cliente de forma
+cerrada y la cotización se arma cuando conteste (`_which_account`). Criterio general del
+prompt: cada borrador se arma como si fuera a salir solo.
+
+## [18.0.1.93.0] — 2026-12-01
+
+### Changed — Empresas en modo borrador: refuerzo completo (pedido de Joaco)
+Joaco (01/12): "no tiene criterio y funciona muy mal… le falta estructura… a mí ya ni me
+escribe". Revisados los 109 mensajes del 30/11 y 01/12:
+- **El mensaje de ausencia de la app contaba como una persona contestando**: 65 de 109 mensajes
+  quedaron como "lo atendió una persona" y el chat mudo dos horas. Las respuestas automáticas
+  (ausencia, bienvenida) se reconocen por su texto (`cc.is_auto_reply`, ampliable con el
+  parámetro `cristal_agent.client_draft_auto_reply_markers`, separadas por `|`).
+- **Fotos y PDF**: se guardan en el borrador (`image_attachment_ids`) y el modelo los lee
+  (planillas mensuales de una cooperativa: una planilla por sede = un pedido por sede).
+- **Para quién es el pedido**: si el mensaje nombra otra sede de la empresa u otra cuenta
+  («tengo un pedido para A2 Padel Indoor»), la cotización va a esa cuenta, armada con SU
+  historial (`cc.find_site`, `_retarget`). Los números coinciden enteros (Dispensario 2 ≠ 12).
+- **Estructura de atención**: el borrador avanza la venta (alternativa concreta si falta stock,
+  pregunta cerrada con dos opciones, precio + paso siguiente, ofrecimiento con porqué tomado de
+  lo que a esa cuenta le falta, que va como opcional en la cotización). «Me agregás…» se suma a
+  la cotización ya armada (`_add_to_previous`).
+- **Avisos a Joaco**: todo lo que espera OK se avisa por WhatsApp; con la ventana cerrada,
+  pedidos, reclamos, consultas y pagos salen igual por plantilla.
+- Los pedidos y las fotos van con el modelo avanzado.
+
+## [18.0.1.86.0] — 2026-11-30
+
+### Changed — Empresas en modo borrador: los pedidos se pasan con el criterio de Joaco
+Joaco (30/11): "necesito que la pasada de pedidos sea con criterio… me pregunta boludeces que
+están en el registro del cliente". Se llevó al borrador el criterio de la habilidad con la que
+Joaco carga los pedidos a mano: el historial de la cuenta resuelve producto, tamaño y fragancia
+(entre dos parecidos, el de compra más reciente; si el cliente da opciones, la que ya compró); la
+tabla de jerga se da por resuelta; lo que la cuenta nunca compró se busca en el catálogo; al
+cliente solo se le pregunta lo irresoluble y las dudas menores van en la nota. El historial ahora
+trae fecha de última compra, cantidad de pedidos y stock; entra la ficha de trato (notas internas).
+La cotización suma el renglón de envío como lo viene pagando la cuenta y avisa producto nuevo o
+falta de stock. El aviso a Joaco lista los renglones cargados. El mensaje del cliente conserva
+los saltos de línea.
+
+## [18.0.1.82.7] — 2026-11-27
+
+### Fixed — Nada sale por la cuenta Info: se manda por Cristal Mayorista
+- La cuenta "Quimica Cristal Info" tiene la conexión con Meta vencida ("Invalid OAuth
+  access token") y nunca recibió mensajes en Odoo. Del 03/11 al 26/11 Claudio intentó 86
+  seguimientos de cotización por ahí (plantilla `crm_hola_como_estas_copy`): todos fallaron.
+- `send_whatsapp`: si la cuenta no es de ventas (ni de las excluidas), sale por la primera
+  cuenta de ventas (Cristal Mayorista): por el chat del cliente si lo tiene, si no por la
+  plantilla genérica de esa cuenta.
+- `send_whatsapp_template`: la plantilla genérica de una cuenta que no es de ventas se
+  cambia por la de la cuenta de ventas (`hola_mayorista_crm`).
+
+---
+
 ## [18.0.1.82.6] — 2026-11-26
 
 ### Fixed — Los mensajes a clientes salen solo por su propio chat, en una cuenta de ventas
