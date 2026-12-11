@@ -17,11 +17,13 @@ from .res_partner import RUTEO_VISIT_TYPES
 _logger = logging.getLogger(__name__)
 
 VISIT_FREQ = [
-    ('semanal', 'Semanal'),
-    ('quincenal', 'Quincenal (cada 15 días)'),
-    ('mensual', 'Mensual'),
+    ('semanal', 'Semanal (todas las semanas)'),
+    ('quincenal', 'Quincenal (cada 2 semanas)'),
+    ('mensual', 'Mensual (cada 4 semanas)'),
 ]
-VISIT_FREQ_DAYS = {'semanal': 7, 'quincenal': 15, 'mensual': 30}
+# La frecuencia se cuenta siempre en SEMANAS, así la visita cae el mismo día de
+# la semana (lunes → lunes), tenga o no el cliente un día fijo cargado.
+VISIT_FREQ_WEEKS = {'semanal': 1, 'quincenal': 2, 'mensual': 4}
 VISIT_WEEKDAYS = [
     ('0', 'Lunes'), ('1', 'Martes'), ('2', 'Miércoles'),
     ('3', 'Jueves'), ('4', 'Viernes'),
@@ -47,6 +49,13 @@ class ResPartner(models.Model):
     visit_frequency = fields.Selection(
         VISIT_FREQ, string="Frecuencia de visita", default='quincenal')
     visit_weekday = fields.Selection(VISIT_WEEKDAYS, string="Día de visita")
+    visit_user_id = fields.Many2one(
+        'res.users', string="Quién lo visita", index=True, tracking=True,
+        domain=[('share', '=', False)],
+        help="Vendedor que hace la visita. Es DISTINTO del Vendedor del cliente: "
+             "el Vendedor define a nombre de quién salen las cotizaciones, y este "
+             "campo solo dice quién lo tiene en su recorrido. Así Alejandra puede "
+             "visitar un cliente tuyo sin que las cotizaciones salgan a su nombre.")
     visit_last = fields.Date(string="Última visita", copy=False, tracking=True)
     visit_next = fields.Date(
         string="Próxima visita", index=True, copy=False, tracking=True,
@@ -62,6 +71,64 @@ class ResPartner(models.Model):
     visit_objetivo = fields.Char(
         string="Objetivo", compute='_compute_visit_objetivo',
         help="Qué hacer en esta visita, deducido del CRM y las compras de la familia.")
+    visit_atraso_dias = fields.Integer(
+        string="Atraso (días)", compute='_compute_visit_estado',
+        help="Días que hace que venció la visita. 0 = al día.")
+    visit_estado = fields.Char(
+        string="Estado", compute='_compute_visit_estado',
+        help="Si la visita está atrasada y hace cuánto, para que no se mezcle "
+             "con las del día.")
+
+    visit_crm_pendiente = fields.Char(
+        string="Seguimiento CRM", compute='_compute_visit_crm_pendiente',
+        help="Si este cliente tiene una actividad del CRM pendiente (cotización, "
+             "muestra, llamado). Aparece acá para no necesitar mirar el relojito: "
+             "en un solo lugar se ve a quién visitar y qué además hay que hacer.")
+
+    def _compute_visit_crm_pendiente(self):
+        """La actividad de CRM más próxima del cliente o de su oportunidad.
+
+        Se excluyen las de tipo visita: esas ya son este mismo tablero.
+        """
+        Activity = self.env['mail.activity'].sudo()
+        for partner in self:
+            vtype = partner._visit_activity_type()
+            lead = partner._visit_open_lead()
+            dom = ['|',
+                   '&', ('res_model', '=', 'res.partner'), ('res_id', '=', partner.id),
+                   '&', ('res_model', '=', 'crm.lead'), ('res_id', '=', lead.id or 0)]
+            if vtype:
+                dom = ['&', ('activity_type_id', '!=', vtype.id)] + dom
+            act = Activity.search(dom, order='date_deadline asc', limit=1)
+            if act:
+                partner.visit_crm_pendiente = "%s · %s" % (
+                    act.activity_type_id.name or "Seguimiento",
+                    fields.Date.to_string(act.date_deadline))
+            else:
+                partner.visit_crm_pendiente = ""
+
+    def _compute_visit_estado(self):
+        """Distingue las vencidas de las de hoy: en Mi día se mezclaban y las
+        atrasadas se acumulaban sin que nadie las notara."""
+        today = fields.Date.context_today(self)
+        for partner in self:
+            nxt = partner.visit_next
+            if not nxt:
+                partner.visit_atraso_dias = 0
+                partner.visit_estado = ""
+            elif nxt < today:
+                dias = (today - nxt).days
+                partner.visit_atraso_dias = dias
+                partner.visit_estado = "Atrasada %s día%s" % (
+                    dias, "" if dias == 1 else "s")
+            elif nxt == today:
+                partner.visit_atraso_dias = 0
+                partner.visit_estado = "Hoy"
+            else:
+                partner.visit_atraso_dias = 0
+                faltan = (nxt - today).days
+                partner.visit_estado = "En %s día%s" % (
+                    faltan, "" if faltan == 1 else "s")
     visit_ultima_compra = fields.Date(
         string="Última compra (familia)", compute='_compute_visit_compras',
         help="Última compra del cliente O de cualquiera de sus contactos hijos.")
@@ -111,11 +178,7 @@ class ResPartner(models.Model):
              "comercial (no solo del contacto exacto).")
 
     def _visit_family_best_lead(self):
-        """La oportunidad abierta más avanzada de toda la familia comercial.
-
-        Va con sudo: este compute corre al abrir la ficha de cualquier contacto,
-        y quien no tiene CRM (el repartidor, por ejemplo) no podría ni abrirla.
-        """
+        """La oportunidad abierta más avanzada de toda la familia comercial."""
         self.ensure_one()
         commercial = self.commercial_partner_id or self
         leads = self.env['crm.lead'].sudo().search([
@@ -203,10 +266,11 @@ class ResPartner(models.Model):
             'context': {'default_partner_id': self.id},
         }
 
-    @api.depends('visit_frequency')
+    @api.depends('visit_frequency', 'visit_weekday')
     def _compute_visit_frequency_days(self):
         for partner in self:
-            partner.visit_frequency_days = VISIT_FREQ_DAYS.get(partner.visit_frequency, 15)
+            # Siempre en semanas, con o sin día fijo (quincenal = 14 días, no 15).
+            partner.visit_frequency_days = VISIT_FREQ_WEEKS.get(partner.visit_frequency, 2) * 7
 
     @api.depends('visit_next', 'visit_plan_active')
     def _compute_visit_is_today(self):
@@ -224,16 +288,24 @@ class ResPartner(models.Model):
 
     # ─────────── El plan SIEMPRE tiene próxima visita ───────────
     def _visit_ensure_next(self):
-        """Si un cliente quedó 'en plan' sin próxima visita, se la agenda.
-        Sin esto queda activo pero INVISIBLE en Mi día y en el Calendario
-        (pasó en producción: tildar el check en la ficha no agendaba nada)."""
+        """Si un cliente quedó 'en plan', garantiza que tenga próxima visita y
+        visitador. Sin esto queda activo pero INVISIBLE en Mi día y en el
+        Calendario (pasó en producción: tildar el check no agendaba nada)."""
         if self.env.context.get('visit_skip_ensure'):
             return
         today = fields.Date.context_today(self)
         for partner in self:
-            if partner.visit_plan_active and not partner.visit_next:
-                partner.with_context(visit_skip_ensure=True).visit_next = \
-                    partner._visit_first_date(today)
+            if not partner.visit_plan_active:
+                continue
+            vals = {}
+            if not partner.visit_next:
+                vals['visit_next'] = partner._visit_first_date(today)
+            if not partner.visit_user_id:
+                # Por defecto lo visita su vendedor; se puede cambiar sin tocar
+                # el vendedor (que es quien factura).
+                vals['visit_user_id'] = partner.user_id.id or self.env.uid
+            if vals:
+                partner.with_context(visit_skip_ensure=True).write(vals)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -249,12 +321,29 @@ class ResPartner(models.Model):
 
     # ─────────── Helpers de fechas ───────────
     def _visit_next_from(self, base_date):
+        """Próxima visita.
+
+        Con día fijo, la frecuencia se cuenta en SEMANAS y siempre cae en ese día:
+        "todos los martes cada 2 semanas" = martes → martes, 14 días exactos.
+        (Antes sumaba 15 días y después empujaba hacia adelante hasta el martes,
+        con lo cual quincenal terminaba dando 21 días y mensual 35.)
+
+        Sin día fijo también se cuenta en semanas desde el día de la visita, así
+        la próxima cae el mismo día de la semana (lunes → lunes). Antes sumaba 15
+        días corridos y un cliente visitado el lunes volvía el martes.
+        """
         self.ensure_one()
-        days = VISIT_FREQ_DAYS.get(self.visit_frequency, 15)
-        d = base_date + timedelta(days=days)
-        if self.visit_weekday:
-            d += timedelta(days=(int(self.visit_weekday) - d.weekday()) % 7)
-        return d
+        weeks = VISIT_FREQ_WEEKS.get(self.visit_frequency, 2)
+        if not self.visit_weekday:
+            return base_date + timedelta(weeks=weeks)
+        target = int(self.visit_weekday)
+        d = base_date + timedelta(weeks=weeks)
+        # Alinear al día elegido, al más cercano (no siempre hacia adelante): si la
+        # visita se hizo corrida un día, la próxima no se va una semana entera.
+        delta = (target - d.weekday()) % 7
+        if delta > 3:
+            delta -= 7
+        return d + timedelta(days=delta)
 
     def _visit_first_date(self, from_date):
         self.ensure_one()
@@ -263,35 +352,65 @@ class ResPartner(models.Model):
         return from_date
 
     def _visit_activity_type(self):
+        """Tipo de actividad de visita. NUNCA cae en 'cualquier tipo': si agarrara
+        uno ajeno (Llamar, Email) cerraría y crearía actividades que no son visitas."""
         AT = self.env['mail.activity.type']
         return (AT.search([('name', 'ilike', 'Visitar')], limit=1)
-                or AT.search([('category', '=', 'meeting')], limit=1)
-                or AT.search([], limit=1))
+                or AT.search([('category', '=', 'meeting')], limit=1))
 
-    def _visit_close_and_reschedule(self, next_date):
-        """Marca hecha la actividad de visita pendiente y agenda la próxima."""
+    def _visit_open_lead(self):
+        """La oportunidad ABIERTA más avanzada de la familia: ahí es donde el
+        vendedor ve sus actividades en el CRM."""
+        self.ensure_one()
+        commercial = self.commercial_partner_id or self
+        leads = self.env['crm.lead'].sudo().search([
+            ('partner_id', 'child_of', commercial.id),
+            ('type', '=', 'opportunity'),
+            ('active', '=', True),
+        ])
+        if not leads:
+            return self.env['crm.lead'].sudo()
+        return max(leads, key=lambda lead: lead.stage_id.sequence or 0)
+
+    def _visit_close_and_reschedule(self, next_date=None):
+        """Cierra las actividades de visita pendientes. NO crea ninguna nueva.
+
+        El plan de visitas ya NO programa actividades: la agenda del recorrido es
+        "Mi día" (tiene fecha, tipo, objetivo, orden y atraso, o sea más que el
+        relojito). El relojito queda para los seguimientos reales del CRM
+        (cotización, muestra, llamado), que son los que sí piden una acción puntual.
+
+        Antes se programaba una actividad por visita y chocaba con las del CRM:
+        Alejandra llegó a tener 100 pendientes, hasta 3 por cliente. Se siguen
+        cerrando las que quedaron abiertas —en el cliente Y en la oportunidad—
+        para que la cola se limpie sola a medida que registra cada visita.
+        """
         self.ensure_one()
         vtype = self._visit_activity_type()
         if not vtype:
             return
-        pending = self.activity_ids.filtered(lambda a: a.activity_type_id == vtype)
-        for act in pending:
+        lead = self._visit_open_lead()
+        targets = [self] + ([lead] if lead else [])
+        for rec in targets:
+            for act in rec.activity_ids.filtered(lambda a: a.activity_type_id == vtype):
+                try:
+                    act.action_feedback(feedback="Visita registrada")
+                except Exception:  # noqa: BLE001
+                    _logger.exception(
+                        "Visitas: no se pudo cerrar actividad de %s", rec.display_name)
+
+    def _visit_post_both(self, body):
+        """Deja el mensaje en la ficha del cliente Y en la oportunidad del CRM,
+        para que la visita quede registrada donde el vendedor trabaja."""
+        self.ensure_one()
+        self.message_post(body=body)
+        lead = self._visit_open_lead()
+        if lead:
             try:
-                act.action_feedback(feedback="Visita registrada")
+                lead.message_post(body=body)
             except Exception:  # noqa: BLE001
-                _logger.exception("Visitas: no se pudo cerrar actividad de %s", self.display_name)
-        if next_date:
-            try:
-                self.env['mail.activity'].create({
-                    'res_model_id': self.env['ir.model']._get_id('res.partner'),
-                    'res_id': self.id,
-                    'activity_type_id': vtype.id,
-                    'date_deadline': next_date,
-                    'summary': 'Visitar',
-                    'user_id': self.user_id.id or self.env.uid,
-                })
-            except Exception:  # noqa: BLE001
-                _logger.exception("Visitas: no se pudo agendar próxima de %s", self.display_name)
+                _logger.exception(
+                    "Visitas: no se pudo postear en la oportunidad de %s", self.display_name)
 
     # ─────────── Acciones ───────────
     def _visit_log(self, action_type, note=None, outcome=None):
@@ -300,7 +419,7 @@ class ResPartner(models.Model):
         self.env['cristal.visita.log'].sudo().create({
             'partner_id': self.id,
             'visit_date': fields.Date.context_today(self),
-            'user_id': self.user_id.id or self.env.uid,
+            'user_id': self.visit_user_id.id or self.user_id.id or self.env.uid,
             'action_type': action_type,
             'visit_type': self.visit_purpose,
             'outcome': outcome or False,
@@ -320,9 +439,15 @@ class ResPartner(models.Model):
                     fields.Date.to_string(today), fields.Date.to_string(nxt))
                 if note:
                     body += "<br/>%s" % note
-                partner.message_post(body=body)
+                partner._visit_post_both(body)
+                # También mueve la actividad: si no, queda una vencida colgada en el CRM.
+                partner._visit_close_and_reschedule(nxt)
                 partner._visit_log('visita', note=note, outcome=outcome)
                 continue
+            if not partner.visit_weekday and today.weekday() <= 4:
+                # Cliente sin día fijo (típico de "Registrar visita"): el día en que
+                # se lo visitó pasa a ser su día. Visitado un lunes → cliente de lunes.
+                partner.write({'visit_weekday': str(today.weekday())})
             nxt = partner._visit_next_from(today)
             partner.write({'visit_last': today, 'visit_next': nxt, 'visit_plan_active': True})
             body = "🚗 <b>Visita realizada</b> — %s%s" % (
@@ -330,7 +455,7 @@ class ResPartner(models.Model):
                 (" · %s" % outcome_label) if outcome_label else "")
             if note:
                 body += "<br/>%s" % note
-            partner.message_post(body=body)
+            partner._visit_post_both(body)
             partner._visit_close_and_reschedule(nxt)
             partner._visit_log('visita', note=note, outcome=outcome)
         return True
@@ -343,7 +468,7 @@ class ResPartner(models.Model):
                 fields.Date.to_string(old) if old else '?', fields.Date.to_string(new_date))
             if reason:
                 body += " (%s)" % reason
-            partner.message_post(body=body)
+            partner._visit_post_both(body)
             partner._visit_close_and_reschedule(new_date)
             partner._visit_log('posposicion', note=reason)
         return True
