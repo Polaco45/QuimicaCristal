@@ -526,7 +526,7 @@ class RepartoRecorrido(models.Model):
                 rec.message_post(body=_("Cerrado por el depósito sin confirmación del GPS."))
             # Lo que no se pudo: la entrega vuelve al próximo reparto; el cobro, a validar de nuevo.
             no_hechas = rec.parada_ids.filtered(lambda p: p.state == 'no_hecha')
-            no_hechas._reprogramar_no_cobrado()
+            rec.parada_ids._reprogramar_no_cobrado()   # no hechos, parciales y transferencias que no aparecieron
             entregas = no_hechas.filtered(lambda p: p.tipo == 'entrega').mapped('picking_id') \
                 .filtered(lambda k: k.state == 'assigned')
             if entregas:

@@ -77,6 +77,7 @@ class RepartoParada(models.Model):
         ('reintento', 'No se cobró en un reparto anterior'),
     ], string="De dónde salió", default='manual', copy=False)
     intentos = fields.Integer(string="Veces que se pasó sin cobrar", default=0, copy=False)
+    reprogramada = fields.Boolean(string="Ya volvió a «Cobros a validar»", copy=False)
     validado_por = fields.Many2one('res.users', string="Validó", readonly=True, copy=False)
     deuda_cliente = fields.Monetary(string="Debe en total", compute='_compute_deuda_cliente')
     cobro_decidido = fields.Boolean(string="Cobro decidido por el vendedor", copy=False,
@@ -262,20 +263,39 @@ class RepartoParada(models.Model):
         self.write({'validacion': 'no_va', 'validado_por': self.env.uid, 'recorrido_id': False})
         return True
 
+    def _saldo_sin_cobrar(self):
+        """Lo que quedó sin cobrar de la parada (una transferencia a verificar
+        cuenta como cobrada hasta que se confirme o se marque «No apareció»)."""
+        self.ensure_one()
+        pagado = self.cobrado
+        if self.transferencia_estado in ('a_verificar', 'confirmada'):
+            pagado += self.transferencia_importe
+        return max(self.importe_a_cobrar - pagado, 0.0)
+
     def _reprogramar_no_cobrado(self):
-        """Un cobro que no se pudo hacer vuelve a «Cobros a validar» para el
-        próximo reparto. A la tercera vez no se propone más: queda para el parte."""
-        for p in self.filtered(lambda x: x.tipo == 'cobro' and x.state == 'no_hecha'):
+        """Un cobro que no se pudo hacer, o que se cobró en parte, o cuya
+        transferencia no apareció, vuelve a «Cobros a validar» por lo que falta.
+        Una sola vez por parada. A la tercera vez no se propone más: queda para
+        el parte."""
+        for p in self.filtered(lambda x: x.tipo == 'cobro' and not x.reprogramada
+                               and x.state in ('hecha', 'no_hecha')):
+            saldo = p.importe_a_cobrar if p.state == 'no_hecha' else p._saldo_sin_cobrar()
+            if saldo < max(1.0, p.importe_a_cobrar * 0.01):
+                continue
+            p.reprogramada = True
             if p.intentos + 1 >= 3:
                 if p.recorrido_id:
                     p.recorrido_id.message_post(body=_(
-                        "Se pasó 3 veces a cobrarle a %s sin cobrar: no se vuelve a proponer.")
+                        "Se pasó 3 veces a cobrarle a %s sin cobrar todo: no se vuelve a proponer.")
                         % p.partner_id.display_name)
                 continue
             p.sudo().copy({
                 'recorrido_id': False, 'validacion': 'propuesto', 'origen': 'reintento',
                 'intentos': p.intentos + 1, 'fecha_pedida': fields.Date.context_today(p),
-                'importe_a_cobrar': p.importe_a_cobrar,
+                'importe_a_cobrar': saldo,
+                'nota': _("Falta cobrar $ %s de la visita del %s.") % (
+                    '{:,.2f}'.format(saldo),
+                    p.recorrido_id.fecha.strftime('%d/%m/%Y') if p.recorrido_id else '-'),
             })
 
     # ─────────── El recorrido se rearma solo ───────────
@@ -636,6 +656,9 @@ class RepartoParada(models.Model):
             if p.recorrido_id:
                 p.recorrido_id.message_post(body=_("La transferencia de %s no apareció en el banco.")
                                             % p.partner_id.display_name)
+            # Si el recorrido ya se cerró, el cobro vuelve ahora; si no, vuelve al cerrarlo.
+            if not p.recorrido_id or p.recorrido_id.state in ('cerrado', 'rendido'):
+                p._reprogramar_no_cobrado()
         return True
 
     def action_combustible_listo(self):
