@@ -4,8 +4,8 @@
 # nombre: QC · Aviso del día del vencimiento (mail)
 # modelo: account.move
 # la dispara: cron 247, cada 1 days, próxima corrida 2026-12-03 13:00:00 UTC, activo
-# última modificación en la base: 2026-12-02 18:44:25.095989 UTC
-# copiada el: 2026-12-02 20:05:26 UTC
+# última modificación en la base: 2026-12-02 21:12:04 UTC
+# copiada el: 2026-12-02 21:13:25 UTC (versión que llama a las guardas del módulo cristal_cobranza)
 # ----------------------------------------------------------------------
 # QC · Aviso del día del vencimiento (Sergio, 27/11/2026 11:14 y 18:31; texto aprobado 18:31)
 # Mail informativo el día que vence la factura, sin la palabra 'vencido', para clientes con plazo (7, 15, 30 días...).
@@ -47,30 +47,32 @@ if habil(hoy):
         if not m.invoice_date or m.invoice_date_due <= m.invoice_date:
             no_van.append(etiqueta + ': sin plazo (vence el mismo día)')
             continue
-        # (Sergio, 2/12/2026 9:32) Cliente con un recibo provisorio de Cobranza sin validar: la plata ya la tiene el reparto,
-        # no se le manda ningun aviso (el provisorio cubre toda su deuda abierta). qc.provisorio.excluye.modo: prueba / activo.
-        if env['x_cobro_provisorio'].sudo().search_count([('x_partner_id', 'child_of', partner.id), ('x_estado', '=', 'enviado')]):
-            if env['ir.config_parameter'].sudo().get_param('qc.provisorio.excluye.modo') == 'activo':
-                no_van.append(etiqueta + ': cobro provisorio sin validar, no se avisa')
-                continue
+        # GUARDAS (Sergio, 2/12/2026): cliente excluido, minimo de cobranza y recibo provisorio sin validar se deciden en el
+        # modulo cristal_cobranza (res.partner._cobranza_guardas_detalle, tipo 'vencimiento'); aca solo se anotan, con los
+        # renglones de siempre. Modos: qc.provisorio.excluye.modo y qc.cobranza.minimo.modo (prueba / activo).
+        # Quedan en la accion las reglas por factura que el modulo no cubre igual: 'sin plazo' (aca se mira la fecha de
+        # vencimiento; el modulo mira si la factura tiene plazo), los plazos 6 y 7 (van en la busqueda) y el resto de un cobro.
+        qc_g = m.partner_id._cobranza_guardas_detalle('vencimiento', config=config, hoy=hoy, incluir_dia=False)
+        qc_fr = qc_g['frena'][0] if qc_g['frena'] else ''
+        qc_pr = [qc_x[0] for qc_x in qc_g['prueba']]
+        if qc_fr == 'provisorio':
+            no_van.append(etiqueta + ': cobro provisorio sin validar, no se avisa')
+            continue
+        if 'provisorio' in qc_pr:
             no_van.append('PRUEBA ' + etiqueta + ': tiene un cobro provisorio sin validar; con la regla activa no saldria (hoy sale igual)')
-        if partner.id == 3 or partner.cobranza_exclude or m.partner_id.cobranza_exclude:
+        if qc_fr == 'excluido':
             no_van.append(etiqueta + ': cliente en pausa (personal, familia, proveedor o retención abierta)')
             continue
         if m.payment_state == 'partial' and m.amount_residual <= m.amount_total * 0.05:
             no_van.append(etiqueta + ': resto de un cobro (retención o diferencia), no se avisa')
             continue
-        # (Sergio, 2/12/2026 9:19) Saldos de menos de qc.cobranza.minimo ($ 3.000): quedan en la cuenta del cliente y no se
-        # avisan (ni vencimiento, ni dia 5, ni deuda); se cobran cuando vuelve a comprar. qc.cobranza.minimo.modo: prueba / activo.
-        qc_min_icp = env['ir.config_parameter'].sudo()
-        qc_min = config.cobranza_min_amount or 0.0  # unica fuente del minimo (2/12/2026): la configuracion del modulo
-        if qc_min:
-            qc_saldo = sum(env['account.move'].sudo().search([('commercial_partner_id', '=', partner.id), ('move_type', '=', 'out_invoice'), ('state', '=', 'posted'), ('payment_state', 'in', ('not_paid', 'partial'))]).mapped('amount_residual'))
-            if qc_saldo < qc_min:
-                if qc_min_icp.get_param('qc.cobranza.minimo.modo') == 'activo':
-                    no_van.append(etiqueta + ': saldo del cliente menor a $ ' + str(int(qc_min)) + ', no se avisa')
-                    continue
-                no_van.append('PRUEBA ' + etiqueta + ': con el minimo de $ ' + str(int(qc_min)) + ' no saldria (saldo del cliente $ ' + str(round(qc_saldo, 2)) + '); hoy sale igual')
+        if qc_fr == 'minimo' or 'minimo' in qc_pr:
+            qc_min = config.cobranza_get_min_amount()
+            if qc_fr == 'minimo':
+                no_van.append(etiqueta + ': saldo del cliente menor a $ ' + str(int(qc_min)) + ', no se avisa')
+                continue
+            qc_saldo = sum(partner._cobranza_facturas_abiertas().mapped('amount_residual'))
+            no_van.append('PRUEBA ' + etiqueta + ': con el minimo de $ ' + str(int(qc_min)) + ' no saldria (saldo del cliente $ ' + str(round(qc_saldo, 2)) + '); hoy sale igual')
         bc = partner._cobranza_billing_contact()
         destino = ((bc.email if bc else '') or partner.email or '').strip()
         if '@' not in destino:

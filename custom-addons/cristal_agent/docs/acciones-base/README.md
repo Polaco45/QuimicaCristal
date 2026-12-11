@@ -6,7 +6,7 @@ en la base. Antes de tocarlas, leer `../reglas-establecidas.md` (punto 9).
 
 ## Qué falta en esta carpeta
 
-**La copia del código de cada acción está en esta carpeta** (un `.py` por id), exportada de producción el 2/12/2026 a las 20:05 UTC. Antes de eso: Son más de 150.000
+**La copia del código de cada acción está en esta carpeta** (un `.py` por id), exportada de producción el 2/12/2026 a las 20:05 UTC. Las copias de la 1494, la 1862 y la 1840 se volvieron a sacar el 2/12/2026 a las 21:12 UTC, cuando pasaron a llamar a las guardas del módulo `cristal_cobranza` (`res.partner._cobranza_guardas` / `_cobranza_guardas_detalle`) en vez de tener esos bloques escritos adentro; en la 1862 quedan en la acción las reglas por factura («sin plazo» por fecha de vencimiento, plazos 6 y 7 en la búsqueda y resto de un cobro). Antes de eso: Son más de 150.000
 caracteres y el conector por el que se leyó la base corta el campo `code` a 500. Las tablas de
 abajo salen de los nombres, de los datos de los crons y del encabezado de cada acción; el código
 completo de la 1494, la 1862 y la 1840 se leyó aparte para portar las guardas de cobranza
@@ -20,7 +20,7 @@ a esta carpeta y se suben en un commit aparte.
 # odoo-bin shell -d <base>   (o la consola de Odoo.sh)
 import os
 IDS = [1494, 1862, 1840, 1587, 1823, 1820, 1829, 1833, 1834,
-       1805, 1812, 1813, 1842, 1897, 1901, 1884]
+       1805, 1812, 1813, 1842, 1897, 1901, 1884, 1906]
 DEST = '/tmp/acciones-base'
 os.makedirs(DEST, exist_ok=True)
 Cron = env['ir.cron'].sudo().with_context(active_test=False)
@@ -108,7 +108,8 @@ Ojo con dos horarios, que cambiaron el mismo 2/12 mientras se tomaba la foto:
 | 1842 | Ejecutar código | `res.partner` | automatización 126 (al crear) | Todo cliente nuevo nace con plazo «Contado». Modo en `qc.contado.modo`. |
 | 1897 | QC · Parte diario · Compras (solo informa) | `account.journal` | la llama la 1884 | Las cuatro puntas, pagos sin comprobante y servicios sin pedido. |
 | 1901 | QC · Parte diario · Finanzas (solo informa) | `account.journal` | la llama la 1884 | Cheques, e-cheqs propios, pagos, vencimientos y cierre de mes. Solo propone. |
-| 1884 | QC · Parte diario de Administración (solo informa) | `account.journal` | cron 252 | Deja una nota en el diario Banco Galicia. Se estaba modificando el 2/12 a la tarde. |
+| 1906 | QC · Parte diario · Compra X automática y servicios sin pedido | `account.journal` | la llama la 1884 | Pagos sin comprobante: imputa a la factura única (diferencia de hasta $ 100), o crea la compra X si hay antecedente (`qc.pagosueltos.antecedentes_min` = 1), pasaron 3 días hábiles y ARCA se cruzó después (`qc.arca.ultimo_cruce`). Lista las compras X automáticas vigentes de 60 días. Confirma los servicios sin pedido solo si la variación contra la última confirmada de 90 días es de hasta 30 % para arriba o para abajo, el borrador está completo y no es flete, costo en destino ni contacto provisorio. Llaves `qc.pagosueltos.modo` y `qc.servicios.modo` (las dos en prueba al 2/12). |
+| 1884 | QC · Parte diario de Administración | `account.journal` | cron 252 | Deja una nota en el diario Banco Galicia. Desde el 2/12 a la noche llama también a la 1906. |
 
 Diferencias con `../reglas-establecidas.md` que se ven solo con los encabezados (a confirmar con el
 código entero):
