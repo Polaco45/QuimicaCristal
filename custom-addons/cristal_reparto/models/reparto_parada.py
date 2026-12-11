@@ -1,6 +1,18 @@
 # -*- coding: utf-8 -*-
+import datetime
+import logging
+
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
+
+from ..services import geo
+
+_logger = logging.getLogger(__name__)
+
+KM_ZONA = 120             # más lejos que esto del negocio es un error de ubicación (ruta: máx. 120 km)
+GPS_PRECISION_M = 50      # señal de GPS aceptable para aprender la ubicación
+GPS_DIFIERE_M = 150       # el GPS lo marca más lejos que esto: «Revisar»
+MARCA_GPS = "Ubicado con el GPS del reparto"
 
 MOTIVOS = [
     ('ausente', 'No había nadie'),
@@ -28,6 +40,13 @@ class RepartoParada(models.Model):
     partner_id = fields.Many2one('res.partner', string="Cliente", required=True, index=True)
     direccion = fields.Char(string="Dirección", compute='_compute_direccion')
     ubicada = fields.Boolean(string="En el mapa", compute='_compute_direccion')
+    ubicacion_estado = fields.Selection([
+        ('ok', 'Ubicado'),
+        ('aproximado', 'Revisar ubicación'),
+        ('sin_ubicar', 'Sin ubicar'),
+    ], string="Ubicación", compute='_compute_direccion',
+        help="Ubicado: la dirección apareció exacta. Revisar: se ubicó la calle pero "
+             "no la altura, o quedó fuera de la zona. Sin ubicar: no apareció.")
     picking_id = fields.Many2one('stock.picking', string="Entrega", index=True)
     sale_id = fields.Many2one('sale.order', related='picking_id.sale_id', string="Pedido")
     fecha_pedida = fields.Date(string="Para el día", default=fields.Date.context_today,
@@ -50,6 +69,7 @@ class RepartoParada(models.Model):
         help="Un cobro solo entra en el recorrido cuando una persona le pone «Va» (Sergio, 10/12/2026).")
     origen = fields.Selection([
         ('manual', 'Cargado a mano'),
+        ('deposito', 'Entró al validar el PACK'),
         ('pedido', 'Decidido al confirmar el pedido'),
         ('programado', 'Cobro programado del cliente'),
         ('cobranza', 'Gestión de cobranza'),
@@ -114,12 +134,19 @@ class RepartoParada(models.Model):
             prox = rec._proxima_parada() if rec and rec.state == 'en_curso' else p.browse()
             p.es_la_proxima = bool(prox) and prox == p
 
-    @api.depends('partner_id', 'partner_id.street', 'partner_id.city', 'partner_id.partner_latitude')
+    @api.depends('partner_id', 'partner_id.street', 'partner_id.city', 'partner_id.partner_latitude',
+                 'partner_id.partner_longitude', 'partner_id.ruteo_geo_status')
     def _compute_direccion(self):
         for p in self:
             d = p.partner_id
             p.direccion = ', '.join([x for x in (d.street, d.city) if x]) or False
             p.ubicada = bool(d.partner_latitude and d.partner_longitude)
+            if not p.ubicada:
+                p.ubicacion_estado = 'sin_ubicar'
+            elif d.ruteo_geo_status == 'review':
+                p.ubicacion_estado = 'aproximado'
+            else:
+                p.ubicacion_estado = 'ok'
 
     @api.constrains('tipo', 'picking_id', 'importe_a_cobrar')  # combustible no pide nada
     def _check_coherencia(self):
@@ -228,11 +255,108 @@ class RepartoParada(models.Model):
     def _rearmar(self, recorridos):
         if self.env.context.get('reparto_sin_reordenar'):
             return
-        recorridos.filtered(lambda r: r.state in ('confirmado', 'en_curso'))._reordenar()
+        recorridos.filtered(lambda r: r.state in ('borrador', 'confirmado', 'en_curso'))._reordenar()
+
+    # ─────────── Ubicar en el mapa ───────────
+    @api.model
+    def _guardar_ubicacion(self, partner, res):
+        """Escribe en la ficha el resultado de services.geo.buscar()."""
+        vals = {'ruteo_geo_status': res['estado'], 'ruteo_geo_message': (res.get('mensaje') or '')[:250],
+                'ruteo_geo_pending': False, 'ruteo_geo_last_try': fields.Datetime.now()}
+        if res.get('lat') and res.get('lon'):
+            vals.update({'partner_latitude': res['lat'], 'partner_longitude': res['lon'],
+                         'date_localization': fields.Date.context_today(self)})
+            origen = self.env['cristal.reparto.recorrido']._origen()
+            if origen[0] and origen[1] and geo.distancia_m(origen, (res['lat'], res['lon'])) > KM_ZONA * 1000:
+                vals.update({'ruteo_geo_status': 'review',
+                             'ruteo_geo_message': "Revisar: quedó a más de %s km del negocio. %s"
+                                                  % (KM_ZONA, vals['ruteo_geo_message'])})
+        partner.sudo().write(vals)
+
+    def _ubicar_clientes(self, forzar=False):
+        """Ubica en el mapa a los clientes de estas paradas (services/geo.py:
+        dirección limpia, georef + OpenStreetMap con control cruzado).
+          · Sin `forzar`: solo a los que no tienen coordenadas, y no reintenta a
+            los que fallaron en los últimos 7 días (no demora el PACK).
+          · Con `forzar` (botón «Ubicar»): también a los que están «Revisar»,
+            salvo que la ubicación la haya dado el GPS del reparto.
+        Dirección de entrega sin calle: se usa la de la empresa.
+        Nunca corta lo que se está haciendo: si el servicio falla, sigue."""
+        hace_7 = fields.Datetime.now() - datetime.timedelta(days=7)
+
+        def falta(x):
+            if not (x.partner_latitude and x.partner_longitude):
+                return True
+            return forzar and x.ruteo_geo_status in ('review', 'failed') \
+                and not (x.ruteo_geo_message or '').startswith(MARCA_GPS)
+
+        for d in self.mapped('partner_id').filtered(falta):
+            d = d.sudo()
+            if not forzar and d.ruteo_geo_status in ('failed', 'no_address') \
+                    and d.ruteo_geo_last_try and d.ruteo_geo_last_try > hace_7:
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    if (d.street or '').strip():
+                        self._guardar_ubicacion(d, geo.buscar(d))
+                        continue
+                    emp = d.commercial_partner_id.sudo()
+                    if emp == d or not (emp.street or '').strip():
+                        self._guardar_ubicacion(d, {'estado': 'no_address',
+                                                    'mensaje': "Sin dirección cargada."})
+                        continue
+                    if not (emp.partner_latitude and emp.partner_longitude):
+                        self._guardar_ubicacion(emp, geo.buscar(emp))
+                    self._guardar_ubicacion(d, {
+                        'lat': emp.partner_latitude, 'lon': emp.partner_longitude,
+                        'estado': emp.ruteo_geo_status or 'failed',
+                        'mensaje': "Dirección de la empresa. %s" % (emp.ruteo_geo_message or '')})
+            except Exception:  # noqa: BLE001 — ubicar nunca frena el reparto
+                _logger.exception("Reparto: no se pudo ubicar a %s", d.display_name)
+
+    def action_ubicar(self):
+        """Botón de la parada: volver a buscar la dirección en el mapa."""
+        self._ubicar_clientes(forzar=True)
+        self._rearmar(self.mapped('recorrido_id'))
+        mal = self.filtered(lambda p: p.ubicacion_estado != 'ok')
+        if mal:
+            raise UserError(_("%s: %s\nCorregí calle y altura en la ficha del cliente y volvé a probar. "
+                              "Si igual no aparece, queda así hasta la primera entrega: el GPS del "
+                              "reparto lo ubica solo.") % (
+                mal[0].partner_id.display_name, mal[0].partner_id.ruteo_geo_message or ''))
+        return True
+
+    def _aprender_ubicacion(self):
+        """La ubicación real del cliente es donde estaba el celular al resolver
+        la parada (con el vehículo parado y buena señal).
+          · Si el cliente no estaba ubicado, o estaba «Revisar»: se toma la del
+            GPS y queda «Ubicado».
+          · Si estaba ubicado y el GPS lo marca a más de GPS_DIFIERE_M: no se
+            mueve solo (una sola señal puede estar mal), queda «Revisar» con
+            el detalle, para que alguien lo mire."""
+        for p in self.filtered(lambda x: x.tipo in ('entrega', 'cobro') and x.recorrido_id):
+            pos = p.recorrido_id._ultima_posicion(minutos=3)
+            if not pos or (pos.precision and pos.precision > GPS_PRECISION_M) or (pos.velocidad or 0) > 8:
+                continue
+            d = p.partner_id.sudo()
+            cuando = fields.Datetime.context_timestamp(self, pos.fecha).strftime('%d/%m/%Y %H:%M')
+            if not (d.partner_latitude and d.partner_longitude) or d.ruteo_geo_status in ('review', 'failed', 'no_address'):
+                d.write({'partner_latitude': pos.lat, 'partner_longitude': pos.lon,
+                         'ruteo_geo_status': 'ok', 'ruteo_geo_pending': False,
+                         'date_localization': fields.Date.context_today(self),
+                         'ruteo_geo_message': "%s %s (%s)." % (MARCA_GPS, cuando, p.recorrido_id.name)})
+                continue
+            m = geo.distancia_m((d.partner_latitude, d.partner_longitude), (pos.lat, pos.lon))
+            if m > GPS_DIFIERE_M:
+                d.write({'ruteo_geo_status': 'review',
+                         'ruteo_geo_message': "Revisar: el GPS del reparto lo marcó a %d m del mapa "
+                                              "(%s, %s: %.6f, %.6f)." % (m, cuando, p.recorrido_id.name,
+                                                                          pos.lat, pos.lon)})
 
     @api.model_create_multi
     def create(self, vals_list):
         recs = super().create(vals_list)
+        recs._ubicar_clientes()
         recs._tomar_del_pedido()
         recs._entrar_al_recorrido()
         recs._rearmar(recs.mapped('recorrido_id'))
@@ -325,6 +449,11 @@ class RepartoParada(models.Model):
     def _marcar_hecha(self):
         for p in self.filtered(lambda x: x.state == 'pendiente'):
             p.write(dict(p._sello(), state='hecha'))
+            try:
+                with self.env.cr.savepoint():
+                    p._aprender_ubicacion()
+            except Exception:  # noqa: BLE001 — aprender la ubicación nunca frena la entrega
+                _logger.exception("Reparto: no se pudo aprender la ubicación de %s", p.partner_id.display_name)
             if p.recorrido_id:
                 p.recorrido_id._avisar_proxima()
 

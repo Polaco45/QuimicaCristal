@@ -187,6 +187,7 @@ class RepartoRecorrido(models.Model):
             Parada.with_context(reparto_sin_reordenar=True).create({
                 'recorrido_id': rec.id, 'tipo': 'entrega', 'partner_id': pk.partner_id.id,
                 'picking_id': pk.id, 'importe_a_cobrar': Parada._importe_a_cobrar_de(pk),
+                'origen': 'deposito',
             })
             tocados |= rec
         tocados._reordenar()

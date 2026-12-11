@@ -1,0 +1,181 @@
+# -*- coding: utf-8 -*-
+"""Ubicar clientes en el mapa para el reparto, con control cruzado.
+
+Medición del 11/12/2026 sobre 218 clientes reales con envío: el geocodificador
+de cristal_ruteo (georef) ubicó bien solo el 59 %. Fallaba por dos motivos:
+  1) direcciones «sucias»: aclaraciones entre paréntesis, barrio, «esq.»,
+     «Nte», abreviaturas, número pegado a la calle;
+  2) calles que georef no tiene numeradas y OpenStreetMap sí.
+
+Acá: se limpia la dirección, se busca en georef Y en OpenStreetMap
+(Nominatim), y solo se da por «Ubicado» cuando la dirección aparece con su
+número y, si aparece en los dos, los dos coinciden. Si no coinciden, o solo se
+encontró la calle, queda «Revisar». La ubicación definitiva la da el GPS del
+reparto al entregar (ver reparto_parada._aprender_ubicacion).
+
+No guarda nada por sí mismo: devuelve el resultado y el que llama lo escribe.
+"""
+import logging
+import math
+import re
+import time
+
+import requests
+
+_logger = logging.getLogger(__name__)
+
+NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search'
+USER_AGENT = 'cristal-reparto/1.0 (Odoo)'
+TIMEOUT = 8
+COINCIDEN_M = 250          # georef y OpenStreetMap «coinciden» si están a menos de esto
+PAUSA_NOMINATIM = 1.1      # Nominatim pide una consulta por segundo como máximo
+
+# Barrios que la gente carga como si fueran ciudad.
+BARRIOS_DE_RIO_CUARTO = {'banda norte', 'banda sur', 'alberdi', 'centro', 'bimaco',
+                         'las ferias', 'jardin norte', 'abilene', 'barrio norte'}
+
+_ultima_nominatim = [0.0]
+
+
+def _sin_acentos(s):
+    import unicodedata
+    return ''.join(c for c in unicodedata.normalize('NFD', s or '') if unicodedata.category(c) != 'Mn')
+
+
+def distancia_m(a, b):
+    """Metros entre dos (lat, lon)."""
+    r = 6371000.0
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(h))
+
+
+def localidad_real(city):
+    """La ciudad a buscar: un barrio de Río Cuarto cargado como ciudad → Río Cuarto."""
+    c = (city or '').strip()
+    if not c or _sin_acentos(c).lower() in BARRIOS_DE_RIO_CUARTO:
+        return 'Río Cuarto'
+    return c
+
+
+def limpiar(street):
+    """Devuelve (dirección limpia, tiene_numero). Saca lo que no es calle y altura."""
+    s = ' ' + (street or '') + ' '
+    s = re.sub(r'\(.*?\)', ' ', s)                       # aclaraciones entre paréntesis
+    s = re.split(r'\s[-–]\s', s)[0]                       # «Calle 123 - portón verde»
+    s = s.split(',')[0]                                   # «Calle 123, Barrio X, Ciudad»
+    s = re.sub(r'(?i)\b(b[°º]|barrio)\s.*$', ' ', s)      # barrio al final
+    s = re.sub(r'(?i)\b(pb|dpto\.?|depto\.?|piso|local|edificio|casa|lote|mz\.?|manzana)\b.*$', ' ', s)
+    s = re.sub(r'(?i)\b(n[°º]|nro\.?|num\.?|numero)\s*', ' ', s)
+    s = re.sub(r'(?i)\s+esq(\.|uina)?\s+', ' y ', s)      # esquina → intersección
+    s = re.sub(r'(?i)\b(nte|norte|sud|sur|oeste|este)\.?(?=\s+\d)', ' ', s)  # «Tejerina Nte 502»
+    s = re.sub(r'(?i)\bs\s*/\s*n\b', ' ', s)              # «S/N»: sin número
+    s = re.sub(r'([A-Za-zÁÉÍÓÚáéíóúÑñ])(\d)', r'\1 \2', s)  # «Sarmiento1989»
+    s = re.sub(r'\s+', ' ', s).strip(' .,-')
+    tiene_numero = bool(re.search(r'\d{2,}', s)) or ' y ' in s.lower()
+    return s, tiene_numero
+
+
+ABREVIATURAS = [
+    (r'(?i)\bav(da|enida)?\.?\s+', 'Avenida '),
+    (r'(?i)\b(bv|bvar|bvard|bvd|blvd|boulevard|bulevar)\.?\s+', 'Bulevar '),
+    (r'(?i)\b(pje|psje|pasaje)\.?\s+', 'Pasaje '),
+    (r'(?i)\bgral\.?\s+', 'General '),
+    (r'(?i)\bcnel\.?\s+', 'Coronel '),
+    (r'(?i)\bdr\.?\s+', 'Doctor '),
+    (r'(?i)\bpte\.?\s+', 'Presidente '),
+    (r'(?i)\bsta\.?\s+', 'Santa '),
+]
+PREFIJOS = r'(?i)^(avenida|bulevar|pasaje|calle)\s+'
+
+
+def candidatos(street):
+    """Variantes a probar, de la más parecida a lo cargado a la más simple."""
+    limpia, _num = limpiar(street)
+    expandida = limpia
+    for pat, rep in ABREVIATURAS:
+        expandida = re.sub(pat, rep, expandida)
+    sin_prefijo = re.sub(PREFIJOS, '', expandida)
+    vistos, out = set(), []
+    for c in (limpia, expandida, sin_prefijo):
+        k = c.lower()
+        if c and k not in vistos:
+            vistos.add(k)
+            out.append(c)
+    return out
+
+
+def _nominatim(direccion, localidad, provincia):
+    """(lat, lon, exacto, etiqueta) o None. exacto = encontró el número de casa."""
+    espera = PAUSA_NOMINATIM - (time.time() - _ultima_nominatim[0])
+    if espera > 0:
+        time.sleep(espera)
+    try:
+        resp = requests.get(NOMINATIM_URL, params={
+            'q': '%s, %s, %s, Argentina' % (direccion, localidad, provincia),
+            'format': 'json', 'limit': 1, 'countrycodes': 'ar', 'addressdetails': 1,
+        }, headers={'User-Agent': USER_AGENT}, timeout=TIMEOUT)
+        resp.raise_for_status()
+        data = resp.json()
+    finally:
+        _ultima_nominatim[0] = time.time()
+    if not data:
+        return None
+    r = data[0]
+    exacto = bool((r.get('address') or {}).get('house_number')) or r.get('addresstype') in ('building', 'house')
+    return float(r['lat']), float(r['lon']), exacto, r.get('display_name', '')[:120]
+
+
+def buscar(partner):
+    """Busca la ubicación de un cliente. Devuelve un dict:
+        {'lat', 'lon', 'estado': 'ok'|'review'|'failed', 'mensaje'}
+    lat/lon pueden faltar si no se encontró nada. Nunca lanza excepciones."""
+    street = (partner.street or '').strip()
+    if not street:
+        return {'estado': 'no_address', 'mensaje': "Sin dirección cargada."}
+    localidad = localidad_real(partner.city)
+    provincia = (partner.state_id.name or 'Córdoba').strip()
+    tiene_numero = limpiar(street)[1]
+    geo_g = geo_n = None
+    aprox = None
+    for cand in candidatos(street):
+        try:
+            if not geo_g:
+                r = partner._georef_lookup(cand, localidad, provincia)
+                if r:
+                    geo_g = (r[0], r[1], r[2] or cand)
+        except Exception as e:  # noqa: BLE001
+            _logger.warning("Reparto geo: georef falló para %r: %s", cand, e)
+        try:
+            if not geo_n:
+                r = _nominatim(cand, localidad, provincia)
+                if r and r[2]:
+                    geo_n = (r[0], r[1], r[3])
+                elif r and not aprox:
+                    aprox = (r[0], r[1], "calle encontrada, sin la altura: %s" % r[3])
+        except Exception as e:  # noqa: BLE001
+            _logger.warning("Reparto geo: OpenStreetMap falló para %r: %s", cand, e)
+        if geo_g and geo_n:
+            break
+    if not tiene_numero:
+        mejor = geo_g or geo_n or aprox
+        if mejor:
+            return {'lat': mejor[0], 'lon': mejor[1], 'estado': 'review',
+                    'mensaje': "La dirección no tiene número: ubicación aproximada (%s)." % mejor[2]}
+        return {'estado': 'failed', 'mensaje': "No se encontró la dirección (y no tiene número)."}
+    if geo_g and geo_n:
+        d = distancia_m(geo_g, geo_n)
+        if d <= COINCIDEN_M:
+            return {'lat': geo_g[0], 'lon': geo_g[1], 'estado': 'ok',
+                    'mensaje': "Ubicado: georef y OpenStreetMap coinciden (%d m). %s" % (d, geo_g[2])}
+        return {'lat': geo_g[0], 'lon': geo_g[1], 'estado': 'review',
+                'mensaje': "Revisar: georef y OpenStreetMap no coinciden (%d m de diferencia)." % d}
+    if geo_g or geo_n:
+        g = geo_g or geo_n
+        fuente = 'georef' if geo_g else 'OpenStreetMap'
+        return {'lat': g[0], 'lon': g[1], 'estado': 'ok',
+                'mensaje': "Ubicado con %s (un solo mapa: lo confirma el GPS en la primera entrega). %s"
+                           % (fuente, g[2])}
+    if aprox:
+        return {'lat': aprox[0], 'lon': aprox[1], 'estado': 'review', 'mensaje': "Revisar: " + aprox[2]}
+    return {'estado': 'failed', 'mensaje': "No se encontró la dirección. Revisá calle, altura y ciudad."}

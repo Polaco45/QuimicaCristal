@@ -110,22 +110,84 @@ class ResPartner(models.Model):
                 prox += datetime.timedelta(days=p.reparto_cobro_cada_dias)
             p.reparto_cobro_proximo = prox
 
+    def _reparto_deuda_vencida(self, company=None):
+        """Lo vencido e impago de la empresa (facturas publicadas con vencimiento
+        anterior a hoy), menos las notas de crédito sin aplicar. Es el mismo
+        criterio que el campo «deuda vencida» del pedido."""
+        self.ensure_one()
+        cli = self.commercial_partner_id
+        hoy = fields.Date.context_today(self)
+        dom = [('partner_id', 'child_of', cli.id), ('state', '=', 'posted'),
+               ('payment_state', 'in', ('not_paid', 'partial'))]
+        if company:
+            dom.append(('company_id', '=', company.id))
+        Move = self.env['account.move'].sudo()
+        vencidas = Move.search(dom + [('move_type', '=', 'out_invoice'), ('invoice_date_due', '<', hoy)])
+        notas = Move.search(dom + [('move_type', '=', 'out_refund')])
+        return max(0.0, sum(vencidas.mapped('amount_residual')) - sum(notas.mapped('amount_residual')))
+
+    def _reparto_cobro_pendiente(self):
+        """La visita de cobro que la empresa ya tiene pendiente (cualquiera de
+        sus contactos), si hay una."""
+        self.ensure_one()
+        return self.env['cristal.reparto.parada'].sudo().search([
+            ('tipo', '=', 'cobro'), ('state', '=', 'pendiente'), ('validacion', '!=', 'no_va'),
+            ('partner_id', 'child_of', self.commercial_partner_id.id),
+        ], order='id desc', limit=1)
+
     def action_reparto_pasar_a_cobrar(self):
         """Botón de la gestión de cobranza: el vendedor acordó que hay que pasar.
         Crea el cobro ya validado (lo decide una persona) y abre la lista para
-        ajustar el día y el importe."""
+        ajustar el día y el importe.
+          · Si la empresa ya tiene una visita de cobro pendiente, abre esa y no
+            crea otra (dos clics no son dos visitas).
+          · Propone lo VENCIDO; si no hay nada vencido pero sí saldo, propone el
+            saldo (el vendedor lo pidió igual). El importe se puede corregir."""
         self.ensure_one()
+        from odoo.exceptions import UserError
         cli = self.commercial_partner_id
-        if cli.credit <= 0:
-            from odoo.exceptions import UserError
-            raise UserError("Este cliente no tiene saldo para cobrar.")
-        parada = self.env['cristal.reparto.parada'].create({
-            'tipo': 'cobro', 'partner_id': self.id, 'importe_a_cobrar': cli.credit,
-            'validacion': 'va', 'validado_por': self.env.uid, 'origen': 'cobranza',
-        })
+        parada = self._reparto_cobro_pendiente()
+        if not parada:
+            if cli.credit <= 0:
+                raise UserError("Este cliente no tiene saldo para cobrar.")
+            vencido = self._reparto_deuda_vencida(company=self.env.company)
+            importe = vencido if vencido > 0 else cli.credit
+            parada = self.env['cristal.reparto.parada'].create({
+                'tipo': 'cobro', 'partner_id': self.id, 'importe_a_cobrar': importe,
+                'validacion': 'va', 'validado_por': self.env.uid, 'origen': 'cobranza',
+                'nota': ("Vencido: $ {:,.0f} · saldo total: $ {:,.0f}".format(vencido, cli.credit)
+                         if vencido > 0 else
+                         "Sin deuda vencida: se propone el saldo total ($ {:,.0f})".format(cli.credit)),
+            })
+        elif parada.validacion == 'propuesto':
+            parada.action_va()
         return {
             'type': 'ir.actions.act_window', 'name': 'Pasar a cobrar',
             'res_model': 'cristal.reparto.parada', 'view_mode': 'list',
             'view_id': self.env.ref('cristal_reparto.view_reparto_cobro_list').id,
             'domain': [('id', '=', parada.id)], 'target': 'current',
         }
+
+    # ─────────── Cobranza por WhatsApp: pausa mientras pasa el reparto ───────────
+    def _cobranza_guardas_detalle(self, tipo='cadencia', **kwargs):
+        """Suma una guarda a la cobranza automática (cristal_cobranza): si la
+        empresa tiene una visita de cobro del reparto con «Va», no se le manda el
+        reclamo por WhatsApp; el cobro lo hace Adrián en persona. No toca el
+        resumen de cuenta del día 1 (es informativo).
+        Con el reparto en modo prueba la guarda solo se informa (nadie pasa
+        todavía a cobrar de verdad): el aviso sale igual.
+        Solo existe si está instalada la app Cobranza; si no, nadie la llama."""
+        detalle = super()._cobranza_guardas_detalle(tipo=tipo, **kwargs)
+        if detalle.get('frena') or tipo not in ('cadencia', 'vencimiento'):
+            return detalle
+        visita = self._reparto_cobro_pendiente()
+        if not visita or visita.validacion != 'va':
+            return detalle
+        texto = "tiene una visita de cobro del reparto (%s)" % (
+            visita.recorrido_id.name or "a asignar a un recorrido")
+        if self.env['cristal.reparto.recorrido']._modo() == 'activo':
+            detalle['frena'] = ('reparto', texto)
+        else:
+            detalle.setdefault('prueba', []).append(
+                ('reparto', texto + " (reparto en modo prueba: el aviso sale igual)"))
+        return detalle

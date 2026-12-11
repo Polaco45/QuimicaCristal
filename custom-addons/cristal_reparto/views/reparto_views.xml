@@ -78,6 +78,11 @@
                                     <field name="partner_id"/>
                                     <field name="direccion"/>
                                     <field name="ubicada" column_invisible="1"/>
+                                    <field name="ubicacion_estado" string="Mapa" widget="badge" optional="show"
+                                           decoration-success="ubicacion_estado == 'ok'"
+                                           decoration-warning="ubicacion_estado != 'ok'"/>
+                                    <button name="action_ubicar" type="object" string="Ubicar" icon="fa-map-marker"
+                                            invisible="ubicacion_estado == 'ok' or state != 'pendiente'"/>
                                     <field name="picking_id" required="tipo == 'entrega'"
                                            domain="[('picking_type_code', '=', 'outgoing'), ('state', '=', 'assigned')]"/>
                                     <field name="hora_desde" widget="float_time" optional="show"/>

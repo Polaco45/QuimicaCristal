@@ -50,8 +50,14 @@ class SaleOrder(models.Model):
             en la ficha, o el pedido su horario especial.
           · cobro_obligatorio: si el cliente tiene deuda vencida, el vendedor
             tiene que decir qué cobra el reparto.
-        No corren para el agente (contexto reparto_sin_controles)."""
-        if not self.env.context.get('reparto_sin_controles'):
+        Son para la persona que confirma desde la pantalla. No corren cuando
+        confirma el sistema: Claudio (from_cristal_agent, o en sudo como en
+        consumidor final), Joaco por WhatsApp (cristal_owner_whatsapp), crons
+        y acciones automáticas (sudo), o con reparto_sin_controles."""
+        ctx = self.env.context
+        automatico = (self.env.su or ctx.get('reparto_sin_controles') or ctx.get('from_cristal_agent')
+                      or ctx.get('cristal_owner_whatsapp'))
+        if not automatico:
             for so in self:
                 if so.cristal_delivery_mode == 'retiro':
                     continue
