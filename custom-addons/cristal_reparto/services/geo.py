@@ -72,7 +72,9 @@ def limpiar(street):
     s = re.sub(r'(?i)\bs\s*/\s*n\b', ' ', s)              # «S/N»: sin número
     s = re.sub(r'([A-Za-zÁÉÍÓÚáéíóúÑñ])(\d)', r'\1 \2', s)  # «Sarmiento1989»
     s = re.sub(r'\s+', ' ', s).strip(' .,-')
-    tiene_numero = bool(re.search(r'\d{2,}', s)) or ' y ' in s.lower()
+    # Tiene altura si termina en un número y queda nombre de calle sin ese número
+    # («Calle 24» no tiene altura: el 24 es el nombre). Una esquina también vale.
+    tiene_numero = bool(' y ' in s.lower() or partir_altura(s)[1])
     return s, tiene_numero
 
 
@@ -105,6 +107,56 @@ def candidatos(street):
     return out
 
 
+GENERICAS = {'calle', 'avenida', 'av', 'avda', 'bulevar', 'boulevard', 'bv', 'pasaje', 'pje',
+             'general', 'gral', 'doctor', 'dr', 'presidente', 'pte', 'coronel', 'cnel', 'ingeniero',
+             'ing', 'santa', 'san', 'de', 'del', 'la', 'las', 'los', 'el', 'y', 'ruta', 'nacional',
+             'provincial', 'cordoba', 'rio', 'cuarto', 'argentina'}
+
+
+def partir_altura(texto):
+    """(palabras del nombre, altura o None). La altura es el número del final
+    solo si antes queda un nombre de verdad: en «Calle 24» el 24 es el nombre;
+    en «Calle 9 650» la altura es 650 y la calle «9»."""
+    t = _sin_acentos(texto or '').lower().split(',')[0]
+    palabras = re.findall(r'[a-z]+|\d+', t)
+    if len(palabras) > 1 and palabras[-1].isdigit() \
+            and any(p not in GENERICAS for p in palabras[:-1]):
+        return palabras[:-1], palabras[-1]
+    return palabras, None
+
+
+def nombre_calle(texto):
+    """Solo el nombre propio de la calle, para comparar: sin altura, sin
+    palabras genéricas, sin acentos, en minúscula. «Av. Gral. Paz 1000» → «paz»."""
+    palabras, _altura = partir_altura(texto)
+    return ' '.join(p for p in palabras if p not in GENERICAS)
+
+
+def misma_calle(buscada, encontrada):
+    """True si la calle encontrada es la que se buscó (tolera errores de tipeo:
+    «Velez Sarfield» = «Vélez Sarsfield»). «Calle 9» NO es «9 de Julio».
+    Intersecciones («A y B»): alcanza con que coincida una de las dos."""
+    import difflib
+    partes = [p for p in re.split(r'(?i)\s+y\s+', buscada or '') if p.strip()] or [buscada or '']
+    enc = nombre_calle(encontrada)
+    if not enc:
+        return False
+    for parte in partes:
+        b = nombre_calle(parte)
+        if not b:
+            continue
+        if b == enc or difflib.SequenceMatcher(None, b, enc).ratio() >= 0.8:
+            return True
+        corto, largo = sorted((b, enc), key=len)
+        if corto in largo and len(corto) >= 0.7 * len(largo):
+            return True
+        # «Sobremonte» vs «Rafael de Sobremonte»: todas las palabras buscadas están, y no es solo un número
+        pb, pe = set(b.split()), set(enc.split())
+        if pb <= pe and any(not w.isdigit() for w in pb):
+            return True
+    return False
+
+
 def _nominatim(direccion, localidad, provincia):
     """(lat, lon, exacto, etiqueta) o None. exacto = encontró el número de casa."""
     espera = PAUSA_NOMINATIM - (time.time() - _ultima_nominatim[0])
@@ -122,14 +174,28 @@ def _nominatim(direccion, localidad, provincia):
     if not data:
         return None
     r = data[0]
-    exacto = bool((r.get('address') or {}).get('house_number')) or r.get('addresstype') in ('building', 'house')
-    return float(r['lat']), float(r['lon']), exacto, r.get('display_name', '')[:120]
+    a = r.get('address') or {}
+    exacto = bool(a.get('house_number')) or r.get('addresstype') in ('building', 'house')
+    calle = a.get('road') or a.get('pedestrian') or a.get('footway') or ''
+    ciudad = a.get('city') or a.get('town') or a.get('village') or a.get('municipality') or ''
+    return float(r['lat']), float(r['lon']), exacto, calle, ciudad, r.get('display_name', '')[:120]
+
+
+def misma_ciudad(buscada, encontrada):
+    import difflib
+    b = _sin_acentos(buscada or '').lower().strip()
+    e = _sin_acentos(encontrada or '').lower().strip()
+    if not e:
+        return True   # OpenStreetMap a veces no trae ciudad: no se descarta por eso
+    return b == e or b in e or e in b or difflib.SequenceMatcher(None, b, e).ratio() >= 0.8
 
 
 def buscar(partner):
     """Busca la ubicación de un cliente. Devuelve un dict:
-        {'lat', 'lon', 'estado': 'ok'|'review'|'failed', 'mensaje'}
-    lat/lon pueden faltar si no se encontró nada. Nunca lanza excepciones."""
+        {'lat', 'lon', 'estado': 'ok'|'review'|'failed'|'no_address', 'mensaje'}
+    lat/lon pueden faltar si no se encontró nada. Nunca lanza excepciones.
+    Un resultado solo cuenta si la calle encontrada es la buscada (misma_calle)
+    y, en OpenStreetMap, si es de la misma ciudad."""
     street = (partner.street or '').strip()
     if not street:
         return {'estado': 'no_address', 'mensaje': "Sin dirección cargada."}
@@ -138,21 +204,26 @@ def buscar(partner):
     tiene_numero = limpiar(street)[1]
     geo_g = geo_n = None
     aprox = None
+    descartes = []
     for cand in candidatos(street):
         try:
             if not geo_g:
                 r = partner._georef_lookup(cand, localidad, provincia)
-                if r:
+                if r and misma_calle(cand, r[2] or ''):
                     geo_g = (r[0], r[1], r[2] or cand)
+                elif r:
+                    descartes.append("georef dio «%s»" % r[2])
         except Exception as e:  # noqa: BLE001
             _logger.warning("Reparto geo: georef falló para %r: %s", cand, e)
         try:
             if not geo_n:
                 r = _nominatim(cand, localidad, provincia)
-                if r and r[2]:
-                    geo_n = (r[0], r[1], r[3])
+                if r and not (misma_calle(cand, r[3]) and misma_ciudad(localidad, r[4])):
+                    descartes.append("OpenStreetMap dio «%s, %s»" % (r[3], r[4]))
+                elif r and r[2]:
+                    geo_n = (r[0], r[1], "%s, %s" % (r[3], r[4]))
                 elif r and not aprox:
-                    aprox = (r[0], r[1], "calle encontrada, sin la altura: %s" % r[3])
+                    aprox = (r[0], r[1], "calle encontrada, sin la altura: %s, %s" % (r[3], r[4]))
         except Exception as e:  # noqa: BLE001
             _logger.warning("Reparto geo: OpenStreetMap falló para %r: %s", cand, e)
         if geo_g and geo_n:
@@ -178,4 +249,5 @@ def buscar(partner):
                            % (fuente, g[2])}
     if aprox:
         return {'lat': aprox[0], 'lon': aprox[1], 'estado': 'review', 'mensaje': "Revisar: " + aprox[2]}
-    return {'estado': 'failed', 'mensaje': "No se encontró la dirección. Revisá calle, altura y ciudad."}
+    detalle = (" Descartado por no ser la misma calle: " + "; ".join(descartes[:2]) + ".") if descartes else ""
+    return {"estado": "failed", "mensaje": "No se encontró la dirección. Revisá calle, altura y ciudad." + detalle}
