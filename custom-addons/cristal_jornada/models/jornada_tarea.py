@@ -477,8 +477,25 @@ class JornadaTarea(models.Model):
                 raise UserError(_("El reparto se finaliza cerrando el recorrido en el negocio."))
             t.write({'state': 'hecha', 'fin': fields.Datetime.now(), 'ahora': False})
             t._llamar_al_que_sigue()
+            t._ingresar_bidones_lavados()
             t._reacomodar_si_hace_falta()
         return True
+
+    def _ingresar_bidones_lavados(self):
+        """Los bidones comunes de 5 y 10 L devueltos no llevan stock de
+        sucios (Sergio, 11/12/2026): entran al stock recién lavados, con una
+        orden de fabricación que les suma la tapa nueva. Al terminar un
+        lavado, al depósito le queda contar cuántos salieron e ingresarlos."""
+        deposito = self._deposito()
+        for t in self.filtered(lambda t: t.relleno and t.tipo == 'lavar_bidones'):
+            if not deposito or self.sudo().search_count([
+                    ('fecha', '=', t.fecha), ('tipo', '=', 'contar'), ('production_id', '=', False),
+                    ('state', '=', 'pendiente')]):
+                continue
+            self.sudo().create({
+                'name': _("Contar los bidones de 5 y 10 L lavados e ingresarlos con tapa nueva"),
+                'fecha': t.fecha, 'user_id': deposito.id, 'tipo': 'contar', 'secuencia': 960,
+                'minutos_previstos': 5, 'automatica': True, 'sin_horario': True, 'dia_original': t.fecha})
 
     def _llamar_al_que_sigue(self):
         """Si otra persona espera este paso para seguir (el control de la
