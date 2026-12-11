@@ -341,6 +341,7 @@ class RepartoRecorrido(models.Model):
         return res
 
     @api.depends('parada_ids.cobrado', 'parada_ids.importe_a_cobrar', 'parada_ids.cobro_res_id',
+                 'parada_ids.transferencia_estado', 'parada_ids.transferencia_importe',
                  'rendicion_recibido')
     def _compute_rendicion(self):
         for rec in self:
@@ -352,9 +353,12 @@ class RepartoRecorrido(models.Model):
             rec.rendicion_efectivo = medios['efectivo']
             rec.rendicion_cheques = medios['cheques']
             rec.rendicion_cant_cheques = medios['cant_cheques']
-            rec.rendicion_transferencias = medios['transferencias']
+            # Transferencias con foto del comprobante: no se rinden, van aparte.
+            transf = sum(rec.parada_ids.filtered(
+                lambda p: p.transferencia_estado in ('a_verificar', 'confirmada')).mapped('transferencia_importe'))
+            rec.rendicion_transferencias = medios['transferencias'] + transf
             rec.rendicion_a_rendir = medios['efectivo'] + medios['cheques']
-            rec.rendicion_no_cobrado = max(0.0, sum(rec.parada_ids.mapped('importe_a_cobrar')) - cobrado)
+            rec.rendicion_no_cobrado = max(0.0, sum(rec.parada_ids.mapped('importe_a_cobrar')) - cobrado - transf)
             rec.rendicion_diferencia = rec.rendicion_recibido - rec.rendicion_a_rendir
 
     def _compute_devoluciones(self):
@@ -383,6 +387,7 @@ class RepartoRecorrido(models.Model):
     def action_rendir(self):
         """El depósito recibe la rendición: cuenta efectivo y cheques contra lo
         que dice la pantalla. Si hay diferencia, tiene que anotar qué pasó."""
+        self.mapped('parada_ids')._verificar_transferencias()
         for rec in self:
             if rec.state != 'cerrado':
                 raise UserError(_("Primero hay que cerrar el recorrido."))

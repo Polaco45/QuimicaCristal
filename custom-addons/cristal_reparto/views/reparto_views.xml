@@ -97,9 +97,19 @@
                                     <field name="resuelta_el" optional="hide"/>
                                     <field name="cobro_estado" widget="badge" optional="show"
                                            decoration-danger="cobro_estado in ('falta', 'no_cobro')"
-                                           decoration-warning="cobro_estado == 'parcial'"
+                                           decoration-warning="cobro_estado in ('parcial', 'transferencia')"
                                            decoration-success="cobro_estado == 'cobrado'"/>
                                     <field name="cobrado" optional="show" sum="Cobrado"/>
+                                    <field name="transferencia_importe" optional="show" sum="Transferencias"/>
+                                    <field name="transferencia_estado" column_invisible="1"/>
+                                    <field name="transferencia_control" optional="hide"/>
+                                    <button name="action_confirmar_transferencia" type="object" string="Transferencia OK"
+                                            icon="fa-check-circle" invisible="transferencia_estado != 'a_verificar'"
+                                            groups="cristal_reparto.group_reparto_cobros"/>
+                                    <button name="action_transferencia_no_aparecio" type="object" string="No apareció"
+                                            icon="fa-ban" invisible="transferencia_estado != 'a_verificar'"
+                                            groups="cristal_reparto.group_reparto_cobros"
+                                            confirm="¿Seguro que la transferencia no entró? Queda como no cobrado."/>
                                     <button name="action_no_hecha" type="object" string="No se pudo" icon="fa-times"
                                             invisible="state != 'pendiente'"/>
                                     <button name="action_sacar_del_recorrido" type="object" string="Sacar" icon="fa-sign-out"
@@ -193,6 +203,8 @@
                             invisible="cobro_estado != 'falta' or (tipo == 'entrega' and state == 'pendiente')"/>
                     <button name="action_cobro_cargado" type="object" string="Ya cargué el cobro"
                             invisible="cobro_estado != 'falta' or (tipo == 'entrega' and state == 'pendiente')"/>
+                    <button name="action_transferencia" type="object" string="Pagó por transferencia"
+                            invisible="cobro_estado not in ('falta', 'parcial') or (tipo == 'entrega' and state == 'pendiente')"/>
                     <button name="action_no_cobro" type="object" string="No cobré"
                             invisible="cobro_estado != 'falta' or (tipo == 'entrega' and state == 'pendiente')"/>
                     <button name="action_combustible_listo" type="object" string="Listo, cargué" class="oe_highlight"
@@ -220,6 +232,13 @@
                             <field name="forma_pago" readonly="1" invisible="not forma_pago"/>
                             <field name="cobro_estado"/>
                             <field name="cobrado" readonly="1" invisible="not cobrado"/>
+                            <field name="comprobante_foto" widget="image"
+                                   invisible="cobro_estado not in ('falta', 'parcial', 'transferencia') and not comprobante_foto"
+                                   readonly="transferencia_estado"/>
+                            <field name="transferencia_estado" invisible="not transferencia_estado"/>
+                            <field name="transferencia_importe" invisible="not transferencia_estado"/>
+                            <field name="transferencia_operacion" invisible="not transferencia_operacion"/>
+                            <field name="transferencia_control" invisible="not transferencia_control"/>
                             <field name="motivo_no_cobro" invisible="cobro_estado not in ('falta', 'no_cobro')"
                                    readonly="cobro_estado != 'falta'"/>
                         </group>

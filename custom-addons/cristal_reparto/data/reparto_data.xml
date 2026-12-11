@@ -18,6 +18,16 @@
         <field name="nextcall">2026-12-11 09:00:00</field>
         <field name="active" eval="False"/>
     </record>
+    <record id="cron_reparto_transferencias" model="ir.cron">
+        <field name="name">Reparto: confirmar transferencias con la factura pagada (cada hora)</field>
+        <field name="model_id" ref="model_cristal_reparto_parada"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_verificar_transferencias()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+        <field name="active" eval="False"/>
+    </record>
+
     <record id="cron_reparto_controlar" model="ir.cron">
         <field name="name">Reparto: control de desvíos y movimientos (cada 10 min)</field>
         <field name="model_id" ref="model_cristal_reparto_alerta"/>

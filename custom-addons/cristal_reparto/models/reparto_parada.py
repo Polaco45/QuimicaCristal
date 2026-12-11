@@ -101,6 +101,7 @@ class RepartoParada(models.Model):
         ('cobrado', 'Cobrado'),
         ('parcial', 'Cobró una parte'),
         ('no_cobro', 'No cobró'),
+        ('transferencia', 'Transferencia a verificar'),
     ], string="Cobro", compute='_compute_cobro_estado', store=True)
     motivo_no_cobro = fields.Selection(MOTIVOS, string="Por qué no cobró", copy=False)
     es_la_proxima = fields.Boolean(string="Próxima parada", compute='_compute_es_la_proxima')
@@ -112,20 +113,39 @@ class RepartoParada(models.Model):
     importe_combustible = fields.Monetary(string="Importe del ticket", readonly=True, copy=False)
     odometro = fields.Float(string="Odómetro (km)", digits=(10, 0), readonly=True, copy=False)
     lectura_a_revisar = fields.Boolean(string="Lectura a revisar", readonly=True, copy=False)
+    # Transferencia: el repartidor no la cobra, pero tiene que sacarle foto al
+    # comprobante (Joaco, 11/12/2026). Odoo lee el comprobante y lo controla; el
+    # cobro se da por hecho recién cuando la factura figura pagada.
+    comprobante_foto = fields.Image(string="Foto del comprobante", max_width=1600, max_height=1600,
+                                    copy=False)
+    transferencia_estado = fields.Selection([
+        ('a_verificar', 'A verificar'),
+        ('confirmada', 'Confirmada'),
+        ('no_aparecio', 'No apareció'),
+    ], string="Transferencia", readonly=True, copy=False)
+    transferencia_importe = fields.Monetary(string="Importe del comprobante", readonly=True, copy=False)
+    transferencia_operacion = fields.Char(string="N° de operación", readonly=True, copy=False, index=True)
+    transferencia_fecha = fields.Date(string="Fecha del comprobante", readonly=True, copy=False)
+    transferencia_control = fields.Text(string="Control del comprobante", readonly=True, copy=False)
 
-    @api.depends('state', 'importe_a_cobrar', 'cobrado', 'motivo_no_cobro', 'tipo')
+    @api.depends('state', 'importe_a_cobrar', 'cobrado', 'motivo_no_cobro', 'tipo',
+                 'transferencia_estado', 'transferencia_importe')
     def _compute_cobro_estado(self):
         for p in self:
+            pagado = p.cobrado + (p.transferencia_importe if p.transferencia_estado == 'confirmada' else 0.0)
             if p.tipo == 'combustible' or p.importe_a_cobrar <= 0:
                 p.cobro_estado = 'no_aplica'
-            elif p.cobrado >= p.importe_a_cobrar - 0.01:
+            elif p.transferencia_estado == 'a_verificar':
+                p.cobro_estado = 'transferencia'
+            elif pagado >= p.importe_a_cobrar - 0.01:
                 p.cobro_estado = 'cobrado'
-            elif p.cobrado > 0:
+            elif pagado > 0:
                 p.cobro_estado = 'parcial'
-            elif p.motivo_no_cobro or p.state == 'no_hecha':
+            elif p.motivo_no_cobro or p.state == 'no_hecha' or p.transferencia_estado == 'no_aparecio':
                 p.cobro_estado = 'no_cobro'
             else:
                 p.cobro_estado = 'falta'
+
 
     @api.depends('state', 'sequence', 'recorrido_id.parada_ids.state', 'recorrido_id.state')
     def _compute_es_la_proxima(self):
@@ -510,6 +530,105 @@ class RepartoParada(models.Model):
             if p.tipo == 'cobro':
                 p.motivo = p.motivo_no_cobro
                 p.action_no_hecha()
+        return True
+
+    # ─────────── Transferencia con foto del comprobante ───────────
+    def action_transferencia(self):
+        """«Pagó por transferencia»: pide la foto del comprobante, la lee y la
+        controla. No traba la parada siguiente: queda «Transferencia a
+        verificar» hasta que la factura figure pagada (ver
+        _verificar_transferencias). Lo que no cierra queda anotado en
+        «Control del comprobante» para quien valida los cobros."""
+        from ..services import lector_fotos
+        for p in self:
+            if p.tipo == 'combustible' or p.cobro_estado not in ('falta', 'parcial'):
+                raise UserError(_("Esta parada no tiene un cobro pendiente."))
+            if not p.comprobante_foto:
+                raise UserError(_("Sacale una foto al comprobante de la transferencia (la pantalla del "
+                                  "celular del cliente sirve) y después tocá «Pagó por transferencia»."))
+            leido = lector_fotos.leer_comprobante(p)
+            if leido is not None and not leido.get('legible'):
+                raise UserError(_("El comprobante no se lee. Sacale otra foto, derecha y sin reflejo, "
+                                  "donde se vean el importe y el número de operación."))
+            avisos = []
+            vals = {'transferencia_estado': 'a_verificar'}
+            if leido is None:
+                avisos.append(_("No se pudo leer el comprobante: revisarlo a mano."))
+            else:
+                vals.update({'transferencia_importe': leido['importe'],
+                             'transferencia_operacion': leido['operacion'] or False})
+                try:
+                    vals['transferencia_fecha'] = fields.Date.to_date(leido['fecha']) if leido['fecha'] else False
+                except ValueError:
+                    vals['transferencia_fecha'] = False
+                avisos += p._controlar_comprobante(leido, vals.get('transferencia_fecha'))
+            vals['transferencia_control'] = '\n'.join(avisos) or _("Sin observaciones.")
+            p.write(vals)
+            if p.recorrido_id and avisos:
+                p.recorrido_id.message_post(body=_("Transferencia de %s a revisar: %s")
+                                            % (p.partner_id.display_name, ' '.join(avisos)))
+            if p.tipo == 'cobro':
+                p._marcar_hecha()
+        return True
+
+    def _controlar_comprobante(self, leido, fecha):
+        """Lo que no cierra del comprobante (lista de textos; vacía = todo bien)."""
+        self.ensure_one()
+        avisos = []
+        falta = self.importe_a_cobrar - self.cobrado
+        if leido['importe'] <= 0:
+            avisos.append(_("No se lee el importe."))
+        elif abs(leido['importe'] - falta) > max(1.0, falta * 0.01):
+            avisos.append(_("El comprobante dice $ %s y había que cobrar $ %s.")
+                          % ('{:,.2f}'.format(leido['importe']), '{:,.2f}'.format(falta)))
+        if not leido['operacion']:
+            avisos.append(_("No se lee el número de operación."))
+        else:
+            otra = self.sudo().search([('transferencia_operacion', '=', leido['operacion']),
+                                       ('id', '!=', self.id)], limit=1)
+            if otra:
+                avisos.append(_("Comprobante REPETIDO: la operación %s ya se usó en %s (%s).")
+                              % (leido['operacion'], otra.partner_id.display_name,
+                                 otra.recorrido_id.name or _("sin recorrido")))
+        hoy = fields.Date.context_today(self)
+        if not fecha:
+            avisos.append(_("No se lee la fecha."))
+        elif fecha > hoy or (hoy - fecha).days > 3:
+            avisos.append(_("La fecha del comprobante (%s) no es de estos días.") % fecha.strftime('%d/%m/%Y'))
+        destinos = [x.strip().lower() for x in (self.env['ir.config_parameter'].sudo().get_param(
+            'cristal_reparto.transferencia_destino') or '').split(',') if x.strip()]
+        if destinos and not any(d in (leido['destino'] or '').lower() for d in destinos):
+            avisos.append(_("No figura que la plata vaya a la cuenta de la empresa (destino: %s).")
+                          % (leido['destino'] or _("no se lee")))
+        return avisos
+
+    def _verificar_transferencias(self):
+        """Confirma las transferencias de entregas cuyas facturas ya figuran
+        pagadas. Las de visitas de cobro (sin factura propia) las confirma a
+        mano quien valida los cobros."""
+        for p in self.filtered(lambda x: x.transferencia_estado == 'a_verificar' and x.picking_id.sale_id):
+            facturas = p.picking_id.sale_id.invoice_ids.filtered(
+                lambda m: m.state == 'posted' and m.move_type == 'out_invoice')
+            if facturas and all(m.payment_state in ('paid', 'in_payment') for m in facturas):
+                p.transferencia_estado = 'confirmada'
+
+    @api.model
+    def _cron_verificar_transferencias(self):
+        self.search([('transferencia_estado', '=', 'a_verificar')])._verificar_transferencias()
+
+    def action_confirmar_transferencia(self):
+        self.filtered(lambda x: x.transferencia_estado == 'a_verificar').write(
+            {'transferencia_estado': 'confirmada'})
+        return True
+
+    def action_transferencia_no_aparecio(self):
+        """La plata no entró: queda como no cobrado (y, si es una visita de
+        cobro, vuelve a «Cobros a validar» como cualquier cobro no hecho)."""
+        for p in self.filtered(lambda x: x.transferencia_estado == 'a_verificar'):
+            p.transferencia_estado = 'no_aparecio'
+            if p.recorrido_id:
+                p.recorrido_id.message_post(body=_("La transferencia de %s no apareció en el banco.")
+                                            % p.partner_id.display_name)
         return True
 
     def action_combustible_listo(self):
