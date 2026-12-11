@@ -9,7 +9,7 @@ de cristal_ruteo (georef) ubicó bien solo el 59 %. Fallaba por dos motivos:
 
 Acá: se limpia la dirección, se busca en georef Y en OpenStreetMap
 (Nominatim), y solo se da por «Ubicado» cuando la dirección aparece con su
-número y, si aparece en los dos, los dos coinciden. Si no coinciden, o solo se
+número EN LOS DOS mapas y los dos coinciden (y es la misma calle). Si no coinciden, si lo encontró uno solo, o solo se
 encontró la calle, queda «Revisar». La ubicación definitiva la da el GPS del
 reparto al entregar (ver reparto_parada._aprender_ubicacion).
 
@@ -267,8 +267,11 @@ def buscar(partner):
     if geo_g or geo_n:
         g = geo_g or geo_n
         fuente = 'georef' if geo_g else 'OpenStreetMap'
-        return {'lat': g[0], 'lon': g[1], 'estado': 'ok',
-                'mensaje': "Ubicado con %s (un solo mapa: lo confirma el GPS en la primera entrega). %s"
+        # Un solo mapa NO alcanza (control contra Google Maps, 11/12/2026: de 5 ubicados con
+        # un solo mapa, uno estaba a 3 km). Se usa para ordenar, pero queda «Revisar»
+        # hasta que el GPS del reparto lo confirme en la primera entrega.
+        return {'lat': g[0], 'lon': g[1], 'estado': 'review',
+                'mensaje': "Revisar: lo encontró un solo mapa (%s); lo confirma el GPS en la primera entrega. %s"
                            % (fuente, g[2])}
     if aprox:
         return {'lat': aprox[0], 'lon': aprox[1], 'estado': 'review', 'mensaje': "Revisar: " + aprox[2]}
