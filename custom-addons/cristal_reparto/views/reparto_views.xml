@@ -442,4 +442,15 @@
               action="action_reparto_alerta" sequence="40" groups="cristal_reparto.group_reparto_cobros"/>
     <menuitem id="menu_reparto_celulares" name="Celulares" parent="menu_reparto_root"
               action="action_reparto_celular" sequence="90" groups="cristal_reparto.group_reparto_deposito"/>
+
+    <!-- Ubicación masiva para el reparto (lista de contactos → Acción) -->
+    <record id="action_server_reparto_ubicar" model="ir.actions.server">
+        <field name="name">Ubicar para el reparto</field>
+        <field name="model_id" ref="base.model_res_partner"/>
+        <field name="binding_model_id" ref="base.model_res_partner"/>
+        <field name="binding_view_types">list,form</field>
+        <field name="group_ids" eval="[(4, ref('cristal_reparto.group_reparto_cobros'))]"/>
+        <field name="state">code</field>
+        <field name="code">records.action_reparto_ubicar()</field>
+    </record>
 </odoo>

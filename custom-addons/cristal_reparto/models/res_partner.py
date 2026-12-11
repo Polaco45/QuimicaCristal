@@ -191,3 +191,22 @@ class ResPartner(models.Model):
             detalle.setdefault('prueba', []).append(
                 ('reparto', texto + " (reparto en modo prueba: el aviso sale igual)"))
         return detalle
+
+    # ─────────── Ubicar para el reparto (masivo) ───────────
+    def action_reparto_ubicar(self):
+        """Acción de la lista de contactos: ubica para el reparto a los elegidos
+        (mismo control cruzado que al armar el recorrido; ver services/geo.py).
+        Vuelve a buscar también a los que estaban «Revisar» o «No se pudo»,
+        salvo los que ubicó el GPS del reparto. Pensado para la ubicación
+        inicial de todos los clientes con envío, una sola vez."""
+        from . import reparto_parada
+        from ..services import geo
+        Parada = self.env['cristal.reparto.parada']
+        for d in self.sudo():
+            if (d.ruteo_geo_message or '').startswith(reparto_parada.MARCA_GPS):
+                continue
+            if d.partner_latitude and d.partner_longitude and d.ruteo_geo_status == 'ok' \
+                    and (d.ruteo_geo_message or '').startswith('Ubicado'):
+                continue
+            Parada._guardar_ubicacion(d, geo.buscar(d))
+        return True
