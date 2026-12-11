@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Cristal — Mi día',
-    'version': '18.0.0.4.0',
+    'version': '18.0.0.5.0',
     'summary': 'El día de trabajo de cada persona en una sola pantalla: reparto, '
                'fabricación, envasado y control, con Iniciar y Finalizar.',
     'description': """

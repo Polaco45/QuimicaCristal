@@ -270,6 +270,9 @@ class JornadaTarea(models.Model):
             if self.sudo().search_count([('production_id', '=', mo.id), ('fecha', '=', fecha),
                                          ('state', 'in', ('en_curso', 'hecha', 'no_hecha'))]):
                 continue
+            if self.sudo().search_count([('production_id', '=', mo.id), ('tipo', '=', 'cargar'),
+                                         ('state', 'in', ('en_curso', 'hecha'))]):
+                continue  # ya se cargó otro día (adelantada)
             dias = self._dias_dura(mo.product_id)
             nombre = mo.product_id.display_name
             litros = self._litros(mo)
@@ -365,12 +368,68 @@ class JornadaTarea(models.Model):
         libres = pd.minutos_libres(tramos, puestas, desde=desde)
         if libres < pd.MIN_HUECO:
             return self.browse()
+        # Primero: adelantar un líquido del próximo día de planta, si su
+        # tanque está vacío (Sergio, 11/12/2026). Después, lavar bidones.
+        adelantadas = self._adelantar_liquidos(user, fecha, libres)
+        if adelantadas:
+            self._poner_horas(user, fecha, desde=desde)
+            libres -= sum(adelantadas.filtered(lambda x: x.user_id == user).mapped('minutos_previstos'))
+            if libres < pd.MIN_HUECO:
+                return adelantadas
         t = self.sudo().create({
             'name': _("Lavar bidones de 5 y 10 L devueltos (rato libre)"), 'fecha': fecha, 'user_id': user.id,
             'tipo': 'lavar_bidones', 'secuencia': 950, 'minutos_previstos': min(libres, pd.MIN_RELLENO_MAX),
             'automatica': True, 'relleno': True, 'dia_original': fecha})
         self._poner_horas(user, fecha, desde=desde)
-        return t
+        return t | adelantadas
+
+    @api.model
+    def _adelantar_liquidos(self, user, fecha, libres, maximo=2):
+        """Trae a hoy la fabricación de líquidos del próximo día de planta
+        cuando sobra tiempo y el tanque de destino está vacío. En activo
+        mueve la fecha de la orden; en prueba solo lo muestra."""
+        if fecha.weekday() == 3:
+            return self.browse()
+        deposito = self._deposito() or user
+        sig = pd.proximo_dia_de_trabajo(fecha, self._no_se_trabaja(), sin_jueves=True)
+        costo = self._min('preparar_mp', pd.MIN_PREPARAR_MP_LIQUIDO) + pd.MIN_LAVAR_TANQUE + pd.MIN_CARGAR_TANQUE
+        nuevas, hechas = self.browse(), 0
+        for mo in self._ordenes_del_dia(sig).sorted(lambda m: (self._dias_dura(m.product_id), m.id)):
+            if hechas >= maximo or libres < costo:
+                break
+            if mo.picking_type_id.id in (TIPO_ENVASADO, TIPO_LAVADO) or mo.location_dest_id.id == UBIC_MEZCLADOR:
+                continue
+            if self.sudo().search_count([('production_id', '=', mo.id), ('state', '!=', 'pasada')]):
+                continue
+            if mo.location_dest_id.usage == 'internal' and 'Tanques' in (mo.location_dest_id.complete_name or '') \
+                    and self.env['stock.quant'].sudo().search_count([
+                        ('location_id', '=', mo.location_dest_id.id), ('quantity', '>', 0)]):
+                continue  # el tanque todavía tiene producto
+            base = dict(fecha=fecha, automatica=True, dia_original=sig, production_id=mo.id,
+                        urgencia=self._dias_dura(mo.product_id), nota=_("Adelantada del %s") % sig.strftime('%d/%m'))
+            nombre = mo.product_id.display_name
+            prep = self.sudo().create(dict(base, user_id=user.id, tipo='preparar_mp', secuencia=900,
+                name=_("Preparar materia prima · %s · %s") % (nombre, mo.name),
+                minutos_previstos=self._min('preparar_mp', pd.MIN_PREPARAR_MP_LIQUIDO)))
+            ctrl = self.sudo().create(dict(base, user_id=deposito.id, tipo='control_mp', secuencia=901,
+                name=_("Controlar materia prima · %s · %s") % (nombre, mo.name),
+                minutos_previstos=pd.MIN_CONTROL_MP, depende_de_id=prep.id, sin_horario=deposito != user))
+            lavar = self.sudo().create(dict(base, user_id=user.id, tipo='lavar_tanque', secuencia=902,
+                name=_("Lavar el tanque antes de cargar · %s") % mo.name,
+                minutos_previstos=pd.MIN_LAVAR_TANQUE, depende_de_id=ctrl.id))
+            carga = self.sudo().create(dict(base, user_id=user.id, tipo='cargar', secuencia=903,
+                name=_("Cargar el tanque y dejar mezclando · %s · %s") % (nombre, mo.name),
+                minutos_previstos=pd.MIN_CARGAR_TANQUE, depende_de_id=lavar.id))
+            nuevas |= prep | ctrl | lavar | carga
+            if self._modo() == 'activo' and mo.state in ('confirmed', 'progress') and mo.date_start:
+                local = mo.date_start.replace(tzinfo=pytz.utc).astimezone(TZ)
+                nueva = TZ.localize(datetime.datetime.combine(fecha, local.time().replace(tzinfo=None)))
+                mo.sudo().write({'date_start': nueva.astimezone(pytz.utc).replace(tzinfo=None)})
+                mo.sudo().message_post(body=_("Mi día: adelantada al %s porque sobraba tiempo y el tanque estaba vacío.")
+                                       % fecha.strftime('%d/%m'))
+            libres -= costo
+            hechas += 1
+        return nuevas
 
     # ─────────── Horas ───────────
     @api.model
