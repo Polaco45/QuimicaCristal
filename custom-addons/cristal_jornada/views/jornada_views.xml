@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_jornada_tarea_kanban" model="ir.ui.view">
+        <field name="name">cristal.jornada.tarea.kanban</field>
+        <field name="model">cristal.jornada.tarea</field>
+        <field name="arch" type="xml">
+            <kanban default_order="hora_prevista, secuencia, id" create="0" group_create="0" class="o_kanban_mobile">
+                <field name="state"/>
+                <field name="puede_iniciar"/>
+                <field name="excede"/>
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex justify-content-between">
+                            <strong>
+                                <field name="hora_prevista" widget="float_time"/> a
+                                <field name="hora_fin_prevista" widget="float_time"/>
+                            </strong>
+                            <field name="state" widget="badge"
+                                   decoration-info="state == 'en_curso'" decoration-success="state == 'hecha'"
+                                   decoration-danger="state == 'no_hecha'" decoration-muted="state == 'pendiente'"/>
+                        </div>
+                        <div class="fs-4 my-1"><field name="name"/></div>
+                        <div class="text-muted">
+                            Tiempo previsto: <field name="minutos_previstos"/> min
+                            <t t-if="record.state.raw_value == 'hecha'"> · tardó <field name="minutos_reales"/> min</t>
+                        </div>
+                        <div t-if="record.excede.raw_value" class="text-danger">
+                            No entra en el horario: sobran <field name="excede"/> min
+                        </div>
+                        <div t-if="record.state.raw_value == 'pendiente' and !record.puede_iniciar.raw_value" class="text-warning">
+                            Espera a: <field name="depende_de_id"/>
+                        </div>
+                        <div class="d-flex gap-2 mt-2">
+                            <button name="action_iniciar" type="object" class="btn btn-primary btn-lg flex-fill"
+                                    invisible="not puede_iniciar">Iniciar</button>
+                            <button name="action_finalizar" type="object" class="btn btn-success btn-lg flex-fill"
+                                    invisible="state != 'en_curso'">Finalizar</button>
+                            <button name="action_no_se_hizo" type="object" class="btn btn-outline-secondary"
+                                    invisible="state not in ('pendiente', 'en_curso')">No se hizo</button>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="view_jornada_tarea_list" model="ir.ui.view">
+        <field name="name">cristal.jornada.tarea.list</field>
+        <field name="model">cristal.jornada.tarea</field>
+        <field name="arch" type="xml">
+            <list decoration-success="state == 'hecha'" decoration-danger="state == 'no_hecha'"
+                  decoration-info="state == 'en_curso'" decoration-muted="state == 'pasada'">
+                <field name="fecha"/>
+                <field name="user_id"/>
+                <field name="hora_prevista" widget="float_time"/>
+                <field name="hora_fin_prevista" widget="float_time"/>
+                <field name="name"/>
+                <field name="minutos_previstos" sum="Previsto"/>
+                <field name="minutos_reales" sum="Real"/>
+                <field name="state" widget="badge"/>
+                <field name="motivo" optional="show"/>
+                <field name="motivo_texto" optional="show"/>
+                <field name="urgencia" optional="hide"/>
+                <button name="action_iniciar" type="object" string="Iniciar" class="btn-primary" invisible="not puede_iniciar"/>
+                <button name="action_finalizar" type="object" string="Finalizar" class="btn-success" invisible="state != 'en_curso'"/>
+                <field name="puede_iniciar" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_jornada_tarea_form" model="ir.ui.view">
+        <field name="name">cristal.jornada.tarea.form</field>
+        <field name="model">cristal.jornada.tarea</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_iniciar" type="object" string="Iniciar" class="btn-primary" invisible="not puede_iniciar"/>
+                    <button name="action_finalizar" type="object" string="Finalizar" class="btn-success" invisible="state != 'en_curso'"/>
+                    <button name="action_no_se_hizo" type="object" string="No se hizo" invisible="state not in ('pendiente', 'en_curso')"/>
+                    <field name="state" widget="statusbar" statusbar_visible="pendiente,en_curso,hecha"/>
+                </header>
+                <sheet>
+                    <field name="puede_iniciar" invisible="1"/>
+                    <group>
+                        <group>
+                            <field name="name" readonly="automatica"/>
+                            <field name="tipo" readonly="automatica"/>
+                            <field name="user_id" readonly="automatica"/>
+                            <field name="fecha" readonly="automatica"/>
+                            <field name="minutos_previstos"/>
+                            <field name="automatica" invisible="1"/>
+                        </group>
+                        <group>
+                            <field name="hora_prevista" widget="float_time"/>
+                            <field name="hora_fin_prevista" widget="float_time"/>
+                            <field name="inicio"/>
+                            <field name="fin"/>
+                            <field name="minutos_reales"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="production_id" readonly="1" invisible="not production_id"/>
+                        <field name="recorrido_id" readonly="1" invisible="not recorrido_id"/>
+                        <field name="picking_id" readonly="1" invisible="not picking_id"/>
+                        <field name="depende_de_id" readonly="1" invisible="not depende_de_id"/>
+                        <field name="motivo" invisible="state != 'no_hecha'"/>
+                        <field name="motivo_texto" invisible="state != 'no_hecha'"/>
+                        <field name="nota"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_jornada_tarea_motivo" model="ir.ui.view">
+        <field name="name">cristal.jornada.tarea.motivo</field>
+        <field name="model">cristal.jornada.tarea</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <form>
+                <group>
+                    <field name="name" readonly="1"/>
+                    <field name="motivo" widget="radio" required="1"/>
+                    <field name="motivo_texto" required="motivo == 'otro'" placeholder="Qué pasó"/>
+                </group>
+                <footer>
+                    <button name="action_confirmar_no_hecha" type="object" string="Guardar" class="btn-primary"/>
+                    <button special="cancel" string="Volver"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_jornada_tarea_search" model="ir.ui.view">
+        <field name="name">cristal.jornada.tarea.search</field>
+        <field name="model">cristal.jornada.tarea</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="user_id"/>
+                <filter name="hoy" string="Hoy" domain="[('fecha', '=', context_today().strftime('%Y-%m-%d'))]"/>
+                <filter name="sin_hacer" string="No se hicieron" domain="[('state', 'in', ('no_hecha', 'pasada'))]"/>
+                <group>
+                    <filter name="por_persona" string="Persona" context="{'group_by': 'user_id'}"/>
+                    <filter name="por_dia" string="Día" context="{'group_by': 'fecha:day'}"/>
+                    <filter name="por_tipo" string="Tipo" context="{'group_by': 'tipo'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_jornada_mi_dia" model="ir.actions.server">
+        <field name="name">Mi día</field>
+        <field name="model_id" ref="model_cristal_jornada_tarea"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_mi_dia()</field>
+    </record>
+    <record id="action_jornada_cerrar" model="ir.actions.server">
+        <field name="name">Cerrar mi día</field>
+        <field name="model_id" ref="model_cristal_jornada_tarea"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_cerrar_mi_dia()</field>
+    </record>
+    <record id="action_jornada_todos" model="ir.actions.act_window">
+        <field name="name">El día de todos</field>
+        <field name="res_model">cristal.jornada.tarea</field>
+        <field name="view_mode">list,kanban,form</field>
+        <field name="context">{'search_default_hoy': 1, 'search_default_por_persona': 1}</field>
+    </record>
+    <record id="action_jornada_rearmar" model="ir.actions.server">
+        <field name="name">Rearmar el día de hoy</field>
+        <field name="model_id" ref="model_cristal_jornada_tarea"/>
+        <field name="state">code</field>
+        <field name="code">model.armar_dia()
+action = env.ref('cristal_jornada.action_jornada_todos').read()[0]</field>
+    </record>
+    <record id="action_jornada_cierre" model="ir.actions.act_window">
+        <field name="name">Cierres del día</field>
+        <field name="res_model">cristal.jornada.cierre</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <record id="view_jornada_cierre_list" model="ir.ui.view">
+        <field name="name">cristal.jornada.cierre.list</field>
+        <field name="model">cristal.jornada.cierre</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0">
+                <field name="fecha"/>
+                <field name="user_id"/>
+                <field name="cerrado_el"/>
+                <field name="hechas"/>
+                <field name="no_hechas"/>
+                <field name="sin_cerrar"/>
+                <field name="pasadas"/>
+                <field name="texto"/>
+            </list>
+        </field>
+    </record>
+
+    <menuitem id="menu_jornada_root" name="Mi día" sequence="44"
+              groups="group_jornada_persona" action="action_jornada_mi_dia"/>
+    <menuitem id="menu_jornada_mi_dia" name="Mi día" parent="menu_jornada_root"
+              action="action_jornada_mi_dia" sequence="1"/>
+    <menuitem id="menu_jornada_cerrar" name="Cerrar mi día" parent="menu_jornada_root"
+              action="action_jornada_cerrar" sequence="2"/>
+    <menuitem id="menu_jornada_todos" name="El día de todos" parent="menu_jornada_root"
+              action="action_jornada_todos" sequence="10" groups="group_jornada_control"/>
+    <menuitem id="menu_jornada_rearmar" name="Rearmar hoy" parent="menu_jornada_root"
+              action="action_jornada_rearmar" sequence="11" groups="group_jornada_control"/>
+    <menuitem id="menu_jornada_cierres" name="Cierres del día" parent="menu_jornada_root"
+              action="action_jornada_cierre" sequence="12" groups="group_jornada_control"/>
+</odoo>
