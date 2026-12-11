@@ -17,6 +17,7 @@ TIPO_FABRICACION = 9
 TIPO_ENVASADO = 63
 TIPO_LAVADO = 64
 TIPO_PICK = 3
+UBIC_MEZCLADOR = 67  # SM/Depósito/Tanques/Tanque mezclador 1.000 L (viscosos)
 
 TIPOS = [
     ('reparto', 'Reparto'),
@@ -87,6 +88,8 @@ class JornadaTarea(models.Model):
     puede_iniciar = fields.Boolean(compute='_compute_puede_iniciar')
     sin_horario = fields.Boolean(string="Sin horario", readonly=True,
                                  help="Tarea del depósito: se hace en los ratos libres del mostrador, en el orden de la lista.")
+    relleno = fields.Boolean(string="Para un rato libre", readonly=True,
+                             help="Se hace si queda tiempo. Si no se hace, no pide motivo.")
     ahora = fields.Boolean(string="Te están esperando", readonly=True,
                            help="El paso anterior ya está finalizado y el otro espera este para seguir.")
 
@@ -291,8 +294,11 @@ class JornadaTarea(models.Model):
             else:
                 if es_jueves:
                     continue
+                # Viscoso (mezclador): 20 + 10 minutos. Líquido: 10 + 10, se
+                # mezcla rápido y se puede hacer en un rato libre, en otro tanque.
+                viscoso = mo.location_dest_id.id == UBIC_MEZCLADOR
                 prep = crear(operario, 'preparar_mp', _("Preparar materia prima · %s · %s") % (nombre, mo.name),
-                             pd.MIN_PREPARAR_MP, sec, **comun)
+                             pd.MIN_PREPARAR_MP if viscoso else pd.MIN_PREPARAR_MP_LIQUIDO, sec, **comun)
                 ctrl = crear(deposito, 'control_mp', _("Controlar materia prima · %s · %s") % (nombre, mo.name),
                              pd.MIN_CONTROL_MP, sec + 1, depende_de_id=prep.id, **comun)
                 lavar = crear(operario, 'lavar_tanque', _("Lavar el tanque antes de cargar · %s") % mo.name,
@@ -340,7 +346,31 @@ class JornadaTarea(models.Model):
 
         for user in nuevas.mapped('user_id'):
             self._poner_horas(user, fecha)
+        nuevas |= self._llenar_huecos(operario, fecha)
         return nuevas
+
+    @api.model
+    def _llenar_huecos(self, user, fecha, desde=0):
+        """Si a la persona le queda un rato sin tarea, se le programa lavar
+        los bidones de 5 y 10 L devueltos (se reutilizan con tapa nueva;
+        Sergio, 11/12/2026). Es tarea de rato libre: no pide motivo."""
+        tramos = pd.bloques(fecha, self._no_se_trabaja())
+        if not tramos or self.sudo().search_count([('user_id', '=', user.id), ('fecha', '=', fecha),
+                                                   ('relleno', '=', True), ('state', '=', 'pendiente')]):
+            return self.browse()
+        puestas = [{'inicio': int(round(t.hora_prevista * 60)), 'fin': int(round(t.hora_fin_prevista * 60))}
+                   for t in self.sudo().search([('user_id', '=', user.id), ('fecha', '=', fecha),
+                                                ('state', 'in', ('pendiente', 'en_curso')),
+                                                ('sin_horario', '=', False)])]
+        libres = pd.minutos_libres(tramos, puestas, desde=desde)
+        if libres < pd.MIN_HUECO:
+            return self.browse()
+        t = self.sudo().create({
+            'name': _("Lavar bidones de 5 y 10 L devueltos (rato libre)"), 'fecha': fecha, 'user_id': user.id,
+            'tipo': 'lavar_bidones', 'secuencia': 950, 'minutos_previstos': min(libres, pd.MIN_RELLENO_MAX),
+            'automatica': True, 'relleno': True, 'dia_original': fecha})
+        self._poner_horas(user, fecha, desde=desde)
+        return t
 
     # ─────────── Horas ───────────
     @api.model
@@ -386,6 +416,8 @@ class JornadaTarea(models.Model):
             pasan_t |= self.sudo().search([('fecha', '=', fecha), ('state', '=', 'pendiente'),
                                            ('production_id', 'in', ordenes.ids),
                                            ('tipo', 'not in', ('etiquetar', 'viscosidad'))])
+        pasan_t.filtered('relleno').unlink()
+        pasan_t = pasan_t.exists()
         pasan_t._pasar_al_dia_siguiente()
         return pasan_t
 
@@ -512,6 +544,9 @@ class JornadaTarea(models.Model):
         hoy = self._hoy()
         abiertas = self.search([('user_id', '=', self.env.uid), ('fecha', '=', hoy),
                                 ('state', 'in', ('pendiente', 'en_curso'))])
+        sobra = abiertas.filtered(lambda t: t.relleno and t.state == 'pendiente')
+        sobra.sudo().write({'state': 'pasada', 'nota': _("No hubo rato libre")})
+        abiertas -= sobra
         if abiertas:
             raise UserError(_("Quedan %d tareas sin cerrar. Finalizá cada una o marcá «No se hizo» con el motivo:\n%s") % (
                 len(abiertas), '\n'.join('· ' + n for n in abiertas.mapped('name'))))

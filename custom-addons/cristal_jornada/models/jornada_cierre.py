@@ -22,7 +22,8 @@ class JornadaCierre(models.Model):
     @api.model
     def _resumen(self, user, fecha):
         Tarea = self.env['cristal.jornada.tarea'].sudo()
-        ts = Tarea.search([('user_id', '=', user.id), ('fecha', '=', fecha)])
+        ts = Tarea.search([('user_id', '=', user.id), ('fecha', '=', fecha), ('relleno', '=', False)])
+        ts |= Tarea.search([('user_id', '=', user.id), ('fecha', '=', fecha), ('relleno', '=', True), ('state', '=', 'hecha')])
         motivos = dict(Tarea._fields['motivo'].selection)
         hechas = ts.filtered(lambda t: t.state == 'hecha')
         no = ts.filtered(lambda t: t.state == 'no_hecha')

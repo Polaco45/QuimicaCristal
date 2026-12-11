@@ -24,6 +24,11 @@ MIN_CONTAR_CERRAR = 15
 MIN_LAVAR_TANQUE = 10
 MIN_LAVAR_BIDON = 2
 MIN_ACOMODAR = 10
+# Líquidos (no viscosos): cargar el agua y la materia prima lleva 15 a 20
+# minutos en total y se mezcla rápido (Sergio, 11/12/2026).
+MIN_PREPARAR_MP_LIQUIDO = 10
+MIN_HUECO = 15          # un rato libre más corto que esto no se programa
+MIN_RELLENO_MAX = 60    # tope de una tarea de rato libre
 MIN_ETIQUETAR_POR_100_L = 10
 MIN_PREPARAR_PEDIDO = 5
 MIN_CONTROL_CARGA = 15
@@ -140,6 +145,14 @@ def _restar(libres, usados):
             partes = nuevas
         out.extend(partes)
     return out
+
+
+def minutos_libres(tramos, puestas, desde=0):
+    """Minutos de la jornada que quedaron sin tarea (aprox.: lo que dura la
+    jornada desde 'desde' menos lo programado que entra)."""
+    total = sum(b - a for a, b in _recortar(tramos, desde))
+    usado = sum(max(0, (p['fin'] - p['inicio'])) for p in puestas)
+    return max(0, total - usado)
 
 
 def proximo_dia_de_trabajo(fecha, no_se_trabaja=(), sin_jueves=False):

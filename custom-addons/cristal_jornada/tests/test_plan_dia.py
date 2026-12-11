@@ -72,6 +72,10 @@ class TestPlanDia(unittest.TestCase):
         self.assertEqual((d['envasar']['inicio'], d['envasar']['fin']), (750, 1110))
         self.assertEqual(pasan, ['envasar2'])
 
+    def test_minutos_libres(self):
+        puestas, _ = pd.armar(pd.bloques(VIERNES), [t('reparto', 144, fija=True), t('cargar', 10, entera=True)])
+        self.assertEqual(pd.minutos_libres(pd.bloques(VIERNES), puestas), 480 - 154)
+
     def test_no_antes(self):
         puestas, _ = pd.armar(pd.bloques(VIERNES), [t('cargar', 10, entera=True, no_antes=600)])
         self.assertEqual(puestas[0]['inicio'], 600)

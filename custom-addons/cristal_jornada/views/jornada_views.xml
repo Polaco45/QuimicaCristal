@@ -10,6 +10,7 @@
                 <field name="excede"/>
                 <field name="sin_horario"/>
                 <field name="ahora"/>
+                <field name="relleno"/>
                 <templates>
                     <t t-name="card">
                         <div class="d-flex justify-content-between">
@@ -28,6 +29,7 @@
                             Tiempo previsto: <field name="minutos_previstos"/> min
                             <t t-if="record.state.raw_value == 'hecha'"> · tardó <field name="minutos_reales"/> min</t>
                         </div>
+                        <div t-if="record.relleno.raw_value" class="text-info">Para el rato libre: si no hay tiempo, no pasa nada</div>
                         <div t-if="record.excede.raw_value" class="text-danger">
                             No entra en el horario: sobran <field name="excede"/> min
                         </div>
