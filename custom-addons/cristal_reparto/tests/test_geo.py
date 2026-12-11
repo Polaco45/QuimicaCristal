@@ -42,7 +42,7 @@ class TestLimpiar(_Base):
 
     def test_esquina(self):
         s, num = geo.limpiar("Unión de los Argentinos 21 esq. Sobremonte (al lado de una peluquería)")
-        self.assertIn(" y ", s)
+        self.assertEqual(s, "Unión de los Argentinos 21")   # la altura manda; la esquina sobra
         self.assertTrue(num)
 
     def test_sin_altura(self):
@@ -50,6 +50,12 @@ class TestLimpiar(_Base):
         self.assertFalse(geo.limpiar("Calle 24 S/N, Av. Banda Sur (casa antigua al frente)")[1])
         self.assertFalse(geo.limpiar("Avda Marcelo T de Alvear. Parque Sarmiento")[1])
         self.assertTrue(geo.limpiar("Calle 9 650")[1])
+
+    def test_texto_despues_de_la_altura(self):
+        self.assertEqual(geo.limpiar("Guardias Nacionales 1380. Descargar por atrás")[0], "Guardias Nacionales 1380")
+        self.assertEqual(geo.limpiar("Losino 503 entre Gobernador Rodríguez y Mitre")[0], "Losino 503")
+        self.assertEqual(geo.limpiar("Edificio Alberdi 1240 (2C Oscar)")[0], "Alberdi 1240")
+        self.assertEqual(geo.limpiar("25 de Mayo 450 local 3")[0], "25 de Mayo 450")
 
     def test_departamento(self):
         self.assertEqual(geo.limpiar("Sobremonte 491 PB")[0], "Sobremonte 491")
@@ -68,6 +74,9 @@ class TestMismaCalle(_Base):
         self.assertTrue(geo.misma_calle("Sarmiento 1989", "SARMIENTO 1989, Río Cuarto, Córdoba"))
         self.assertTrue(geo.misma_calle("Gral Paz 1022", "GENERAL PAZ 1022, Río Cuarto"))
         self.assertTrue(geo.misma_calle("Sobremonte 1471", "Rafael de Sobremonte"))
+
+    def test_nombre_mas_corto_en_el_mapa(self):
+        self.assertTrue(geo.misma_calle("Manuel Belgrano 499", "BELGRANO 499, Río Cuarto, Córdoba"))
 
     def test_calle_numerada_no_es_otra(self):
         # El error real del 11/12/2026: «Calle 9» lo daban como «9 de Julio»

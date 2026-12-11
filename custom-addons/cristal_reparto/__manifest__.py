@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Cristal — Reparto',
-    'version': '18.0.1.5.0',
+    'version': '18.0.1.5.1',
     'summary': 'Una sola aplicación para el reparto: lista del día, hoja de ruta, '
                'entregas, cobros en la calle, recorrido por GPS y rendición.',
     'description': """

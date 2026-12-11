@@ -65,17 +65,37 @@ def limpiar(street):
     s = re.split(r'\s[-–]\s', s)[0]                       # «Calle 123 - portón verde»
     s = s.split(',')[0]                                   # «Calle 123, Barrio X, Ciudad»
     s = re.sub(r'(?i)\b(b[°º]|barrio)\s.*$', ' ', s)      # barrio al final
-    s = re.sub(r'(?i)\b(pb|dpto\.?|depto\.?|piso|local|edificio|casa|lote|mz\.?|manzana)\b.*$', ' ', s)
+    s = re.sub(r'(?i)^\s*(edificio|complejo)\s+', ' ', s)  # «Edificio Alberdi 1240»
     s = re.sub(r'(?i)\b(n[°º]|nro\.?|num\.?|numero)\s*', ' ', s)
     s = re.sub(r'(?i)\s+esq(\.|uina)?\s+', ' y ', s)      # esquina → intersección
     s = re.sub(r'(?i)\b(nte|norte|sud|sur|oeste|este)\.?(?=\s+\d)', ' ', s)  # «Tejerina Nte 502»
     s = re.sub(r'(?i)\bs\s*/\s*n\b', ' ', s)              # «S/N»: sin número
     s = re.sub(r'([A-Za-zÁÉÍÓÚáéíóúÑñ])(\d)', r'\1 \2', s)  # «Sarmiento1989»
+    s = re.sub(r'(\d)\.(?=\s|$)', r'\1', s)                 # «1380.» → «1380»
     s = re.sub(r'\s+', ' ', s).strip(' .,-')
+    s = _cortar_despues_de_la_altura(s)
     # Tiene altura si termina en un número y queda nombre de calle sin ese número
     # («Calle 24» no tiene altura: el 24 es el nombre). Una esquina también vale.
     tiene_numero = bool(' y ' in s.lower() or partir_altura(s)[1])
     return s, tiene_numero
+
+
+def _cortar_despues_de_la_altura(s):
+    """Corta lo que viene después de la altura: «Guardias Nacionales 1380
+    Descargar por atrás» → «Guardias Nacionales 1380»; «Losino 503 entre A y B»
+    → «Losino 503». La altura es el primer número que viene después de un
+    nombre de verdad (en «Calle 9 650» el 9 es el nombre y la altura es 650)."""
+    tokens = list(re.finditer(r'\S+', s))
+    hubo_nombre = False
+    for t in tokens:
+        palabra = _sin_acentos(t.group()).lower().strip('.,')
+        if palabra.isdigit():
+            if hubo_nombre:
+                return s[:t.end()].strip(' .,-')
+            hubo_nombre = True        # «Calle 9 …»: el 9 es parte del nombre
+        elif palabra and palabra not in GENERICAS and palabra != 'km':
+            hubo_nombre = True
+    return s
 
 
 ABREVIATURAS = [
@@ -153,6 +173,9 @@ def misma_calle(buscada, encontrada):
         # «Sobremonte» vs «Rafael de Sobremonte»: todas las palabras buscadas están, y no es solo un número
         pb, pe = set(b.split()), set(enc.split())
         if pb <= pe and any(not w.isdigit() for w in pb):
+            return True
+        # «Manuel Belgrano» vs «Belgrano»: el mapa la nombra más corta (con un apellido de verdad)
+        if pe <= pb and any(len(w) >= 5 and not w.isdigit() for w in pe):
             return True
     return False
 
