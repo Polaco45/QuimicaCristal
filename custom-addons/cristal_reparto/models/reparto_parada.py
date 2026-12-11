@@ -243,12 +243,19 @@ class RepartoParada(models.Model):
         if rec:
             sueltos.sudo().write({'recorrido_id': rec.id})
 
+    def _solo_carga_cobros(self):
+        """Va / No va los decide ventas o administración (grupo Carga cobros), no el depósito."""
+        if not self.env.su and not self.env.user.has_group('cristal_reparto.group_reparto_cobros'):
+            raise UserError(_("Validar cobros (Va / No va) es de ventas y administración."))
+
     def action_va(self):
+        self._solo_carga_cobros()
         self.write({'validacion': 'va', 'validado_por': self.env.uid})
         self._entrar_al_recorrido()
         return True
 
     def action_no_va(self):
+        self._solo_carga_cobros()
         for p in self:
             if p.state != 'pendiente':
                 raise UserError(_("Esta parada ya está resuelta."))

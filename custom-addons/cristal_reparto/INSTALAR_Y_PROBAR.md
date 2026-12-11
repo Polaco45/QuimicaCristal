@@ -69,7 +69,11 @@ App **Traccar Client** (gratis, Android). En la app:
 - Frecuencia 30 segundos, distancia 50 metros, guardar sin conexión: sí.
 - En Android: ubicación «Permitir siempre» y batería «Sin restricciones».
 
-En Odoo: Reparto → Celulares → nuevo, con el mismo identificador y el usuario
+En Odoo: el celular se da de alta solo con la primera señal (si la clave es la
+correcta) y queda «Pendiente de asignar»; a quien controla el reparto le llega
+una actividad. En Reparto → Celulares, elegí en «Lo lleva» el usuario de Adrián
+(hasta entonces no se guardan posiciones). También se puede cargar a mano antes,
+con el mismo identificador y el usuario
 de Adrián. Reparto → Movimientos del celular tiene que empezar a llenarse.
 
 Para los avisos de desvío, activar el proceso planificado

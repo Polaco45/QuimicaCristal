@@ -343,10 +343,11 @@
         <field name="name">cristal.reparto.celular.list</field>
         <field name="model">cristal.reparto.celular</field>
         <field name="arch" type="xml">
-            <list editable="bottom">
+            <list editable="bottom" decoration-warning="not user_id">
                 <field name="name"/>
                 <field name="identificador"/>
-                <field name="user_id"/>
+                <field name="user_id" placeholder="Pendiente de asignar"/>
+                <field name="activity_ids" widget="list_activity" optional="show"/>
                 <field name="ultima_senal"/>
                 <field name="active" widget="boolean_toggle"/>
             </list>
@@ -456,9 +457,9 @@
     <menuitem id="menu_reparto_cobros" name="Cobros a validar" parent="menu_reparto_root"
               action="action_reparto_cobro" sequence="20" groups="cristal_reparto.group_reparto_cobros"/>
     <menuitem id="menu_reparto_puntos" name="Movimientos del celular" parent="menu_reparto_root"
-              action="action_reparto_punto" sequence="30" groups="cristal_reparto.group_reparto_cobros"/>
+              action="action_reparto_punto" sequence="30" groups="cristal_reparto.group_reparto_cobros,cristal_reparto.group_reparto_deposito"/>
     <menuitem id="menu_reparto_alertas" name="Avisos de desvío" parent="menu_reparto_root"
-              action="action_reparto_alerta" sequence="40" groups="cristal_reparto.group_reparto_cobros"/>
+              action="action_reparto_alerta" sequence="40" groups="cristal_reparto.group_reparto_cobros,cristal_reparto.group_reparto_deposito"/>
     <menuitem id="menu_reparto_celulares" name="Celulares" parent="menu_reparto_root"
               action="action_reparto_celular" sequence="90" groups="cristal_reparto.group_reparto_deposito"/>
 

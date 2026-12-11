@@ -9,3 +9,6 @@ access_celular_admin,celular admin,model_cristal_reparto_celular,base.group_syst
 access_punto_admin,punto admin,model_cristal_reparto_punto,base.group_system,1,0,0,1
 access_alerta_cobros,alerta cobros,model_cristal_reparto_alerta,group_reparto_cobros,1,0,0,0
 access_alerta_admin,alerta admin,model_cristal_reparto_alerta,base.group_system,1,1,1,1
+access_parada_deposito,parada deposito,model_cristal_reparto_parada,group_reparto_deposito,1,1,1,1
+access_punto_deposito,punto deposito,model_cristal_reparto_punto,group_reparto_deposito,1,0,0,0
+access_alerta_deposito,alerta deposito,model_cristal_reparto_alerta,group_reparto_deposito,1,0,0,0

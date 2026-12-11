@@ -145,6 +145,7 @@ class ResPartner(models.Model):
             saldo (el vendedor lo pidió igual). El importe se puede corregir."""
         self.ensure_one()
         from odoo.exceptions import UserError
+        self.env['cristal.reparto.parada']._solo_carga_cobros()
         cli = self.commercial_partner_id
         parada = self._reparto_cobro_pendiente()
         if not parada:

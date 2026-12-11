@@ -18,7 +18,8 @@
     <record id="group_reparto_deposito" model="res.groups">
         <field name="name">Depósito</field>
         <field name="category_id" ref="module_category_reparto"/>
-        <field name="implied_ids" eval="[(4, ref('group_reparto_cobros'))]"/>
+        <!-- Depósito NO incluye Carga cobros: Va / No va y «Pasar a cobrar» son de ventas y administración -->
+        <field name="implied_ids" eval="[(6, 0, [ref('group_reparto_repartidor')])]"/>
         <field name="comment">Arma el reparto del día, saca o agrega paradas, cierra sin GPS y recibe la rendición.</field>
     </record>
 
@@ -33,7 +34,7 @@
         <field name="name">Reparto: cobros y depósito ven todos los recorridos</field>
         <field name="model_id" ref="model_cristal_reparto_recorrido"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_reparto_cobros'))]"/>
+        <field name="groups" eval="[(6, 0, [ref('group_reparto_cobros'), ref('group_reparto_deposito')])]"/>
     </record>
     <record id="rule_parada_repartidor" model="ir.rule">
         <field name="name">Reparto: el repartidor ve sus paradas</field>
@@ -45,6 +46,6 @@
         <field name="name">Reparto: cobros y depósito ven todas las paradas</field>
         <field name="model_id" ref="model_cristal_reparto_parada"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_reparto_cobros'))]"/>
+        <field name="groups" eval="[(6, 0, [ref('group_reparto_cobros'), ref('group_reparto_deposito')])]"/>
     </record>
 </odoo>

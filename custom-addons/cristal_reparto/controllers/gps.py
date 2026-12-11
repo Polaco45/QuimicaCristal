@@ -78,10 +78,17 @@ class RepartoGps(http.Controller):
             return request.make_response('datos incompletos', status=400)
         if not ident or not (-90 <= lat <= 90) or not (-180 <= lon <= 180) or (lat == 0 and lon == 0):
             return request.make_response('datos incompletos', status=400)
-        celular = request.env['cristal.reparto.celular'].sudo().search(
-            [('identificador', '=', str(ident))], limit=1)
+        Celular = request.env['cristal.reparto.celular'].sudo().with_context(active_test=False)
+        celular = Celular.search([('identificador', '=', str(ident))], limit=1)
+        if celular and not celular.active:
+            return request.not_found()          # celular dado de baja: no se recibe
         if not celular:
-            return request.not_found()
+            # Celular nuevo con la clave correcta: se da de alta solo, «pendiente
+            # de asignar», y se le avisa a quien controla el reparto.
+            celular = Celular._registrar_nuevo(str(ident))
+        celular.ultima_senal = fields.Datetime.now()
+        if not celular.user_id:
+            return request.make_response('pendiente de asignar', status=202)
         recorrido = request.env['cristal.reparto.recorrido'].sudo().search([
             ('chofer_id', '=', celular.user_id.id), ('state', '=', 'en_curso'),
         ], order='inicio desc', limit=1)
