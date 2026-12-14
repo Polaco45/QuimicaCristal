@@ -68,8 +68,8 @@ class JornadaTarea(models.Model):
         ('pasada', 'Pasada a otro día'),
     ], string="Estado", default='pendiente', required=True, index=True)
     minutos_previstos = fields.Integer(string="Minutos previstos")
-    hora_prevista = fields.Float(string="Empieza")
-    hora_fin_prevista = fields.Float(string="Termina")
+    hora_prevista = fields.Float(string="Empieza", aggregator=None)
+    hora_fin_prevista = fields.Float(string="Termina", aggregator=None)
     excede = fields.Integer(string="Minutos que no entran en el día")
     inicio = fields.Datetime(string="Inició", readonly=True, copy=False)
     fin = fields.Datetime(string="Finalizó", readonly=True, copy=False)
@@ -243,6 +243,24 @@ class JornadaTarea(models.Model):
             vals.update(kw)
             return self.sudo().create(vals)
 
+        def cadena(mo, pasos, sec, comun):
+            """Los pasos de una orden, uno detrás del otro. Si la orden viene
+            de otro día con pasos ya finalizados, sigue desde el que falta:
+            no se vuelve a preparar ni a controlar lo que ya se hizo."""
+            hechos = set(self.sudo().search([
+                ('production_id', '=', mo.id), ('state', '=', 'hecha'), ('fecha', '<', fecha),
+            ]).mapped('tipo'))
+            creadas, anterior = self.browse(), self.browse()
+            for i, (user, tipo, nombre, minutos) in enumerate(pasos):
+                if tipo in hechos:
+                    continue
+                kw = dict(comun)
+                if anterior:
+                    kw['depende_de_id'] = anterior.id
+                anterior = crear(user, tipo, nombre, minutos, sec + i, **kw)
+                creadas |= anterior
+            return creadas
+
         # 1. Reparto: va siempre primero (Sergio, 11/12/2026).
         recs, cuenta = self._pedidos_a_repartir(fecha)
         sec = 10
@@ -285,30 +303,26 @@ class JornadaTarea(models.Model):
             elif tipo_mo == TIPO_ENVASADO:
                 if es_jueves:
                     continue
-                env = crear(operario, 'envasar', _("Envasar %s · %s") % (nombre, mo.name),
-                            pd.minutos_envasado(litros), sec, **comun)
-                cerrar = crear(deposito, 'contar', _("Contar y cerrar %s · %s") % (nombre, mo.name),
-                               pd.MIN_CONTAR_CERRAR, sec + 1, depende_de_id=env.id, **comun)
                 # El tanque queda escurriendo mientras Guillermo cuenta y Adrián
                 # acomoda; se lava recién antes de la próxima carga (Sergio, 11/12/2026).
-                acomodar = crear(operario, 'acomodar', _("Acomodar lo envasado · %s · %s") % (nombre, mo.name),
-                                 pd.MIN_ACOMODAR, sec + 2, depende_de_id=cerrar.id, **comun)
-                nuevas |= env | cerrar | acomodar
+                nuevas |= cadena(mo, [
+                    (operario, 'envasar', _("Envasar %s · %s") % (nombre, mo.name), pd.minutos_envasado(litros)),
+                    (deposito, 'contar', _("Contar y cerrar %s · %s") % (nombre, mo.name), pd.MIN_CONTAR_CERRAR),
+                    (operario, 'acomodar', _("Acomodar lo envasado · %s · %s") % (nombre, mo.name), pd.MIN_ACOMODAR),
+                ], sec, comun)
             else:
                 if es_jueves:
                     continue
                 # Viscoso (mezclador): 20 + 10 minutos. Líquido: 10 + 10, se
                 # mezcla rápido y se puede hacer en un rato libre, en otro tanque.
                 viscoso = mo.location_dest_id.id == UBIC_MEZCLADOR
-                prep = crear(operario, 'preparar_mp', _("Preparar materia prima · %s · %s") % (nombre, mo.name),
-                             pd.MIN_PREPARAR_MP if viscoso else pd.MIN_PREPARAR_MP_LIQUIDO, sec, **comun)
-                ctrl = crear(deposito, 'control_mp', _("Controlar materia prima · %s · %s") % (nombre, mo.name),
-                             pd.MIN_CONTROL_MP, sec + 1, depende_de_id=prep.id, **comun)
-                lavar = crear(operario, 'lavar_tanque', _("Lavar el tanque antes de cargar · %s") % mo.name,
-                              pd.MIN_LAVAR_TANQUE, sec + 2, depende_de_id=ctrl.id, **comun)
-                carga = crear(operario, 'cargar', _("Cargar el tanque y dejar mezclando · %s · %s") % (nombre, mo.name),
-                              pd.MIN_CARGAR_TANQUE, sec + 3, depende_de_id=lavar.id, **comun)
-                nuevas |= prep | ctrl | lavar | carga
+                nuevas |= cadena(mo, [
+                    (operario, 'preparar_mp', _("Preparar materia prima · %s · %s") % (nombre, mo.name),
+                     pd.MIN_PREPARAR_MP if viscoso else pd.MIN_PREPARAR_MP_LIQUIDO),
+                    (deposito, 'control_mp', _("Controlar materia prima · %s · %s") % (nombre, mo.name), pd.MIN_CONTROL_MP),
+                    (operario, 'lavar_tanque', _("Lavar el tanque antes de cargar · %s") % mo.name, pd.MIN_LAVAR_TANQUE),
+                    (operario, 'cargar', _("Cargar el tanque y dejar mezclando · %s · %s") % (nombre, mo.name), pd.MIN_CARGAR_TANQUE),
+                ], sec, comun)
             sec += 5
 
         # 3. Guillermo: lo que se envasa el próximo día de planta se etiqueta hoy.
