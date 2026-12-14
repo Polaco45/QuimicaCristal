@@ -14,10 +14,15 @@ from odoo.exceptions import AccessError, UserError
 from .agent_supplier_draft import STATES, _SelftestRollback
 from ..services import client_consult as cc
 from ..services import purchase_consult as pc
+from ..services.helpers import wa_template_policy
 
 _logger = logging.getLogger(__name__)
 
 OPEN_STATES = ('collecting', 'pending', 'correcting')
+
+
+class _NoQuote(Exception):
+    """El seguimiento va sin cotización: abre la charla y se cotiza cuando contesta."""
 
 
 class CristalAgentClientDraft(models.Model):
@@ -37,6 +42,9 @@ class CristalAgentClientDraft(models.Model):
                                 compute='_compute_client', store=True)
     client_name = fields.Char("Quién escribió", compute='_compute_client', store=True)
     mobile_number = fields.Char("Celular")
+    greeting = fields.Char(
+        "Nombre para el saludo",
+        help="A quién se saluda en el seguimiento cuando el contacto es la empresa.")
     incoming_text = fields.Text("Qué escribió")
     last_inbound_at = fields.Datetime("Último mensaje")
     draft_text = fields.Text("Borrador")
@@ -219,6 +227,12 @@ class CristalAgentClientDraft(models.Model):
             return
         test = pc._test(self.env)
         self._process_owner_queue(config)
+        if test is None:
+            try:
+                self._check_outbound_delivery(config)
+            except Exception:  # noqa: BLE001
+                self.env.cr.rollback()
+                _logger.exception("Seguimientos: no pude revisar si Meta los entregó")
         limit = fields.Datetime.now() - timedelta(seconds=config.client_draft_wait_seconds or 0)
         domain = ['|', ('state', '=', 'correcting'),
                   '&', ('state', '=', 'collecting'), ('last_inbound_at', '<=', limit)]
@@ -1216,6 +1230,16 @@ class CristalAgentClientDraft(models.Model):
         24 h sale como texto común; si no, por la plantilla aprobada de la cuenta."""
         self.ensure_one()
         test = pc._test(self.env)
+        # v1.105 — Entre que se armó y el «dale» alguien pudo haber hablado con el cliente.
+        since = self.asked_at or self.create_date
+        talked = since and self._outbound_chat_since(
+            self.client_id, self.mobile_number, since, since)
+        if talked:
+            self._close('handled', f"No salió: {talked}.", keep_order=True)
+            if by_whatsapp:
+                cc.tell_owner(self.env, config,
+                              f"{self.name} no salió: {self.client_name} {talked}.")
+            return False
         text = text + self._quote_link_text()
         one_line = ' '.join((text or '').split())
         res, via = {}, ''
@@ -1246,8 +1270,7 @@ class CristalAgentClientDraft(models.Model):
                 from ..services import tools  # noqa: F401
                 tool = ToolRegistry.get('send_whatsapp_template')
                 res = tool.execute(
-                    env=self.env(context=dict(self.env.context, from_cristal_agent=True,
-                                              wa_policy_bypass=True, allow_opt_out=True)),
+                    env=self.env(context=dict(self.env.context, from_cristal_agent=True)),
                     run=None, partner_id=self.partner_id.id, template_name=cc.OUT_TEMPLATE,
                     variables=[cc.greeting_name(self), one_line[:900]],
                     wa_account_id=account.id) or {}
@@ -1257,7 +1280,15 @@ class CristalAgentClientDraft(models.Model):
             via = 'plantilla'
         now = fields.Datetime.now()
         if not res.get('ok') or res.get('error'):
-            err = res.get('error') or res.get('message') or 'error de WhatsApp'
+            if res.get('error') == 'TEMPLATE_POLICY':
+                # La política de plantillas lo frenó: no es un error, hoy no corresponde.
+                why = (res.get('message') or '').split(': ', 1)[-1].split(' No escales')[0]
+                self._close('no_reply', f"No salió por la política de envíos: {why}")
+                if by_whatsapp:
+                    cc.tell_owner(self.env, config,
+                                  f"{self.name} no salió a {self.client_name}: {why}")
+                return False
+            err = res.get('message') or res.get('error') or 'error de WhatsApp'
             self.write({'state': 'error', 'resolved_at': now,
                         'resolution': ("No salió: " + str(err))[:250]})
             if by_whatsapp:
@@ -1326,7 +1357,128 @@ class CristalAgentClientDraft(models.Model):
             ('date_order', '>=', now - timedelta(days=7))], limit=1)
         if recent:
             return "hizo un pedido en los últimos 7 días"
+        # v1.105 — Lo que Joaco mira a mano antes de escribirle a una cuenta.
+        today = fields.Date.context_today(self)
+        if company.agent_opt_out:
+            return "está en «No contactar»"
+        if getattr(company, 'inst_discarded', False):
+            return "está descartada: no se la contacta"
+        until = getattr(company, 'inst_postponed_until', False)
+        if until and until > today:
+            return f"está pospuesta hasta el {until:%d/%m/%Y}"
+        removed = getattr(company, 'inst_skip_date', False)
+        if removed and removed >= today - timedelta(days=7):
+            return f"Joaco la sacó de la lista del día el {removed:%d/%m}"
+        overdue = cc.account_statement(self.env, company)['overdue']
+        if overdue > 1000:
+            return f"tiene {cc._money(overdue)} vencidos: primero la cobranza"
         return ''
+
+    @api.model
+    def _outbound_chat_since(self, company, number, since_in, since_out):
+        """Si se habló con esta empresa (CUALQUIERA de sus contactos) desde esas fechas: por
+        qué no hay que escribirle, o ''. Mira los mensajes de WhatsApp de todas las cuentas y
+        lo que se escribió en sus chats (incluye lo que sale desde el celular)."""
+        tails = {pc.digits(number)[-10:]}
+        people = self.env['res.partner'].sudo()
+        if company:
+            people = people.search([('id', 'child_of', company.id)], limit=200)
+        for person in people:
+            for raw in (person.mobile, person.phone):
+                tails.add(pc.digits(raw)[-10:])
+        tails = sorted(t for t in tails if len(t) == 10)
+        if not tails:
+            return ''
+
+        def any_of(field):
+            return ['|'] * (len(tails) - 1) + [(field, 'like', t) for t in tails]
+        WA = self.env['whatsapp.message'].sudo()
+        if WA.search_count(any_of('mobile_number') + [
+                ('message_type', '=', 'inbound'), ('create_date', '>', since_in)], limit=1):
+            return "escribió en estos días: hay una charla abierta"
+        if WA.search_count(any_of('mobile_number') + [
+                ('message_type', '=', 'outbound'), ('create_date', '>', since_out),
+                ('state', 'not in', ('error', 'bounced', 'cancel'))], limit=1):
+            return "ya recibió un mensaje nuestro en estos días"
+        channels = self.env['discuss.channel'].sudo().search(
+            any_of('whatsapp_number') + [('channel_type', '=', 'whatsapp')])
+        if channels and self.env['mail.message'].sudo().search_count([
+                ('model', '=', 'discuss.channel'), ('res_id', 'in', channels.ids),
+                ('message_type', '=', 'whatsapp_message'),
+                ('wa_message_ids', '=', False),
+                ('date', '>', since_out)], limit=1):
+            return "tiene una charla de estos días"
+        return ''
+
+    @api.model
+    def _outbound_number_skip(self, config, company, contact):
+        """Por qué no se le escribe hoy a ese contacto, o '' si se puede."""
+        number = contact.mobile or contact.phone or ''
+        tail = pc.digits(number)[-10:]
+        if len(tail) < 10:
+            return "no hay un celular cargado"
+        if contact.agent_opt_out:
+            return "el contacto está en «No contactar»"
+        now = fields.Datetime.now()
+        talked = self._outbound_chat_since(
+            company, number, now - timedelta(days=3), now - timedelta(days=7))
+        if talked:
+            return talked
+        template = self.env['whatsapp.template'].sudo().search([
+            ('template_name', '=', cc.OUT_TEMPLATE),
+            ('wa_account_id', '=', config.client_draft_wa_account_id.id)], limit=1)
+        policy = wa_template_policy(self.env, '+549' + tail, template=template or None)
+        return (policy or {}).get('message', '')
+
+    @api.model
+    def _outbound_contact(self, company):
+        """A quién se le escribe: una PERSONA con nombre y celular antes que la empresa.
+        Primero quien decide las compras; después quien hizo el último pedido."""
+        def ok(p):
+            return bool(p) and len(pc.digits(p.mobile or p.phone or '')) >= 10
+        decisor = getattr(company, 'inst_decisor_id', self.env['res.partner'])
+        if ok(decisor):
+            return decisor
+        people = self.env['res.partner'].sudo().search([
+            ('id', 'child_of', company.id), ('id', '!=', company.id),
+            ('is_company', '=', False), ('type', '=', 'contact')], limit=60).filtered(ok)
+        if people:
+            last = self.env['sale.order'].sudo().search([
+                ('partner_id', 'in', people.ids), ('state', 'in', ('sale', 'done'))],
+                order='date_order desc', limit=1)
+            if last:
+                return last.partner_id
+            # Sin pedidos a su nombre: solo si no hay dudas de quién es.
+            if len(people) == 1 and not ok(company):
+                return people
+        return company
+
+    @api.model
+    def _check_outbound_delivery(self, config):
+        """Meta puede rechazar una plantilla minutos después de aceptarla (SinerGym,
+        14/12/2026): el seguimiento figuraba enviado y al cliente no le llegó nada."""
+        for draft in self.sudo().search([
+                ('direction', '=', 'out'), ('state', '=', 'sent'),
+                ('resolved_at', '>=', fields.Datetime.now() - timedelta(hours=24))]):
+            tail = pc.digits(draft.mobile_number)[-10:]
+            if len(tail) < 10:
+                continue
+            msg = self.env['whatsapp.message'].sudo().search([
+                ('wa_account_id', '=', draft.wa_account_id.id),
+                ('message_type', '=', 'outbound'), ('mobile_number', 'like', tail),
+                ('create_date', '>=', draft.resolved_at - timedelta(minutes=5)),
+                ('create_date', '<=', draft.resolved_at + timedelta(minutes=5))],
+                order='id desc', limit=1)
+            if not msg or msg.state not in ('error', 'bounced'):
+                continue
+            draft.write({'state': 'error', 'resolution': (
+                "Meta no lo entregó: " + (msg.failure_reason or 'sin detalle'))[:250]})
+            cc.tell_owner(self.env, config, (
+                f"A {draft.client_name} NO le llegó el seguimiento {draft.name}: Meta lo "
+                f"rechazó. Mandáselo vos al {draft.mobile_number}:\n"
+                f"«Hola {cc.greeting_name(draft)}, ¿cómo estás? {draft.sent_text or ''}»"))
+            if pc._test(self.env) is None:
+                self.env.cr.commit()
 
     @api.model
     def _outbound_candidates(self, config, limit):
@@ -1339,6 +1491,12 @@ class CristalAgentClientDraft(models.Model):
             ('inst_is', '=', True), ('inst_today', '=', True),
             ('inst_stage', 'in', ('pedido_formal', 'recurrente')),
             ('inst_custom_step', '=', False)], order='inst_priority desc')
+        # v1.105 — Lo que no entró en el cupo de «Mi día» también: las cuentas que ya pasaron
+        # su fecha habitual de recompra, de la más importante a la menos.
+        companies |= Partner.search([
+            ('inst_is', '=', True), ('inst_today', '=', False), ('inst_days_late', '>', 0),
+            ('inst_stage', 'in', ('pedido_formal', 'recurrente')),
+            ('inst_custom_step', '=', False)], order='inst_priority desc', limit=150)
         since = fields.Datetime.now() - timedelta(days=5)
         out = []
         for company in companies:
@@ -1349,10 +1507,8 @@ class CristalAgentClientDraft(models.Model):
                     '|', ('state', 'in', OPEN_STATES),
                     '&', ('direction', '=', 'out'), ('create_date', '>=', since)], limit=1):
                 continue
-            contact = company.inst_decisor_id if (
-                company.inst_decisor_id.mobile or company.inst_decisor_id.phone) else company
-            number = contact.mobile or contact.phone or ''
-            if len(pc.digits(number)) < 10:
+            contact = self._outbound_contact(company)
+            if self._outbound_number_skip(config, company, contact):
                 continue
             reason = (company.inst_next_step or '').strip()
             if company.inst_last_order:
@@ -1381,9 +1537,12 @@ class CristalAgentClientDraft(models.Model):
                          'note': str(verdict.get('nota') or '')[:250] or False,
                          'resolution': "No convenía escribirle hoy."})
             return self.browse()
-        # Cotización: lo de siempre + lo que queremos sumarle (venta cruzada).
+        # v1.105 — El primer mensaje abre la charla; la cotización va solo si el cliente
+        # había pedido precios. Si no, se arma cuando contesta.
         try:
             with self.env.cr.savepoint():
+                if not verdict.get('cotizar'):
+                    raise _NoQuote()
                 matched, _unknown = cc.split_items(verdict, products)
                 # Una reposición vencida es un opcional, no un renglón: si el modelo la puso
                 # en los dos lados, queda como opcional.
@@ -1418,6 +1577,8 @@ class CristalAgentClientDraft(models.Model):
                 offered_ids = {o[0].id for o in options}
                 matched = [(p, q) for p, q in matched if p.id not in offered_ids]
                 draft._make_order(config, matched, suggested=options)
+        except _NoQuote:
+            pass
         except Exception:  # noqa: BLE001
             if pc._test(self.env) is not None:
                 raise
@@ -1471,10 +1632,11 @@ class CristalAgentClientDraft(models.Model):
         try:
             with env.cr.savepoint():
                 company = env['res.partner'].browse(int(partner_id)).commercial_partner_id
-                decisor = getattr(company, 'inst_decisor_id', env['res.partner'])
-                contact = decisor if (decisor and (decisor.mobile or decisor.phone)) else company
+                Draft = env['cristal.agent.client.draft']
+                contact = Draft._outbound_contact(company)
                 reason = (getattr(company, 'inst_next_step', '') or 'Seguimiento de recompra')
-                skip = env['cristal.agent.client.draft']._outbound_skip_reason(company)
+                skip = (Draft._outbound_skip_reason(company)
+                        or Draft._outbound_number_skip(config, company, contact))
                 if skip:
                     out = {'cuenta': company.name, 'escribir': False, 'saltea': skip}
                     raise _SelftestRollback()
@@ -1505,6 +1667,15 @@ class CristalAgentClientDraft(models.Model):
         except _SelftestRollback:
             pass
         return out
+
+    @api.model
+    def preview_outbound_list(self, limit=10):
+        """A quiénes les escribiría hoy, en orden: [(id, empresa, contacto, motivo)]. Solo
+        lectura y sin llamar a Claude."""
+        self._check_admin()
+        config = self.env['cristal.agent.config'].sudo().get_active()
+        return [(company.id, company.name, contact.name, reason) for company, contact, reason
+                in self.sudo()._outbound_candidates(config, int(limit))]
 
     @api.model
     def action_outbound_now(self):
@@ -2267,6 +2438,60 @@ class CristalAgentClientDraft(models.Model):
                           out.state == 'sent' and box['sent']
                           and box['sent'][-1]['text'].startswith(box['draft'])
                           and 'http' in box['sent'][-1]['text'], out.state)
+
+                # 9c) v1.105 — Seguimientos con el tono de Joaco (14/12/2026).
+                check("tono: lo que suena a reto se detecta",
+                      all(cc.tone_issue(t) for t in (
+                          "El último pedido fue el 4/11 y ya te toca reponer detergente.",
+                          "Hace rato que no nos hacen un pedido.",
+                          "Hola, soy Joaco, de Cristal.")))
+                check("tono: lo que aprobó Joaco pasa",
+                      not any(cc.tone_issue(t) for t in (
+                          "Soy Joaco, de Cristal. ¿Cómo vienen con detergente, lavandina y "
+                          "desodorante de pino? ¿Te armo la reposición?",
+                          "Te escribo por la cotización que les pasé el 3/12, que vence "
+                          "mañana. ¿La dejamos confirmada así la preparamos?")))
+                inst = env['res.partner'].create({'name': 'Escuela Autotest', 'is_company': True,
+                                                  'mobile': '+5493580000071'})
+                caro = env['res.partner'].create({'name': 'Carozz Autotest', 'type': 'contact',
+                                                  'parent_id': inst.id,
+                                                  'mobile': '+5493580000072'})
+                env['sale.order'].create({
+                    'partner_id': caro.id,
+                    'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 1})],
+                }).write({'state': 'sale',
+                          'date_order': fields.Datetime.now() - timedelta(days=40)})
+                check("seguimiento: se le escribe a la persona que pide, no a la empresa",
+                      Draft._outbound_contact(inst) == caro, Draft._outbound_contact(inst).name)
+                box['draft'] = 'Soy Joaco, de Cristal. ¿Cómo vienen? ¿Te armo la reposición?'
+                box['out_cotizar'] = False
+                d_seg = Draft._create_outbound(config, inst, caro, 'Recompra')
+                check("seguimiento: el primer mensaje va sin cotización y con el nombre",
+                      d_seg.state == 'pending' and not d_seg.order_id
+                      and cc.greeting_name(d_seg) == 'Carozz',
+                      (d_seg.state, d_seg.order_id.name, cc.greeting_name(d_seg)))
+                box['out_cotizar'] = True
+                # Sin la política de plantillas: un feriado no puede voltear el autotest.
+                DraftP = Draft.with_context(wa_policy_bypass=True)
+                check("seguimiento: sin charla reciente se le puede escribir",
+                      DraftP._outbound_number_skip(config, inst, caro) == '',
+                      DraftP._outbound_number_skip(config, inst, caro))
+                wa_msg = env['whatsapp.message'].create({
+                    'mobile_number': '+5493580000071', 'message_type': 'outbound',
+                    'state': 'sent', 'wa_account_id': account.id})
+                check("seguimiento: si ya se le escribió a otro contacto de la empresa, no",
+                      bool(DraftP._outbound_number_skip(config, inst, caro)))
+                wa_msg.write({'mobile_number': '+5493580000072', 'state': 'error',
+                              'failure_reason': 'rechazo de prueba'})
+                d_seg.write({'state': 'sent', 'resolved_at': fields.Datetime.now(),
+                             'sent_text': box['draft']})
+                Draft._check_outbound_delivery(config)
+                check("seguimiento: si Meta lo rechaza después, deja de figurar enviado",
+                      d_seg.state == 'error' and 'rechazo' in (d_seg.resolution or ''),
+                      (d_seg.state, d_seg.resolution))
+                caro.agent_opt_out = True
+                check("seguimiento: nunca a quien está en «No contactar»",
+                      'No contactar' in DraftP._outbound_number_skip(config, inst, caro))
 
                 # 10) Apagado: no registra nada.
                 config.client_draft_enabled = False

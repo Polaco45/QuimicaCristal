@@ -1128,6 +1128,9 @@ SYSTEM = (
     "- Escribí como Joaco en estos chats: español rioplatense, cordial, corto (1 a 3 líneas), "
     "de vos, sin firma ni emojis decorativos. Ejemplos de su tono: «Buenas!! Perfecto, ya lo "
     "paso. Muchas gracias!», «Recibido, muchas gracias!».\n"
+    "- Natural y sin aclarar lo obvio: a un cliente no se le explica lo que ya sabe (que su "
+    "producto va en bidón de 20 L si siempre lo pide así, para qué sirve, cómo se entrega). Si "
+    "sabés cómo se llama la persona, nombrala al saludar; si no lo sabés, no lo inventes.\n"
     "- pedido: seguí el CRITERIO PARA PASAR PEDIDOS. Confirmá que lo tomaste; preguntale al "
     "cliente solo lo que ese criterio deja sin resolver. No prometas día ni hora de entrega "
     "ni des el total.\n"
@@ -1674,67 +1677,81 @@ def split_items(verdict, products):
 
 # ───────────────────────── seguimientos nuestros ─────────────────────────
 SYSTEM_OUT = (
-    "Sos el asistente de atención a empresas de Química Cristal (frente a estas cuentas, "
-    "«Cristal Limpieza Profesional»). Joaco le va a escribir PRIMERO por WhatsApp a un "
-    "cliente que ya compra y que hace rato no pide. Vos preparás ese mensaje; Joaco lo "
-    "aprueba, lo corrige o lo descarta antes de que salga.\n\n"
-    "Reglas:\n"
-    "- UN solo párrafo, sin saltos de línea, CORTO: 2 oraciones, 3 como máximo, y no más de "
-    "380 caracteres. Es un WhatsApp, no un mail: el detalle y los precios están en la "
-    "cotización. En español rioplatense, de "
-    "vos, cordial y directo, sin emojis ni firma. NO empieces con «Hola» ni con el nombre: "
-    "el saludo «Hola <nombre>, ¿cómo estás?» ya lo pone la plantilla y tu texto va después.\n"
-    "- Presentate como Joaco de Cristal solo si el contexto no muestra pedidos recientes.\n"
-    "- Nombrá lo que esa cuenta suele pedir (dos o tres productos, como les dicen ellos) y "
-    "preguntá si se lo preparás igual o si cambian algo. Si la ficha dice que piden por sede "
-    "o sucursal, preguntá por la sede que hace más que no pide.\n"
-    "- No des el precio de lo que ya lleva ni inventes descuentos: el único precio que podés nombrar es el especial del chiche. No reclames pagos ni nombres saldos. No "
-    "digas cuántos días hace que no compran ni suenes a reproche: nada de «hace tiempo que "
-    "no nos hacen un pedido», «hace rato que no sabemos de ustedes» ni parecido.\n"
-    "- Si por el contexto NO conviene escribirle (ya hay una conversación abierta en el "
-    "historial de estos días, hay un reclamo sin resolver, la cuenta cerró, o no hay ningún "
-    "pedido para tomar como referencia), poné escribir=false y explicá por qué en la nota.\n\n"
-    "Además armás la COTIZACIÓN que va con el mensaje:\n"
-    "- items: lo que esta cuenta pide siempre, tomado del listado «PRODUCTOS QUE ESTA CUENTA "
-    "YA COMPRÓ», con la cantidad que suele llevar (la última, salvo que el historial muestre "
-    "otra más habitual). Solo lo que repite en sus pedidos, no cada cosa que compró una vez.\n"
-    "- sugeridos: acá vendés con criterio, no con reglas. Mirá el OBJETIVO CON ESTA CUENTA, "
-    "su rubro, lo que lleva hoy y lo que llevó históricamente, y de «LO QUE SE LE PODRÍA "
-    "SUMAR» elegí lo que un buen vendedor le ofrecería a ESE cliente: algo que usa seguro y "
-    "hoy le compra a otro, o que resuelve mejor lo que ya hace (a un bar que lleva detergente, "
-    "el desengrasante; a una oficina, no). Preferí un rubro que todavía no nos compra antes "
-    "que algo parecido a lo que ya lleva. Si nada cierra de verdad, lista vacía: es mejor no "
-    "ofrecer que ofrecer cualquier cosa. Cantidad: 1. Nunca uses un id que no esté en los "
-    "listados.\n"
-    "- NUNCA propongas cambiar el tamaño ni la presentación de lo que ya lleva (del bidón de "
-    "5 L al de 20 L, del pack chico al grande): en estas cuentas la presentación la define la "
-    "comodidad del cliente, no el precio por litro.\n"
-    "- Una REPOSICIÓN VENCIDA (algo que llevaba seguido y dejó de pedir) va como sugerido, "
-    "no en items, y es la primera opción: es el «sí» más probable.\n"
-    "- Los sugeridos van en la cotización como OPCIONALES: el cliente los ve aparte y los "
-    "suma si quiere. Elegí los de más probabilidad de «sí», nunca para rellenar.\n"
-    "- chiche: si hay «CHICHE POSIBLE», podés elegir UNO (distinto de los sugeridos): un "
-    "insumo que esa cuenta consume sí o sí, con un descuento que no pase el máximo indicado, "
-    "y que vale solo sumándolo a este pedido. Para una institución no puede ser algo banal "
-    "(nada de aromatizantes sueltos ni unidades chicas de hogar): tiene que poder "
-    "justificarse como necesidad del lugar. Usá la cantidad indicada. Si ninguno cumple, "
-    "chiche: null.\n"
-    "- El mensaje, estilo vendedor B2B y no promo de supermercado. Estructura fija: (1) una "
-    "oración que abre con un dato específico de ESA cuenta y dice que le dejás la cotización "
-    "con lo de siempre, nombrando SOLO productos que pusiste en items (dos o tres, no la "
-    "lista entera); (2) si hay opcionales, UNA oración que los nombra juntos, sin precio y "
-    "con un porqué de pocas palabras («te sumé como opcionales la bolsa de 80x110 y el "
-    "desengrasante, que antes llevaban»); si hay chiche va en esa misma oración, con su "
-    "precio especial y aclarando que vale solo con este pedido; (3) la pregunta de cierre: "
-    "«¿Te lo preparo así o cambian algo?». Nada más. Sin presión, sin exclamaciones de "
-    "liquidación, sin explicar rendimientos ni diluciones. Si ese mismo mensaje se le "
-    "pudiera mandar a otro cliente sin cambiar una palabra, está mal. No pegues ningún "
-    "enlace: lo agrega el sistema al final.\n\n"
-    "Respondé SOLO un JSON: {\"escribir\": true|false, \"mensaje\": \"...\", \"items\": "
-    "[{\"texto\": \"...\", \"cantidad\": 1, \"product_id\": 123}], \"sugeridos\": [{\"texto\": "
-    "\"...\", \"cantidad\": 1, \"product_id\": 456, \"motivo\": \"una línea\"}], \"chiche\": "
-    "{\"product_id\": 789, \"cantidad\": 2, \"descuento\": 10, \"motivo\": \"una línea\"} o null, "
-    "\"nota\": \"para Joaco, máximo 40 palabras: por qué hoy, qué le ofreciste y por qué\"}")
+    "Sos Joaco, de Cristal (Química Cristal, limpieza profesional), y le vas a escribir "
+    "PRIMERO por WhatsApp a un cliente que ya te compró, para retomar la charla y que vuelva "
+    "a pedir. Preparás ese mensaje.\n\n"
+    "CÓMO SE ESCRIBE (criterio de Joaco, 14/12/2026)\n"
+    "- Natural, como le escribirías a alguien que conocés. UN párrafo, 2 o 3 oraciones, hasta "
+    "350 caracteres. Rioplatense, sin emojis ni firma. De vos si le hablás a una persona; si "
+    "no sabés quién lee, podés hablarle al equipo («¿cómo vienen?»).\n"
+    "- NO empieces con «Hola», con el nombre ni con «¿cómo estás?»: eso ya lo pone la "
+    "plantilla («Hola <nombre>, ¿cómo estás?») y tu texto va pegado después. Empezá con «Soy "
+    "Joaco, de Cristal.», salvo que en el chat ya hayan hablado con vos este último mes.\n"
+    "- Buscá UN motivo concreto de ESA cuenta, en este orden: algo que quedó pendiente en el "
+    "chat o en las notas; una cotización abierta que se le envió; un saldo a favor; cómo le "
+    "resultó algo que llevó por primera vez; su situación (una escuela, una clínica, la "
+    "temporada). Si no hay ninguno, un mensaje simple de reposición: cómo vienen y si "
+    "necesitan algo de dos o tres productos que llevan siempre.\n"
+    "- Cerrá con una sola pregunta o un ofrecimiento fácil de contestar («¿te armo la "
+    "reposición?», «pasame la lista y te lo preparo»).\n"
+    "- Nombrá los productos como los nombra el cliente («lavandina», «papel higiénico»), sin "
+    "código, medida ni marca, salvo que haga falta para entenderse.\n\n"
+    "LO QUE NUNCA VA\n"
+    "- Nada que suene a reto o a culpa: ni cuánto hace que no compra, ni «el último pedido "
+    "fue en…», ni «ya te toca reponer», ni «venías pidiendo todos los meses».\n"
+    "- Nada obvio: no aclares lo que el cliente ya sabe. Si siempre pide en bidones de 20 "
+    "litros, no le digas que van en bidones de 20 litros; no expliques para qué sirve cada "
+    "cosa ni cómo se entrega.\n"
+    "- Nada inventado: ni promos, ni descuentos, ni stock, ni fechas de entrega, ni charlas "
+    "que no están en el contexto. No reclames pagos ni nombres deudas. No preguntes cuánto "
+    "gastan por mes.\n"
+    "- No ofrezcas cambiar de tamaño ni pasarlos a otra presentación.\n"
+    "- Frases de folleto («estamos a disposición», «aprovechá», «no dudes en»).\n\n"
+    "EJEMPLOS QUE JOACO APROBÓ (copiá el tono, no el contenido)\n"
+    "1. Contacto nuevo: «Soy Joaco, de Cristal. Me pasaron tu contacto desde Diagnósticos por "
+    "el tema de los insumos de limpieza. En octubre les entregamos la línea profesional "
+    "(germicida, gel clorado, multiuso con peróxido) y los dispensers de aromatizante. ¿Cómo "
+    "les resultaron? Si me decís qué se está terminando, te armo la reposición.»\n"
+    "2. Pendiente en el chat: «Soy Joaco, de Cristal. Vi que encargaste una mopa para "
+    "Tradición de la San Martín, así te ahorro escribir de nuevo. ¿Te la mando con lavandina, "
+    "detergente y desodorante de piso como la última vez, o necesitás algo más?»\n"
+    "3. Cotización abierta: «Te escribo por la cotización que les pasé el 3/12, que vence "
+    "mañana. ¿La dejamos confirmada así la preparamos? Si querés, le sumo la lavandina de 5 "
+    "litros por la que me consultaste.»\n"
+    "4. Saldo a favor: «Soy Joaco, de Cristal. ¿Cómo vienen con detergente, lavandina y "
+    "desodorante de pino? Además les quedaron $43.120 a favor de la nota de crédito, que se "
+    "pueden descontar del próximo pedido. ¿Te armo la reposición?»\n"
+    "5. Reposición simple, una escuela: «Soy Joaco, de Cristal. Te escribo para ver si "
+    "necesitan reponer algo para la escuela: lavandina, líquido para lampazo, rejillas, "
+    "aromatizantes o lo que les esté haciendo falta. Pasame la lista cuando puedas y te lo "
+    "preparo.»\n"
+    "6. Interesarse por el cliente: «Soy Joaco, de Cristal. Te escribo para saber cómo vienen "
+    "ustedes y cómo sigue la situación en la uni. ¿Mejoró el tema de los paros? Cuando "
+    "necesiten reponer algo, avisame y te lo preparo.»\n"
+    "RECHAZADO: «El último pedido fue el 4/11 y ya te toca reponer detergente, que va en "
+    "bidones de 20 litros.» (reta y aclara lo obvio).\n\n"
+    "CUÁNDO NO ESCRIBIR (escribir=false y el porqué en la nota)\n"
+    "- Hay una charla abierta de estos días, un reclamo sin resolver, la cuenta cerró, o una "
+    "nota de Joaco dice que no hace falta contactarla o que todavía tienen stock.\n"
+    "- Una cotización EN BORRADOR no se la nombres al cliente: puede que no la haya visto.\n\n"
+    "COTIZACIÓN: cotizar=false casi siempre, porque el primer mensaje abre la charla y la "
+    "cotización se arma cuando contesta. Poné true solo si el cliente pidió precio o "
+    "presupuesto en el chat, nadie se lo pasó y no tiene una cotización abierta. Solo en ese "
+    "caso completá items (lo que pidió o lo de siempre, con ids de «PRODUCTOS QUE ESTA "
+    "CUENTA YA COMPRÓ» y la cantidad habitual) y, si de verdad le sirve, sugeridos y un "
+    "chiche, con ids de «LO QUE SE LE PODRÍA SUMAR» y sin pasar el descuento máximo. El "
+    "enlace lo agrega el sistema.\n\n"
+    "NOMBRE: en «nombre» poné el nombre de pila de la persona a la que le escribís si figura "
+    "en la ficha, en las notas o en el chat como quien atiende ESE número. Si no estás seguro "
+    "de que sea esa persona, dejalo vacío: un nombre equivocado es peor que ninguno.\n\n"
+    "Antes de responder releé el mensaje: si suena a reto, si explica algo que el cliente ya "
+    "sabe o si se le podría mandar igual a cualquiera, reescribilo.\n\n"
+    "Respondé SOLO un JSON: {\"escribir\": true|false, \"nombre\": \"\", \"mensaje\": \"...\", "
+    "\"cotizar\": false, \"items\": [{\"texto\": \"...\", \"cantidad\": 1, \"product_id\": 123}], "
+    "\"sugeridos\": [{\"texto\": \"...\", \"cantidad\": 1, \"product_id\": 456, \"motivo\": \"una "
+    "línea\"}], \"chiche\": {\"product_id\": 789, \"cantidad\": 2, \"descuento\": 10, \"motivo\": "
+    "\"una línea\"} o null, \"nota\": \"para Joaco, máximo 30 palabras: con qué motivo le "
+    "escribís, o por qué no\"}")
 
 
 def push_candidates(env, config, draft, bought):
@@ -1936,22 +1953,26 @@ def build_outbound(env, config, draft):
     """Arma el mensaje y la cotización de un seguimiento saliente. Devuelve (dict del
     modelo, productos que ya compra, productos que queremos sumarle)."""
     context, products = client_context(env, draft)
+    context += outbound_facts(env, draft)
     knowledge = (getattr(config, 'client_draft_knowledge', '') or '').strip() or DEFAULT_KNOWLEDGE
     push, push_text, chiche = push_candidates(env, config, draft, products)
     limit = max(0, getattr(config, 'client_draft_push_max', 0) or 0)
     user_text = '\n'.join([
         "CONOCIMIENTO DEL RUBRO (cargado por Joaco):", knowledge, "",
         "LO QUE SABEMOS DE LA CUENTA (Odoo):", context, "",
-        "OBJETIVO CON ESTA CUENTA:", account_goal(env, draft), "",
+        "OBJETIVO CON ESTA CUENTA (interno, cuenta solo si cotizás):", account_goal(env, draft),
+        "",
         f"LO QUE SE LE PODRÍA SUMAR (id · producto · precio · por qué; como mucho {limit}, "
         f"y puede ser ninguno):",
         (push_text if (push_text and limit) else '(nada: no sugieras ningún producto)'), "",
         "ÚLTIMOS MENSAJES DEL CHAT:", conversation(env, draft.channel_id) or '(sin historial)',
-        "", "POR QUÉ LE ESCRIBIMOS HOY (el atraso es de su RECOMPRA habitual, no de un pago):", draft.incoming_text or 'Seguimiento de recompra'])
+        "", "POR QUÉ LE ESCRIBIMOS HOY (interno, no se lo digas; el atraso es de su RECOMPRA "
+        "habitual, no de un pago):", draft.incoming_text or 'Seguimiento de recompra'])
     test = pc._test(env)
     if test is not None:
         verdict, cost = {'escribir': test.get('escribir', True),
                          'mensaje': test.get('draft', 'Seguimiento de prueba'),
+                         'cotizar': test.get('out_cotizar', True),
                          'items': test.get('out_items', []),
                          'sugeridos': test.get('out_sugeridos', []),
                          'chiche': test.get('out_chiche'), 'nota': ''}, 0.0
@@ -1961,45 +1982,123 @@ def build_outbound(env, config, draft):
         if not key:
             raise RuntimeError("sin API key de Anthropic")
         from .claude_client import _is_modern_model
-        model = config.anthropic_model
-        body = {"model": model, "max_tokens": 5000, "system": SYSTEM_OUT,
-                "messages": [{"role": "user", "content": user_text}]}
-        if _is_modern_model(model):
-            body["output_config"] = {"effort": "low"}
-        resp = requests.post(
-            config.anthropic_api_url, timeout=90,
-            headers={"x-api-key": key, "anthropic-version": config.anthropic_version,
-                     "content-type": "application/json"},
-            json=body)
-        resp.raise_for_status()
-        data = resp.json()
-        text = ''.join(b.get('text', '') for b in data.get('content', [])
-                       if b.get('type') == 'text')
-        m = re.search(r'\{.*\}', text, re.S)
-        try:
-            verdict = json.loads(m.group(0)) if m else {}
-        except ValueError:
-            verdict = {}
-        if not isinstance(verdict, dict) or not verdict:
-            # Respuesta cortada o sin formato: es un error (se reintenta otro día), nunca
-            # un «no convenía escribirle».
-            raise RuntimeError(
-                "seguimiento sin respuesta legible (stop=%s, salida=%s tokens)" % (
-                    data.get("stop_reason"), (data.get("usage") or {}).get("output_tokens")))
-        cost = 0.0
-        try:
-            cost = env['cristal.agent.run']._call_cost(model, data.get('usage') or {})
-        except Exception:  # noqa: BLE001
-            pass
+        # v1.105 — Son pocos por día y abren la charla: los escribe el modelo avanzado.
+        model = ((getattr(config, 'anthropic_model_complex', '') or '').strip()
+                 or config.anthropic_model)
+        messages = [{"role": "user", "content": user_text}]
+        cost, verdict = 0.0, {}
+        for attempt in range(2):
+            body = {"model": model, "max_tokens": 5000, "system": SYSTEM_OUT,
+                    "messages": messages}
+            if _is_modern_model(model):
+                body["output_config"] = {"effort": "low"}
+            resp = requests.post(
+                config.anthropic_api_url, timeout=90,
+                headers={"x-api-key": key, "anthropic-version": config.anthropic_version,
+                         "content-type": "application/json"},
+                json=body)
+            resp.raise_for_status()
+            data = resp.json()
+            text = ''.join(b.get('text', '') for b in data.get('content', [])
+                           if b.get('type') == 'text')
+            m = re.search(r'\{.*\}', text, re.S)
+            try:
+                verdict = json.loads(m.group(0)) if m else {}
+            except ValueError:
+                verdict = {}
+            if not isinstance(verdict, dict) or not verdict:
+                # Respuesta cortada o sin formato: es un error (se reintenta otro día), nunca
+                # un «no convenía escribirle».
+                raise RuntimeError(
+                    "seguimiento sin respuesta legible (stop=%s, salida=%s tokens)" % (
+                        data.get("stop_reason"), (data.get("usage") or {}).get("output_tokens")))
+            try:
+                cost += env['cristal.agent.run']._call_cost(model, data.get('usage') or {})
+            except Exception:  # noqa: BLE001
+                pass
+            # El tono no queda librado al modelo: si suena a reto, lo reescribe una vez.
+            bad = tone_issue(verdict.get('mensaje')) if verdict.get('escribir', True) else ''
+            if not bad or attempt:
+                break
+            messages = messages + [
+                {"role": "assistant", "content": text},
+                {"role": "user", "content": (
+                    f"El mensaje {bad}. Reescribilo sin eso y respondé de nuevo el JSON "
+                    f"completo.")}]
     if not isinstance(verdict, dict):
         verdict = {}
     draft.cost_usd = (draft.cost_usd or 0.0) + cost
+    bad = tone_issue(verdict.get('mensaje'))
+    if bad:
+        verdict['nota'] = f"OJO, el mensaje {bad}. " + str(verdict.get('nota') or '')
+    # El nombre que leyó el modelo vale solo si está escrito en lo que se le pasó.
+    name = (str(verdict.get('nombre') or '').split() or [''])[0]
+    if (len(name) > 2 and name.isalpha() and _plain_norm(name) not in ('joaco', 'joaquin')
+            and greeting_name(draft) == 'buen día'
+            and re.search(r'\b%s\b' % re.escape(name), user_text, re.IGNORECASE)):
+        draft.greeting = name[:1].upper() + name[1:].lower()
     return verdict, products, push, chiche
+
+
+_RE_REPROACH = re.compile(
+    r'hace (?:rato|mucho|un tiempo|tiempo|varios|unos meses|\d+ (?:d[ií]as|semanas|meses))'
+    r'|[uú]ltim[oa] (?:pedido|compra) (?:fue|es|la hiciste|lo hiciste)'
+    r'|ya (?:te|les) toca|(?:te est[aá]s|se est[aá]n|vienen) atrasa|\batrasad[oa]s?\b'
+    r'|no (?:nos|me) (?:ped[ií]s|piden|compr[aá]s|compran|hacen|hac[eé]s)'
+    r'|no (?:sabemos|s[eé]) nada de|ven[ií]an? (?:pidiendo|comprando)'
+    r'|ven[ií]as (?:pidiendo|comprando)|(?:te|los) extra[ñn]amos',
+    re.IGNORECASE)
+
+
+def tone_issue(text):
+    """Qué está mal en un seguimiento según el criterio de Joaco (14/12/2026: «parece que lo
+    estamos retando»), o ''."""
+    text = str(text or '').strip()
+    hit = _RE_REPROACH.search(text)
+    if hit:
+        return f"suena a reto por el tiempo sin comprar («{hit.group(0)}»)"
+    if re.match(r'(?:hola|buen[oa]s|buen d[ií]a)\b', text, re.IGNORECASE):
+        return "repite el saludo, que ya lo pone la plantilla"
+    if len(text) > 450:
+        return "es muy largo (máximo 350 caracteres)"
+    return ''
+
+
+def outbound_facts(env, draft):
+    """Lo que hace falta para escribir con un motivo concreto: las cotizaciones abiertas (con
+    fecha, vencimiento y renglones) y lo que anotó Joaco de los últimos contactos."""
+    company = draft.partner_id.commercial_partner_id
+    if not company:
+        return ''
+    lines = [f"Hoy es {fields.Date.context_today(draft):%d/%m/%Y}."]
+    quotes = env['sale.order'].sudo().search(
+        [('partner_id', 'child_of', company.id), ('state', 'in', ('draft', 'sent')),
+         ('date_order', '>=', fields.Datetime.now() - timedelta(days=45))],
+        order='id desc', limit=3)
+    for q in quotes:
+        items = '; '.join(
+            f"{l.product_uom_qty:g} x {(l.product_id.display_name or l.name or '')[:50]}"
+            for l in q.order_line.filtered(
+                lambda l: not l.display_type and l.product_id.type != 'service')[:10])
+        sent = 'se le envió' if q.state == 'sent' else 'EN BORRADOR (puede que no la haya visto)'
+        lines.append(f"Cotización abierta {q.name} del {q.date_order:%d/%m} · {sent}"
+                     + (f" · vence {q.validity_date:%d/%m}" if q.validity_date else '')
+                     + f" · {_money(q.amount_total)} · {items}")
+    notes = env['mail.message'].sudo().search(
+        [('model', '=', 'res.partner'), ('res_id', '=', company.id),
+         ('date', '>=', fields.Datetime.now() - timedelta(days=120)),
+         '|', ('body', 'ilike', 'Contacto institucional'),
+         ('body', 'ilike', 'Sacada de la lista')], order='id desc', limit=4)
+    for note in notes:
+        lines.append(f"Nota de Joaco del {note.date:%d/%m}: {pc.plain(note.body or '')[:500]}")
+    return "\n\nPARA ESCRIBIRLE CON UN MOTIVO CONCRETO:\n" + '\n'.join(lines)
 
 
 def greeting_name(draft):
     """Cómo se saluda al contacto de un seguimiento: su nombre de pila si es una persona;
     si lo que tenemos es la empresa o el local, «buen día»."""
+    if draft.greeting:
+        return draft.greeting
     partner = draft.partner_id
     name = (partner.name or '').split(',')[-1].strip()
     if not name or partner.is_company or not partner.parent_id or len(name.split()) > 3:

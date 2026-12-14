@@ -7,6 +7,24 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.105.0] — 2026-12-14
+
+### Changed — Seguimientos de recompra del WhatsApp de empresas, con el tono de Joaco
+Joaco (14/12): «parece que lo estamos retando», «no aclaremos cosas obvias», «siempre que podamos
+decir el nombre de la persona genial». Siguen apagados hasta que él decida cómo los prende.
+- Mensaje nuevo: corto, se presenta, un motivo concreto de la cuenta (pendiente del chat,
+  cotización enviada, saldo a favor, reposición) y una pregunta fácil. Lo escribe el modelo
+  avanzado. Si suena a reto, repite el saludo o es muy largo, se reescribe una vez; si insiste,
+  queda avisado en la nota.
+- El primer mensaje ya no lleva cotización ni chiche, salvo que el cliente hubiera pedido precio.
+- Se le escribe a la persona que pide (o decide), no a la empresa. El nombre que lee el modelo
+  solo vale si figura en la ficha, las notas o el chat.
+- No se escribe a quien está en «No contactar», descartado, pospuesto o sacado de la lista, con
+  más de $1.000 vencidos, o con charla reciente en cualquiera de los contactos de la empresa.
+- Respeta la política de plantillas (antes la salteaba) y la lista «No contactar».
+- Si Meta rechaza la plantilla después de aceptarla, el seguimiento pasa a error y se avisa.
+- `preview_outbound_list`: a quiénes les escribiría hoy, sin armar nada.
+
 ## [18.0.1.104.1] — 2026-12-04
 
 ### Fixed — Facturas por mail: el adjunto que queda colgado solo del mensaje
