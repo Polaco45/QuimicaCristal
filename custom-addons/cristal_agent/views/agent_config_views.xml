@@ -209,12 +209,17 @@
                                 <field name="weekly_offer_template_id"
                                        invisible="not enable_weekly_offer_broadcast"
                                        options="{'no_create': True}"/>
+                                <field name="weekly_offer_auto_approve" widget="boolean_toggle"
+                                       invisible="not enable_weekly_offer_broadcast"/>
+                                <field name="weekly_offer_max_contacts" invisible="not enable_weekly_offer_broadcast"/>
+                                <field name="weekly_offer_min_margin" invisible="not enable_weekly_offer_broadcast"/>
                             </group>
                             <div class="alert alert-info" invisible="not enable_weekly_offer_broadcast">
-                                Los <b>lunes a las 14hs</b> se manda la oferta vigente a
-                                <b>todos los Mayoristas</b> que no estén Fuera de zona ni
-                                tengan takeover humano activo. Se reusa la primera oferta
-                                vigente del sistema (mayor prioridad).
+                                Los <b>viernes</b> se elige una promo de la rotación (margen mínimo, stock
+                                y sin repetir en 3 semanas) y se te propone por WhatsApp. Respondé
+                                <b>OK OFERTA</b> y sale el <b>lunes a las 14 h</b>, en tandas, primero a
+                                los que ya compraron; <b>NO OFERTA</b> la descarta y propone otra.
+                                Sin respuesta, no sale. El viernes siguiente se mide cuánto vendió.
                             </div>
 
                             <group string="🚀 Campaña a seleccionados (acción manual)">

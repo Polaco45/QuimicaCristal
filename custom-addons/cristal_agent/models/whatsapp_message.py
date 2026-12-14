@@ -208,6 +208,14 @@ class WhatsAppMessage(models.Model):
             # "no sirve"). Sus mensajes por WhatsApp ya NO disparan al bot; para
             # darle órdenes o preguntarle algo a Claudio, Joaco usa el CANAL
             # INTERNO de Odoo. Igual NUNCA se lo trata como cliente.
+            # v1.107 — ¿contesta la propuesta de oferta semanal? ("OK OFERTA" / "NO OFERTA")
+            try:
+                with self.env.cr.savepoint():
+                    if self.env["cristal.agent.offer"].sudo().handle_owner_weekly_reply(plain_body):
+                        _logger.info("🧑‍💼 Joaco respondió la oferta semanal por WhatsApp.")
+                        return
+            except Exception as e:  # noqa: BLE001
+                _logger.exception("Respuesta de Joaco a la oferta semanal falló: %s", e)
             # v1.83 — ¿está contestando un borrador del WhatsApp de empresas? ("dale", "no"
             # o una corrección, citando el aviso o con el código B123).
             try:

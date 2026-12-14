@@ -2523,6 +2523,108 @@ class CristalAgentRouteSelftest(models.TransientModel):
                     "ruta del camión → confirmado · cheque → no · apagado → no")
         self._case(results, "48. confirm_order: lista de control", c_confirm_order)
 
+        # v1.107 — Oferta semanal: se elige de la rotación, pide OK, sale en tandas y se mide.
+        def c_oferta_semanal():
+            from unittest.mock import patch
+            from ..models import agent_weekly_offer as wk
+            Offer = env['cristal.agent.offer'].sudo()
+            Offer.with_context(active_test=False).search(
+                [('weekly_rotation', '=', True)]).write({'weekly_rotation': False})
+            Offer.with_context(active_test=False).search(
+                [('weekly_approval', 'in', ('pending', 'approved'))]).write({'weekly_approval': False})
+            cfg.write({'enable_weekly_offer_broadcast': True, 'weekly_offer_min_margin': 40,
+                       'weekly_offer_max_contacts': 2000, 'weekly_offer_auto_approve': False,
+                       'enable_send_whatsapp_templates': True, 'enabled': True})
+            may = env['res.partner.category'].sudo().search([('name', '=', 'Mayorista')], limit=1)
+            prod = env['product.product'].sudo().create({'name': 'ZZ Autotest bidón (granel)',
+                                                          'standard_price': 5000, 'sale_ok': True})
+
+            def model(name, price, **extra):
+                return Offer.create(dict({
+                    'name': f'ZZ {name}', 'description': 'x', 'offer_type': 'bundle',
+                    'valid_from': date(2026, 12, 1), 'valid_until': date(2026, 12, 1),
+                    'active': False, 'weekly_rotation': True, 'broadcast_text': f'promo {name}',
+                    'line_ids': [(0, 0, {'product_id': prod.id, 'qty': 1, 'price_unit': price})],
+                }, **extra))
+            barata = model('barata', 6000)
+            buena = model('buena', 12000, local_only=True, broadcast_text_new='promo nueva')
+            otra = model('otra', 11000)
+            assert 'mínimo' in barata._weekly_problem(cfg), "acepta una promo sin margen"
+            monday = fields.Date.context_today(Offer) + timedelta(days=7)
+            monday += timedelta(days=(7 - monday.weekday()) % 7)
+            posts = []
+            so = env['cristal.agent.circuit'].sudo().search([('name', '=', 'Sur-Oeste')], limit=1)
+
+            def mk(name, number, city, stage, circuit=None):
+                p = Partner.create({'name': f'ZZ Autotest {name}', 'mobile': number, 'city': city,
+                                    'category_id': [(6, 0, may.ids)]})
+                p.write({'agent_lifecycle': stage, 'agent_zone': 'rio_cuarto',
+                         'truck_circuit_id': circuit.id if circuit else False})
+                return p
+            compra = mk('semanal compra', '+5493589340001', 'Río Cuarto', 'active')
+            cotiz = mk('semanal cotizado', '+5493589340002', 'Río Cuarto', 'quoted_no_order')
+            ruta = mk('semanal ruta', '+5493589340003', 'Sampacho', 'active', so)
+            frio = mk('semanal frío', '+5493589340004', 'Río Cuarto', 'qualified_no_quote')
+            Run = type(env['cristal.agent.run'])
+            helpers_mod = 'odoo.addons.cristal_agent.services.helpers'
+            owner_mod = 'odoo.addons.cristal_agent.services.owner_confirm._send_to_owner'
+            with patch.object(Run, '_post_internal', lambda self, body: posts.append(body)), \
+                    patch(owner_mod, lambda env, config, text, **k: posts.append(text) or {}), \
+                    patch(f'{helpers_mod}.closed_day_reason', lambda *a, **k: None):
+                off = Offer._weekly_propose(monday)
+                assert off.weekly_source_id == buena and off.weekly_approval == 'pending', off.name
+                assert not off.active and off.local_only and 'OK OFERTA' in posts[-1], posts[-1:]
+                targets = env['cristal.agent.run']._weekly_target_partners(off)
+                assert compra in targets and cotiz in targets, "faltan los de la ciudad"
+                assert ruta not in targets, "le manda la oferta de la ciudad a uno de la ruta"
+                assert frio not in targets, "le manda a un calificado que no escribe hace meses"
+                # NO OFERTA → propone la siguiente · OK OFERTA → aprobada
+                assert not Offer.handle_owner_weekly_reply('OK S07123')
+                assert Offer.handle_owner_weekly_reply('No oferta')
+                off2 = Offer._weekly_current()
+                assert off.weekly_approval == 'rejected' and off2.weekly_source_id == otra, off2.name
+                assert Offer.handle_owner_weekly_reply('OK OFERTA')
+                assert off2.weekly_approval == 'approved' and off2.active
+                # Envío simulado: en tandas, sin repetir, con el texto de quien nunca compró.
+                off2.write({'broadcast_text_new': 'promo nueva', 'local_only': True})
+                sent = []
+
+                def fake(self, env, **kw):
+                    sent.append((kw['partner_id'], kw['variables'][0]))
+                    return {'ok': True} if kw['partner_id'] != cotiz.id else {'error': 'x'}
+                sender = ('odoo.addons.cristal_agent.services.tools.send_whatsapp_template.'
+                          'SendWhatsappTemplate._execute')
+                tpl = env['whatsapp.template'].sudo().search([('status', '=', 'approved')], limit=1)
+                cfg.weekly_offer_template_id = tpl.id
+                run = env['cristal.agent.run'].with_context(weekly_no_commit=True)
+                at = datetime.combine(off2.valid_from, time(14, 5))
+                with patch(sender, fake), patch(f'{helpers_mod}.now_ar', lambda e: at), \
+                        patch.object(wk, 'BATCH', 60):
+                    for _i in range(60):
+                        if off2.weekly_approval == 'sent':
+                            break
+                        run.cron_weekly_offer_broadcast()
+                ids = [x[0] for x in sent]
+                assert off2.weekly_approval == 'sent' and len(ids) == len(set(ids)), "repite contactos"
+                assert dict(sent)[compra.id] == 'promo otra' and dict(sent)[cotiz.id] == 'promo nueva'
+                assert compra in off2.weekly_partner_ids and cotiz in off2.weekly_skip_ids
+                assert ruta.id not in ids
+                # No repite la misma promo a las dos semanas.
+                pick, why = Offer._weekly_pick(cfg, monday + timedelta(days=14))
+                assert pick == buena and any('salió el' in w for w in why), (pick.name, why)
+                # Medición
+                product2 = env['product.product'].sudo().search([('sale_ok', '=', True)], limit=1)
+                o = env['sale.order'].sudo().create({
+                    'partner_id': compra.id, 'order_line': [(0, 0, {
+                        'product_id': product2.id, 'product_uom_qty': 1, 'price_unit': 1000})]})
+                o.write({'state': 'sale', 'date_order': datetime.combine(off2.weekly_sent_date,
+                                                                          time(18, 0))})
+                Offer._weekly_measure(off2.weekly_sent_date + timedelta(days=4))
+                assert off2.weekly_orders == 1 and off2.weekly_orders_amount > 0, "no mide la venta"
+            return (f"margen mínimo · propone y espera OK · NO → propone otra · {len(ids)} envíos "
+                    "simulados sin repetir · zona respetada · mide la venta")
+        self._case(results, "90. Oferta semanal", c_oferta_semanal)
+
         # v1.82 — Cupones de eventos (HISPANO15 / OUTLON15): entrada, fechas, envío simulado,
         # compra, D/E, controles y medición (el detalle está en Cupones de eventos → Autotest).
         def c_event_coupons():
