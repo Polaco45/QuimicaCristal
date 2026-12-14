@@ -2565,12 +2565,34 @@ class CristalAgentRouteSelftest(models.TransientModel):
             cotiz = mk('semanal cotizado', '+5493589340002', 'Río Cuarto', 'quoted_no_order')
             ruta = mk('semanal ruta', '+5493589340003', 'Sampacho', 'active', so)
             frio = mk('semanal frío', '+5493589340004', 'Río Cuarto', 'qualified_no_quote')
+            recien = mk('semanal recién', '+5493589340005', 'Río Cuarto', 'active')
+            fiel = mk('semanal fiel', '+5493589340006', 'Río Cuarto', 'dormant')
+            debe = mk('semanal debe', '+5493589340007', 'Río Cuarto', 'active')
+            cansado = mk('semanal cansado', '+5493589340008', 'Río Cuarto', 'active')
+            for who, days in ((recien, 3), (fiel, 40)):
+                so_ = env['sale.order'].sudo().create({
+                    'partner_id': who.id, 'order_line': [(0, 0, {
+                        'product_id': prod.id, 'product_uom_qty': 1, 'price_unit': 1000})]})
+                so_.write({'state': 'sale',
+                           'date_order': fields.Datetime.now() - timedelta(days=days)})
+                who.agent_lifecycle = 'active' if who == recien else 'dormant'
+            for days in (30, 60):
+                Offer.create({'name': f'ZZ vieja {days}', 'description': 'x', 'offer_type': 'bundle',
+                              'valid_from': date(2026, 11, 1), 'valid_until': date(2026, 11, 2),
+                              'active': False, 'weekly_approval': 'sent',
+                              'weekly_partner_ids': [(6, 0, cansado.ids)],
+                              'weekly_sent_date': fields.Date.today() - timedelta(days=days)})
+            consult_mod = 'odoo.addons.cristal_agent.services.client_consult.account_statement'
+
+            def fake_statement(env, company, today=None):
+                return {'balance': 0, 'overdue': 50000 if company == debe else 0, 'items': []}
             Run = type(env['cristal.agent.run'])
             helpers_mod = 'odoo.addons.cristal_agent.services.helpers'
             owner_mod = 'odoo.addons.cristal_agent.services.owner_confirm._send_to_owner'
             with patch.object(Run, '_post_internal', lambda self, body: posts.append(body)), \
                     patch(owner_mod, lambda env, config, text, **k: posts.append(text) or {}), \
-                    patch(f'{helpers_mod}.closed_day_reason', lambda *a, **k: None):
+                    patch(f'{helpers_mod}.closed_day_reason', lambda *a, **k: None), \
+                    patch(consult_mod, fake_statement):
                 off = Offer._weekly_propose(monday)
                 assert off.weekly_source_id == buena and off.weekly_approval == 'pending', off.name
                 assert not off.active and off.local_only and 'OK OFERTA' in posts[-1], posts[-1:]
@@ -2578,6 +2600,13 @@ class CristalAgentRouteSelftest(models.TransientModel):
                 assert compra in targets and cotiz in targets, "faltan los de la ciudad"
                 assert ruta not in targets, "le manda la oferta de la ciudad a uno de la ruta"
                 assert frio not in targets, "le manda a un calificado que no escribe hace meses"
+                assert recien not in targets, "le ofrece a uno que compró hace 3 días"
+                assert debe not in targets, "le ofrece a uno con deuda vencida"
+                assert cansado not in targets, "insiste con uno que ignoró las últimas dos"
+                order = targets.ids
+                assert fiel in targets and order.index(fiel.id) < order.index(compra.id), \
+                    "no prioriza a los que ya compran ese producto"
+                assert 'Dejo afuera' in posts[-1] and 'compraron hace poco' in posts[-1], posts[-1]
                 # NO OFERTA → propone la siguiente · OK OFERTA → aprobada
                 assert not Offer.handle_owner_weekly_reply('OK S07123')
                 assert Offer.handle_owner_weekly_reply('No oferta')
@@ -2622,7 +2651,8 @@ class CristalAgentRouteSelftest(models.TransientModel):
                 Offer._weekly_measure(off2.weekly_sent_date + timedelta(days=4))
                 assert off2.weekly_orders == 1 and off2.weekly_orders_amount > 0, "no mide la venta"
             return (f"margen mínimo · propone y espera OK · NO → propone otra · {len(ids)} envíos "
-                    "simulados sin repetir · zona respetada · mide la venta")
+                    "simulados sin repetir · zona respetada · sin recién comprados, deudores ni "
+                    "cansados · mide la venta")
         self._case(results, "90. Oferta semanal", c_oferta_semanal)
 
         # v1.82 — Cupones de eventos (HISPANO15 / OUTLON15): entrada, fechas, envío simulado,

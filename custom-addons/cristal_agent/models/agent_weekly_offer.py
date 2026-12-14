@@ -31,6 +31,9 @@ MIN_COMBOS_STOCK = 5    # de lo que no fabricamos, stock para al menos 5 combos
 RESULT_DAYS = 7         # pedidos de los que la recibieron, en los 7 días siguientes
 OPEN_QUOTE_DAYS = 7     # con cotización reciente ya tiene su propio seguimiento
 QUALIFIED_INBOUND_DAYS = 60
+RECENT_ORDER_DAYS = 10  # recién compró: no se le ofrece nada
+MIN_OVERDUE = 1000      # con deuda vencida, primero la cobranza
+IGNORED_OFFERS = 2      # ofertas semanales seguidas sin contestar: se lo deja descansar
 BATCH = 20
 SEND_FROM, SEND_TO = 14, 18
 # Orden de envío: primero los que más chances tienen de comprar.
@@ -230,7 +233,7 @@ class CristalAgentOffer(models.Model):
     def _weekly_notify_owner(self, config, auto):
         self.ensure_one()
         Run = self.env['cristal.agent.run'].sudo()
-        targets = Run._weekly_target_partners(self)
+        targets, left_out = Run._weekly_screen(self)
         buyers = targets.filtered(lambda p: p.agent_lifecycle in TARGET_STAGES[:4])
         stock = ', '.join(f"{l.product_id.name} {l.product_id.qty_available:.0f}"
                           for l in self.line_ids)
@@ -239,6 +242,7 @@ class CristalAgentOffer(models.Model):
         text = (f"📣 Oferta para el lunes {self.valid_from:%d/%m}: {self.weekly_source_id.name}.\n"
                 f"Deja {self.promo_margin_pct:.0f} % de margen. Stock hoy: {stock}.\n"
                 f"Va a {len(targets)} mayoristas ({len(buyers)} ya compraron).\n"
+                + (f"Dejo afuera: {left_out}.\n" if left_out else "") +
                 f"Texto: {self.broadcast_text}\n")
         if last:
             text += (f"La anterior ({last.weekly_sent_date:%d/%m}) llegó a "
@@ -432,9 +436,20 @@ class CristalAgentRunWeekly(models.Model):
 
     @api.model
     def _weekly_target_partners(self, offer, limit=None):
+        return self._weekly_screen(offer, limit=limit)[0]
+
+    @api.model
+    def _weekly_screen(self, offer, limit=None):
         """De los mayoristas que podrían recibirla, a quiénes vale la pena pagarles el
         mensaje: por etapa, de la zona de la oferta, sin cotización abierta reciente y
-        dentro del tope de plantillas por contacto."""
+        dentro del tope de plantillas por contacto.
+
+        v1.107.1 (Joaco, 14/12: "con criterio tiene que enviar la oferta"): tampoco a quien
+        compró hace días, tiene deuda vencida o no contestó las últimas ofertas; y primero a
+        los que ya compraron alguno de esos productos.
+        Devuelve (contactos, resumen en palabras de los que quedan afuera)."""
+        from collections import Counter
+        from ..services.client_consult import account_statement
         from ..services.helpers import wa_template_policy
         config = self.env['cristal.agent.config'].sudo().get_active()
         done = offer.weekly_partner_ids | offer.weekly_skip_ids
@@ -442,7 +457,7 @@ class CristalAgentRunWeekly(models.Model):
         if limit:
             room = min(room, limit)
         if room <= 0:
-            return self.env['res.partner']
+            return self.env['res.partner'], ''
         partners = self._weekly_broadcast_partners(offer).filtered(
             lambda p: p.agent_lifecycle in TARGET_STAGES and p not in done
             and offer._applies_to_partner(p))
@@ -455,22 +470,69 @@ class CristalAgentRunWeekly(models.Model):
             ('message_type', '=', 'inbound'),
             ('create_date', '>=', now - timedelta(days=QUALIFIED_INBOUND_DAYS))])
         wrote = {re.sub(r'\D', '', m.mobile_number or '')[-8:] for m in inbound}
+        # Pedidos de la cuenta (empresa y contactos): quién compró hace poco y quién compra
+        # los productos de la promo.
+        accounts = partners.mapped('commercial_partner_id')
+        sold = [('order_id.partner_id.commercial_partner_id', 'in', accounts.ids),
+                ('order_id.state', 'in', ('sale', 'done'))]
+        Line = self.env['sale.order.line'].sudo()
+        just_bought = set(Line.search(sold + [
+            ('order_id.date_order', '>=', now - timedelta(days=RECENT_ORDER_DAYS))
+        ]).mapped('order_id.partner_id.commercial_partner_id').ids)
+        likes = set(Line.search(sold + [
+            ('product_id', 'in', offer.line_ids.mapped('product_id').ids)
+        ]).mapped('order_id.partner_id.commercial_partner_id').ids)
+        tired = self._weekly_tired_ids(partners)
+        out = Counter()
         template = config.weekly_offer_template_id
         result = self.env['res.partner']
         for partner in partners.sorted(
-                key=lambda p: (TARGET_STAGES.index(p.agent_lifecycle), p.id)):
+                key=lambda p: (p.commercial_partner_id.id not in likes,
+                               TARGET_STAGES.index(p.agent_lifecycle), p.id)):
             if len(result) >= room:
                 break
             mobile = partner.mobile or partner.phone or ''
+            account = partner.commercial_partner_id
             if partner.id in quoted:
+                out['con cotización abierta'] += 1
+                continue
+            if account.id in just_bought:
+                out['compraron hace poco'] += 1
+                continue
+            if partner.id in tired:
+                out['no contestan las ofertas'] += 1
                 continue
             if partner.agent_lifecycle == 'qualified_no_quote' \
                     and re.sub(r'\D', '', mobile)[-8:] not in wrote:
+                out['fríos, no escriben hace meses'] += 1
                 continue
             if wa_template_policy(self.env, mobile, offer.broadcast_text or '', template):
+                out['ya recibieron otro mensaje'] += 1
+                continue
+            if account_statement(self.env, account)['overdue'] > MIN_OVERDUE:
+                out['con deuda vencida'] += 1
                 continue
             result |= partner
-        return result
+        return result, ', '.join(f"{count} {why}" for why, count in out.most_common())
+
+    @api.model
+    def _weekly_tired_ids(self, partners):
+        """Los que recibieron las últimas ofertas semanales y no escribieron desde entonces.
+        Vuelven a entrar solos en cuanto mandan un mensaje."""
+        offers = self.env['cristal.agent.offer'].sudo().with_context(active_test=False).search(
+            [('weekly_sent_date', '!=', False)], order='weekly_sent_date desc')
+        tired = set()
+        for partner in partners:
+            got = offers.filtered(lambda o: partner in o.weekly_partner_ids)[:IGNORED_OFFERS]
+            if len(got) < IGNORED_OFFERS:
+                continue
+            digits = re.sub(r'\D', '', partner.mobile or partner.phone or '')[-8:]
+            if not self.env['whatsapp.message'].sudo().search_count([
+                    ('message_type', '=', 'inbound'), ('mobile_number', 'ilike', digits),
+                    ('create_date', '>=', datetime.combine(got[-1].weekly_sent_date,
+                                                           datetime.min.time()))]):
+                tired.add(partner.id)
+        return tired
 
 
 class CristalAgentConfigWeekly(models.Model):
