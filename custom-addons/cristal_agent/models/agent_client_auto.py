@@ -450,6 +450,11 @@ class CristalAgentClientDraftAuto(models.Model):
         det2 = env['product.product'].create({'name': 'Detergente Zzotro 30 cm', 'list_price': 10})
         check("control: un producto que nunca llevó, habiendo otro en su historial, se revisa",
               'historial' in codes({'items': [item(2, det2)]}, [prod, det2, lana]))
+        check("control: si nombra otro producto que existe, no se lo cambia por el del historial",
+              'literal' in codes({'items': [item(2, text='esponja zzrara')]}, [prod, lana])
+              and 'literal' not in codes({'items': [item(2, text='esponja zzrara')],
+                                          'espera_respuesta': True}, [prod, lana]),
+              codes({'items': [item(2, text='esponja zzrara')]}, [prod, lana]))
         check("control: lo de siempre pasa limpio",
               not codes({'items': [item(4)]}, [prod]), codes({'items': [item(4)]}, [prod]))
         check("control: una cantidad rara se revisa",
