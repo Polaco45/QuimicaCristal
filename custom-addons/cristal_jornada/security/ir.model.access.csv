@@ -1,0 +1,6 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_tarea_persona,tarea persona,model_cristal_jornada_tarea,group_jornada_persona,1,1,0,0
+access_tarea_control,tarea control,model_cristal_jornada_tarea,group_jornada_control,1,1,1,0
+access_tarea_admin,tarea admin,model_cristal_jornada_tarea,base.group_system,1,1,1,1
+access_cierre_control,cierre control,model_cristal_jornada_cierre,group_jornada_control,1,0,0,0
+access_cierre_admin,cierre admin,model_cristal_jornada_cierre,base.group_system,1,1,1,1
