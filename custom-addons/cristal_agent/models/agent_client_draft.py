@@ -419,6 +419,7 @@ class CristalAgentClientDraft(models.Model):
                     raise
                 _logger.exception("Borradores de empresas: no pude registrar el comprobante")
         if not verdict.get('responder') or not text:
+            self._register_inst_reply(verdict)
             self.write({'state': 'no_reply', 'draft_text': text or False,
                         'resolved_at': fields.Datetime.now(),
                         'resolution': "El mensaje no pide respuesta."})
@@ -444,6 +445,7 @@ class CristalAgentClientDraft(models.Model):
                                   self.name)
                 self.note = ("No pude armar la cotización: cargala a mano. "
                              + (self.note or ''))[:250]
+        self._register_inst_reply(verdict)
         # v1.97 — etapa 2: lo que pasa todos los controles sale solo y se avisa después.
         block = self._auto_block(config, verdict, ask)
         self.auto_block = block[:250] or False
@@ -1369,13 +1371,84 @@ class CristalAgentClientDraft(models.Model):
             return
         try:
             with self.env.cr.savepoint():
+                # v1.105 — Joaco (14/12/2026): «todas estas gestiones deben tener un próximo
+                # paso»: si no contesta, una llamada con nombre y número.
+                person = self.partner_id
+                who = '' if person.is_company else f" a {person.name}"
+                if self.greeting:
+                    who = f" a {self.greeting}"
                 wizard = self.env['cristal.inst.call.wizard'].sudo().create({
                     'partner_id': company.id, 'channel': 'whatsapp', 'result': 'whatsapp',
+                    'next_step_text': f"llamar{who} al {self.mobile_number} por la reposición",
+                    'next_date': self._next_step_date(3),
                     'notes': f"Seguimiento por el WhatsApp de empresas ({self.name}): {text}"[:900]})
                 wizard.action_confirm()
-            self.env.cr.commit()
+            if pc._test(self.env) is None:
+                self.env.cr.commit()
         except Exception:  # noqa: BLE001
+            if pc._test(self.env) is not None:
+                raise
             _logger.exception("Seguimiento %s: no pude asentarlo en el embudo", self.name)
+
+    @api.model
+    def _next_step_date(self, days):
+        """Día hábil para un próximo paso, sin amontonar: hasta 5 cuentas por día."""
+        day = fields.Date.context_today(self) + timedelta(days=max(1, min(int(days or 1), 90)))
+        Partner = self.env['res.partner'].sudo()
+        for _i in range(20):
+            if day.weekday() < 5 and Partner.search_count([
+                    ('inst_is', '=', True), ('inst_custom_step', '!=', False),
+                    ('inst_postponed_until', '=', day)]) < 5:
+                break
+            day += timedelta(days=1)
+        while day.weekday() >= 5:
+            day += timedelta(days=1)
+        return day
+
+    def _register_inst_reply(self, verdict):
+        """v1.105 — El cliente contestó: la cuenta queda con su próximo paso y su fecha, según
+        lo que dijo. Un pedido deja el de seguir su cotización (se borra solo al confirmarla)."""
+        self.ensure_one()
+        company = self.client_id
+        if ('cristal.inst.call.wizard' not in self.env or not company
+                or not getattr(company, 'inst_is', False) or self.kind == 'derivar'):
+            return
+        data = verdict.get('proximo_paso')
+        data = data if isinstance(data, dict) else {}
+        step = ' '.join(str(data.get('paso') or '').split())[:200]
+        try:
+            days = int(float(data.get('dias') or 0))
+        except (TypeError, ValueError):
+            days = 0
+        if self.order_id and self.order_id.state in ('draft', 'sent'):
+            step, days = f"cerrar con el cliente la cotización {self.order_id.name}", 1
+        if not step:
+            return
+        try:
+            with self.env.cr.savepoint():
+                today = fields.Date.context_today(self)
+                when = self._next_step_date(days or 3)
+                done = self.env['cristal.inst.call'].sudo().search_count([
+                    ('partner_id', '=', company.id), ('channel', '=', 'whatsapp'),
+                    ('result', '=', 'decisor'),
+                    ('date', '>=', fields.Datetime.now() - timedelta(hours=12))], limit=1)
+                if done:
+                    # Ya se asentó esta charla: solo cambia el próximo paso.
+                    company.sudo().with_context(inst_engine=True).write({
+                        'inst_custom_step': step, 'inst_custom_set': today,
+                        'inst_postponed_until': when})
+                    self.env['cristal.inst.engine'].sudo().recompute(company.sudo())
+                else:
+                    self.env['cristal.inst.call.wizard'].sudo().create({
+                        'partner_id': company.id, 'channel': 'whatsapp', 'result': 'decisor',
+                        'next_step_text': step, 'next_date': when,
+                        'notes': f"Escribió por el WhatsApp de empresas ({self.name}): "
+                                 f"{self.incoming_text or ''}"[:900]}).action_confirm()
+        except Exception:  # noqa: BLE001
+            if pc._test(self.env) is not None:
+                raise
+            _logger.exception("Borradores de empresas: no pude dejar el próximo paso de %s",
+                              self.name)
 
     @api.model
     def _outbound_skip_reason(self, company):
@@ -1827,6 +1900,7 @@ class CristalAgentClientDraft(models.Model):
                        'no_sale_solo_por': block,
                        'destino': where,
                        'sugeridos': verdict.get('sugeridos') or [],
+                       'proximo_paso': verdict.get('proximo_paso'),
                        'suma_al_anterior': bool(verdict.get('suma_al_anterior')),
                        'sin_identificar': unknown,
                        'contexto': cc.client_context(env, draft)[0],
@@ -2543,6 +2617,24 @@ class CristalAgentClientDraft(models.Model):
                 check("seguimiento: si Meta lo rechaza después, deja de figurar enviado",
                       d_seg.state == 'error' and 'rechazo' in (d_seg.resolution or ''),
                       (d_seg.state, d_seg.resolution))
+                if 'cristal.inst.call.wizard' in env:
+                    inst.inst_is = True
+                    d_seg._register_inst_contact(box['draft'])
+                    check("próximo paso: seguimiento enviado deja una llamada con nombre y número",
+                          'llamar a Carozz' in (inst.inst_custom_step or '')
+                          and '3580000072' in inst.inst_custom_step and inst.inst_postponed_until,
+                          inst.inst_custom_step)
+                    d_rep = Draft.create({
+                        'wa_account_id': account.id, 'partner_id': caro.id, 'kind': 'otro',
+                        'mobile_number': '+5493580000072',
+                        'incoming_text': 'Todavía tengo stock, gracias'})
+                    d_rep._register_inst_reply({'proximo_paso': {
+                        'paso': 'ver si necesita reponer', 'dias': 15}})
+                    check("próximo paso: lo que contesta el cliente lo cambia, con fecha hábil",
+                          inst.inst_custom_step == 'ver si necesita reponer'
+                          and inst.inst_postponed_until >= fields.Date.today() + timedelta(days=14)
+                          and inst.inst_postponed_until.weekday() < 5,
+                          (inst.inst_custom_step, inst.inst_postponed_until))
                 caro.agent_opt_out = True
                 check("seguimiento: nunca a quien está en «No contactar»",
                       'No contactar' in DraftP._outbound_number_skip(config, inst, caro))
