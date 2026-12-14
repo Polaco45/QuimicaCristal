@@ -599,7 +599,7 @@ def _build_offers_context(env, partner=None):
         '|', ('valid_from', '=', False), ('valid_from', '<=', today),
         '|', ('valid_until', '=', False), ('valid_until', '>=', today),
     ]
-    offers = Offer.search(domain, limit=5, order='priority desc, write_date desc')
+    offers = Offer.search(domain, limit=10, order='priority desc, write_date desc')
 
     if not offers:
         return ""
@@ -617,6 +617,8 @@ def _build_offers_context(env, partner=None):
             line += f" (tipo: {dict(o._fields['offer_type'].selection).get(o.offer_type, o.offer_type)})"
         if o.description:
             line += f"\n  Descripción literal: \"{o.description}\""
+        if o._zone_note():
+            line += f"\n  📍 {o._zone_note()}: a los demás no se la ofrezcas ni se la menciones"
         if o.valid_until:
             line += f"\n  Vigente hasta: {o.valid_until}"
         if o.discount_percent:
@@ -634,7 +636,7 @@ def _build_offers_context(env, partner=None):
                 product_names = [p.display_name if hasattr(p, 'display_name') else p.name for p in products]
                 line += f"\n  ✅ APLICA EXCLUSIVAMENTE A: {', '.join(product_names)}"
             else:
-                line += f"\n  ⚠️ Sin productos específicos asignados — preguntá a Joaco antes de ofrecerla"
+                line += f"\n  Aplica exactamente a lo que dice la descripción, sin agregarle nada"
 
         lines.append(line)
 

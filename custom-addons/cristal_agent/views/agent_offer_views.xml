@@ -38,13 +38,46 @@
                     <separator string="Descripción para el bot (lo que el cliente ve)"/>
                     <field name="description"/>
 
-                    <group string="Envío de los lunes (14 h, a todos los mayoristas)">
+                    <group string="Para quién es">
+                        <field name="only_circuit_ids" widget="many2many_tags"/>
+                        <field name="local_only"/>
+                    </group>
+
+                    <separator string="Productos y precios de la promo"/>
+                    <field name="line_ids">
+                        <list editable="bottom">
+                            <field name="product_id"/>
+                            <field name="qty"/>
+                            <field name="price_unit"/>
+                        </list>
+                    </field>
+                    <group invisible="not line_ids">
+                        <field name="promo_total" widget="float" digits="[16,0]"/>
+                        <field name="promo_margin_pct" digits="[16,1]"/>
+                    </group>
+
+                    <group string="Oferta semanal (propuesta el viernes, sale el lunes 14 h)">
+                        <field name="weekly_rotation"/>
                         <field name="weekly_broadcast"/>
-                        <field name="broadcast_text" invisible="not weekly_broadcast"
-                               required="weekly_broadcast"
+                        <field name="broadcast_text" invisible="not weekly_broadcast and not weekly_rotation"
+                               required="weekly_broadcast or weekly_rotation"
                                placeholder="Ej: llevando $150.000 en líquidos te regalamos un pack de 10 artículos..."/>
-                        <field name="excluded_circuit_ids" widget="many2many_tags"
-                               invisible="not weekly_broadcast"/>
+                        <field name="broadcast_text_new"
+                               invisible="not weekly_broadcast and not weekly_rotation"/>
+                        <field name="excluded_circuit_ids" widget="many2many_tags"/>
+                    </group>
+                    <group string="Resultado" invisible="not weekly_approval">
+                        <group>
+                            <field name="weekly_approval" readonly="1"/>
+                            <field name="weekly_source_id" readonly="1"/>
+                            <field name="weekly_sent_date" readonly="1"/>
+                            <field name="weekly_failed" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="weekly_orders" readonly="1"/>
+                            <field name="weekly_orders_amount" readonly="1" digits="[16,0]"/>
+                            <field name="weekly_orders_margin" readonly="1" digits="[16,0]"/>
+                        </group>
                     </group>
 
                     <notebook>
@@ -54,6 +87,9 @@
                         </page>
                         <page string="Notas internas">
                             <field name="notes"/>
+                        </page>
+                        <page string="La recibieron" invisible="not weekly_partner_ids">
+                            <field name="weekly_partner_ids" readonly="1"/>
                         </page>
                     </notebook>
                 </sheet>
@@ -74,10 +110,28 @@
                 <field name="valid_from"/>
                 <field name="valid_until"/>
                 <field name="is_proactive" widget="boolean_toggle"/>
+                <field name="weekly_approval" optional="show"/>
+                <field name="weekly_orders" optional="show"/>
+                <field name="weekly_orders_margin" optional="show"/>
                 <field name="weekly_broadcast" widget="boolean_toggle"/>
                 <field name="times_communicated"/>
                 <field name="active" widget="boolean_toggle"/>
             </list>
+        </field>
+    </record>
+
+    <record id="view_cristal_agent_offer_search" model="ir.ui.view">
+        <field name="name">cristal.agent.offer.search</field>
+        <field name="model">cristal.agent.offer</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <filter name="active" string="Vigentes" domain="[('active', '=', True)]"/>
+                <filter name="rotation" string="Modelos de la rotación semanal"
+                        domain="[('weekly_rotation', '=', True), ('active', 'in', [True, False])]"/>
+                <filter name="weekly" string="Ofertas semanales enviadas o propuestas"
+                        domain="[('weekly_approval', '!=', False), ('active', 'in', [True, False])]"/>
+            </search>
         </field>
     </record>
 

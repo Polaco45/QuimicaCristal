@@ -120,7 +120,7 @@ class CristalAgentOffer(models.Model):
     weekly_broadcast = fields.Boolean(
         string="Va en el envío de los lunes",
         help="Si está vigente, es la oferta que el envío automático de los lunes (14 h) "
-             "les manda a todos los mayoristas por la plantilla oferta_semanal_general.")
+             "les manda a los mayoristas con más chance de comprar, por la plantilla oferta_semanal_general.")
     broadcast_text = fields.Char(
         string="Texto para el cliente (envío de los lunes)",
         help="Lo que lee el cliente después de 'Oferta de la semana:'. Corto (hasta 300 "
@@ -186,6 +186,7 @@ class CristalAgentOffer(models.Model):
             'id': r.id,
             'name': r.name,
             'description': r.description,
+            'solo_para': r._zone_note(),
             'type': r.offer_type,
             'discount_percent': r.discount_percent,
             'discount_amount': r.discount_amount,
