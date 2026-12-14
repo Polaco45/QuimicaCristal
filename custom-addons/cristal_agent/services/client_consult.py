@@ -1111,6 +1111,38 @@ _RE_CLIENT_GREETING = re.compile(
     r'tu mensaje)')
 
 
+_RE_GREETING = re.compile(
+    r'^\s*¡?(?i:hola+|buen[oa]s+(?:\s+(?:d[ií]as|tardes|noches))?|buen\s+d[ií]a)'
+    r'(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?=[\s,.!])|(?=\s*[,.!¡¿]))[\s,.!]*'
+    r'(?i:¿?\s*c[oó]mo\s+(?:est[aá]s|est[aá]n|and[aá]s|va|vas)\s*\?+[\s,.!]*)?')
+
+
+def greeted_today(env, channel):
+    """True si hoy ya le escribimos a este chat (a mano o por plantilla). El mensaje de
+    ausencia del teléfono no cuenta."""
+    if not channel:
+        return False
+    from .helpers import now_ar
+    import pytz
+    start = now_ar(env).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(
+        pytz.utc).replace(tzinfo=None)
+    msgs = env['mail.message'].sudo().search([
+        ('model', '=', 'discuss.channel'), ('res_id', '=', channel.id),
+        ('message_type', '=', 'whatsapp_message'), ('date', '>=', start),
+        ('author_id', '!=', channel.whatsapp_partner_id.id or 0)], limit=20)
+    return any(not is_auto_reply(env, pc.plain(m.body)) for m in msgs)
+
+
+def drop_greeting(env, channel, text):
+    """v1.105 — Joaco (14/12/2026): «pero cómo Hola si ya le dijimos». Si hoy ya lo
+    saludamos, la respuesta sigue la charla sin volver a saludar."""
+    rest = _RE_GREETING.sub('', text or '', count=1).strip()
+    if rest == (text or '').strip() or len(rest) < 3 or not greeted_today(env, channel):
+        return text
+    i = 1 if rest[0] in '¿¡' else 0
+    return rest[:i] + rest[i:i + 1].upper() + rest[i + 1:]
+
+
 def conversation(env, channel, limit=14):
     if not channel:
         return ''
@@ -1146,6 +1178,8 @@ SYSTEM = (
     "- Escribí como Joaco en estos chats: español rioplatense, cordial, corto (1 a 3 líneas), "
     "de vos, sin firma ni emojis decorativos. Ejemplos de su tono: «Buenas!! Perfecto, ya lo "
     "paso. Muchas gracias!», «Recibido, muchas gracias!».\n"
+    "- Se saluda UNA vez por día: si hoy ya le escribimos en el chat, no empieces con «Hola» "
+    "ni «Buenas!!»: seguí la charla («Perfecto, ya lo preparo»).\n"
     "- Natural y sin aclarar lo obvio: a un cliente no se le explica lo que ya sabe (que su "
     "producto va en bidón de 20 L si siempre lo pide así, para qué sirve, cómo se entrega). Si "
     "sabés cómo se llama la persona, nombrala al saludar; si no lo sabés, no lo inventes.\n"
