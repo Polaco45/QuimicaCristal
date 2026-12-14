@@ -78,6 +78,11 @@
                             <field name="resolution"/>
                             <field name="wa_account_id"/>
                             <field name="cost_usd"/>
+                            <field name="models_used" invisible="not models_used"/>
+                            <field name="person_todo" invisible="not person_todo"/>
+                            <field name="needs_answer" invisible="not needs_answer"/>
+                            <field name="confirm_block" invisible="not confirm_block"/>
+                            <field name="review_log" invisible="not review_log"/>
                         </group>
                     </group>
                     <group string="Qué escribió el cliente">

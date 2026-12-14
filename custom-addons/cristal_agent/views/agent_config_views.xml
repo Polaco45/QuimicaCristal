@@ -297,10 +297,13 @@
                                        options="{'no_create': True}"/>
                                 <field name="client_draft_notify_whatsapp"/>
                                 <field name="client_draft_auto_enabled"/>
-                                <field name="client_draft_auto_pedido" invisible="not client_draft_auto_enabled"/>
-                                <field name="client_draft_auto_pago" invisible="not client_draft_auto_enabled"/>
-                                <field name="client_draft_auto_derivar" invisible="not client_draft_auto_enabled"/>
-                                <field name="client_draft_auto_consulta" invisible="not client_draft_auto_enabled"/>
+                                <field name="client_draft_auto_all" invisible="not client_draft_auto_enabled"/>
+                                <field name="client_draft_budget_usd"/>
+                                <field name="client_draft_model_top"/>
+                                <field name="client_draft_auto_pedido" invisible="not client_draft_auto_enabled or client_draft_auto_all"/>
+                                <field name="client_draft_auto_pago" invisible="not client_draft_auto_enabled or client_draft_auto_all"/>
+                                <field name="client_draft_auto_derivar" invisible="not client_draft_auto_enabled or client_draft_auto_all"/>
+                                <field name="client_draft_auto_consulta" invisible="not client_draft_auto_enabled or client_draft_auto_all"/>
                                 <field name="client_draft_confirm_enabled" invisible="not client_draft_auto_enabled"/>
                                 <field name="client_draft_confirm_factor" invisible="not client_draft_confirm_enabled"/>
                                 <field name="client_draft_confirm_min_orders" invisible="not client_draft_confirm_enabled"/>

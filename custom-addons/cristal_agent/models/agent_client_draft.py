@@ -12,6 +12,7 @@ from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, UserError
 
 from .agent_supplier_draft import STATES, _SelftestRollback
+from ..services import client_auto as ca
 from ..services import client_consult as cc
 from ..services import purchase_consult as pc
 from ..services.helpers import wa_template_policy
@@ -390,7 +391,15 @@ class CristalAgentClientDraft(models.Model):
         for rec in stale:
             rec._close('superseded', f"El cliente escribió antes de que saliera ({self.name}).")
         older -= stale
-        if self._human_took_over(config):
+        taken = self._human_took_over(config)
+        if taken and ca.is_auto(config):
+            # v1.108 — Si la persona no le contestó, el cliente no queda colgado.
+            wait = self._human_is_on_it(config)
+            if wait == 'esperar':
+                self._trigger_cron(seconds=300)
+                return
+            taken = wait == 'cerrar'
+        if taken:
             for rec in (self | older):
                 rec._close('handled', "Una persona escribió en el chat: no se armó borrador.",
                            keep_order=True)
@@ -412,6 +421,7 @@ class CristalAgentClientDraft(models.Model):
         kind = verdict.get('tipo') if verdict.get('tipo') in dict(cc.KINDS) else 'otro'
         self.write({'kind': kind, 'note': (verdict.get('nota') or '')[:250] or False})
         self._attach_invoices(verdict)
+        self._apply_auto_fields(config, verdict)
         if kind == 'pago':
             try:
                 with self.env.cr.savepoint():
@@ -425,6 +435,11 @@ class CristalAgentClientDraft(models.Model):
             self.write({'state': 'no_reply', 'draft_text': text or False,
                         'resolved_at': fields.Datetime.now(),
                         'resolution': "El mensaje no pide respuesta."})
+            if self.client_ok:
+                self._link_confirmed(verdict)
+                if self.order_id:
+                    self.kind = 'pedido'
+                    self._auto_confirm(config)
             return
         self.draft_text = text
         # v1.94 — Pide para más de una cuenta y no dice para cuál: se le pregunta al cliente
@@ -447,6 +462,22 @@ class CristalAgentClientDraft(models.Model):
                                   self.name)
                 self.note = ("No pude armar la cotización: cargala a mano. "
                              + (self.note or ''))[:250]
+                if ca.is_auto(config):
+                    self.person_todo = "no pude armar la cotización de este pedido: cargarla"
+        if ca.is_auto(config):
+            if ask:
+                self.needs_answer = True
+            self._link_confirmed(verdict)
+            if self.client_ok and self.order_id:
+                self.kind = 'pedido'
+            if verdict.get('_hard'):
+                # Ni con la revisión quedó una respuesta que se pueda mandar: el cliente
+                # recibe un acuse y el caso pasa a una persona.
+                self.person_todo = (f"contestarle a {self.client_name}: "
+                                    f"{'; '.join(verdict['_hard'])}")[:250]
+                self.note = (f"Le iba a decir: {text}")[:250]
+                self.draft_text = ca.HOLD_TEXT
+                self.needs_answer = True
         self._register_inst_reply(verdict)
         # v1.97 — etapa 2: lo que pasa todos los controles sale solo y se avisa después.
         block = self._auto_block(config, verdict, ask)
@@ -806,7 +837,11 @@ class CristalAgentClientDraft(models.Model):
             if site and not (hit and hit[2]):
                 hit = None      # no es una sede ni una cuenta: pedido común, con aviso
             # v1.93 — «me agregás 5 rejillas»: se suma a la cotización que ya se le armó.
-            if verdict.get('suma_al_anterior') and matched and self._add_to_previous(matched):
+            if ca.is_auto(config):
+                if verdict.get('suma_al_anterior') and self._change_open_order(verdict, products):
+                    return
+            elif (verdict.get('suma_al_anterior') and matched
+                    and self._add_to_previous(matched)):
                 return
             # v1.93 — lo que el borrador le ofrece va como opcional en la cotización.
             options = []
@@ -964,6 +999,9 @@ class CristalAgentClientDraft(models.Model):
                 last = h_order
                 site_flag = (f"OJO: el pedido es para {company.name} (lo nombra el mensaje), "
                              f"no para la cuenta de quien escribe")
+                if not last and ca.is_auto(config) and self._first_order(
+                        config, matched, sections, unknown, partner=h_partner):
+                    return
                 if not last:
                     self.note = (f"Pide para {company.name}, que no tiene pedidos anteriores: "
                                  f"cargalo a mano. " + (self.note or ''))[:250]
@@ -982,6 +1020,8 @@ class CristalAgentClientDraft(models.Model):
                 ship_to = h_partner
                 site_flag = f"primera vez que se arma un pedido para «{h_partner.name}»"
         if not last:
+            if ca.is_auto(config) and self._first_order(config, matched, sections, unknown):
+                return
             # v1.102 — antes se perdía en silencio (el pedido de Rita en B375).
             self.note = (f"Un pedido{' para ' + site if site else ''} no se pudo armar: la cuenta "
                          f"no tiene pedidos anteriores para copiar. Cargalo a mano. "
@@ -1255,8 +1295,16 @@ class CristalAgentClientDraft(models.Model):
                 self.confirm_block = "falló la confirmación automática: confirmalo a mano"
             # Con una cotización para confirmar el aviso sale siempre; lo demás, si Joaco
             # tiene el chat abierto (si no, lo ve en la pantalla).
-            cc.tell_owner(self.env, config, cc.auto_text(self, text),
-                          urgent=bool(self.kind == 'pedido' and self.order_id))
+            # v1.108 — En modo autónomo solo se avisa lo que tiene que hacer una persona; el
+            # resto va en un único resumen al cierre del día.
+            if not ca.is_auto(config):
+                cc.tell_owner(self.env, config, cc.auto_text(self, text),
+                              urgent=bool(self.kind == 'pedido' and self.order_id))
+            elif self.person_todo:
+                cc.tell_owner(self.env, config,
+                              f"Empresas, para resolver de {self.client_name}: "
+                              f"{self.person_todo}\nEscribió: «{(self.incoming_text or '')[:250]}»\n"
+                              f"Ya le contesté: «{text[:250]}»", urgent=True)
         if by_whatsapp:
             cc.tell_owner(self.env, config,
                           f"Enviado a {self.client_name} ({self.name}):\n«{text}»")
@@ -1943,7 +1991,7 @@ class CristalAgentClientDraft(models.Model):
 
     # ───────────────────────── prueba sin enviar ─────────────────────────
     @api.model
-    def preview_draft(self, mobile_number, text, attachment_ids=None):
+    def preview_draft(self, mobile_number, text, attachment_ids=None, simulate=False):
         """Arma el borrador que saldría para ese celular y ese texto, con el contexto real y
         una llamada real a Claude. No guarda nada y no manda nada."""
         self._check_admin()
@@ -1977,7 +2025,24 @@ class CristalAgentClientDraft(models.Model):
                 draft._attach_invoices(verdict)
                 block = draft._auto_block(config, verdict)
                 matched, unknown = cc.split_items(verdict, products)
+                sim = {}
+                if simulate and ca.is_auto(config):
+                    # Arma (y deshace) la cotización para ver cómo quedaría de verdad.
+                    draft._apply_auto_fields(config, verdict)
+                    if kind_p == 'pedido':
+                        draft._build_order(config, verdict, products)
+                    draft._link_confirmed(verdict)
+                    sim = {'ordenes': [{
+                        'n': o.name, 'total': o.amount_total, 'cliente': o.partner_id.display_name,
+                        'renglones': [f"{l.product_uom_qty:g} x {l.product_id.display_name}"
+                                      for l in o.order_line if not l.display_type],
+                        'no_se_confirma_por': draft._confirm_block(config, o)}
+                        for o in (draft.order_id | draft.extra_order_ids)],
+                        'falta_respuesta': draft.needs_answer, 'visto_bueno': draft.client_ok,
+                        'persona': draft.person_todo or ''}
                 out = {'quien': draft.client_name, 'tipo': verdict.get('tipo'),
+                       'simulado': sim, 'modelos': draft.models_used or '',
+                       'control': draft.review_log or '', 'quedo': verdict.get('_issues') or [],
                        'responder': bool(verdict.get('responder')),
                        'borrador': cc.drop_greeting(env, channel, verdict.get('borrador') or ''),
                        'nota': verdict.get('nota') or '',
@@ -2039,6 +2104,7 @@ class CristalAgentClientDraft(models.Model):
                               'client_draft_owner_user_id': owner.id,
                               'client_draft_wait_seconds': 0,
                               'client_draft_quiet_hours': 2,
+                              'client_draft_auto_all': False,
                               'client_draft_notify_whatsapp': True,
                               'owner_whatsapp_number': '3580000009'})
                 # Lo real que esté esperando no participa de la prueba (se revierte al final):
@@ -2290,6 +2356,8 @@ class CristalAgentClientDraft(models.Model):
                 del box['sent'][n_sent:]
                 box['owner'] = []
                 config.client_draft_auto_enabled = was_auto
+                # 2k) v1.108 — Trabaja solo: cambia el pedido en curso, controla y confirma.
+                Draft._selftest_auto(env, config, check, box, prod, account, nuevo)
                 # 2h) v1.100 — Herramientas de búsqueda (solo lectura).
                 tctx = {'company': coop, 'scope': None, 'pricelist': False,
                         'found': env['product.product'].sudo().browse(), 'calls': 0}

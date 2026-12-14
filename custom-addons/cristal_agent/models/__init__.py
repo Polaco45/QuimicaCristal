@@ -25,6 +25,7 @@ from . import discuss_channel_member
 from . import mail_activity
 from . import agent_supplier_draft
 from . import agent_client_draft
+from . import agent_client_auto
 from . import whatsapp_account
 from . import pos_mayorista
 from . import agent_event_coupon

@@ -7,6 +7,22 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.108.0] — 2026-12-14
+
+### Added — El WhatsApp de empresas trabaja solo, con tope de US$ 70 por mes
+Joaco (14/12): «la idea es que haga todo solo, todo literal, que interprete».
+- Híbrido: saludos, pagos y consultas con el modelo básico; TODO pedido con el avanzado (aunque no
+  diga «pedido» ni «lts»); Opus 5.5 solo si el control encuentra algo raro.
+- Ve lo que el cliente tiene en curso renglón por renglón y lo cambia (sumar, dejar en, sacar).
+- Control sin modelo antes de mandar: historial, cantidades, precios, descuentos y entregas.
+- Cuenta nueva: la cotización se arma con los datos de su ficha.
+- Confirma solo lo que pasa el control; con un opcional ofrecido espera una hora.
+- A Joaco le llega solo lo que tiene que hacer una persona y un resumen al cierre del día.
+
+### Fixed
+- «Son 20, perdón» se sumaba a lo ya cargado (S08007). Los mensajes que entraban mientras una
+  persona escribía quedaban sin respuesta si esa persona no seguía.
+
 ## [18.0.1.106.1] — 2026-12-14
 
 ### Fixed — El aviso de los seguimientos de la mañana podía no llegar
