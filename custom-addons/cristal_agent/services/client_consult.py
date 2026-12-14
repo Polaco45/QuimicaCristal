@@ -329,6 +329,9 @@ def statement_lines(env, company, today=None):
     if items:
         out.append("Movimientos abiertos de la cuenta corriente (fecha · comprobante · tipo · "
                    "importe abierto, negativo = a favor del cliente · vencimiento):")
+        if len(items) > 14:
+            out.append(f"  ({len(items) - 14} anteriores, no listados: suman "
+                       f"{_money(sum(i[2] for i in items[:-14]))}; ya están en el total)")
         for date, name, amount, due, kind in items[-14:]:
             out.append(f"  {date} · {name} · {kind} · {_money(amount)}"
                        + (f" · vence {due}" if (due and amount > 0) else ''))
