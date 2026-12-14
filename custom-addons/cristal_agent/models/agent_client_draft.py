@@ -1938,7 +1938,9 @@ class CristalAgentClientDraft(models.Model):
                 Draft = env['cristal.agent.client.draft']
                 WA = env['whatsapp.message']
                 config = env['cristal.agent.config'].get_active()
-                account = env['whatsapp.account'].search([], order='id desc', limit=1)
+                # Staging trae las cuentas archivadas (no puede mandar nada): sirven igual.
+                account = env['whatsapp.account'].with_context(active_test=False).search(
+                    [], order='active desc, id desc', limit=1)
                 owner = config.owner_user_id or env.ref('base.user_admin')
                 config.write({'client_draft_enabled': True,
                               'client_draft_wa_account_id': account.id,
