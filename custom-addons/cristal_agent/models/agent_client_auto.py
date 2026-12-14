@@ -385,6 +385,15 @@ class CristalAgentClientDraftAuto(models.Model):
               f"[{prod.id}] 6 x" in ca.open_orders_text(env, Draft.create({
                   'channel_id': chan.id, 'wa_account_id': account.id, 'partner_id': firm.id,
                   'state': 'no_reply'}))[0])
+        env['sale.order.option'].create({
+            'order_id': order.id, 'product_id': other.id, 'name': other.name, 'quantity': 3,
+            'uom_id': other.uom_id.id, 'price_unit': 10})
+        seen_text, seen = ca.open_orders_text(env, Draft.create({
+            'channel_id': chan.id, 'wa_account_id': account.id, 'partner_id': firm.id,
+            'state': 'no_reply'}))
+        check("solo: lo que se le ofreció queda a la vista para cuando dice que sí",
+              f"OFRECIDO, todavía no lo aceptó: [{other.id}] 3 x" in seen_text and other in seen,
+              seen_text)
         d2 = says('son 4, perdón', 'Perfecto, quedan 4.', items=[item(4, action='dejar_en')],
                   suma_al_anterior=True, cotizacion=order.name)
         line = order.order_line.filtered(lambda l: l.product_id == prod)

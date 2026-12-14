@@ -847,6 +847,9 @@ class CristalAgentClientDraft(models.Model):
             options = []
             push = verdict.get('_push')
             raw = [s for s in (verdict.get('sugeridos') or []) if isinstance(s, dict)]
+            if ca.is_auto(config) and raw:
+                # También vale lo que encontró buscando en el catálogo.
+                push = list(push or []) + [p for p in products if p not in (push or [])]
             if push and raw:
                 picked, _u = cc.split_items({'items': raw}, list(push))
                 why = {}
