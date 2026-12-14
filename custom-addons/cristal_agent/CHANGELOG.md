@@ -7,6 +7,15 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.106.0] — 2026-12-14
+
+### Changed — Seguimientos de empresas: otro mensaje antes de la llamada
+Joaco (14/12): «otro mensaje, no llamada de una, esto ya debería estar estipulado». El bot ahora
+sigue la cadena de avisos del módulo institucional (editable): para quien se atrasa, mensaje, a los
+5 días un segundo mensaje y a los 6 la llamada; después de la primera compra, la llamada va a los 4.
+- El segundo mensaje es más corto, con otro ángulo, y no dice que no contestó.
+- Cuentan también los mensajes que se asentaron a mano. Si el cliente contesta o compra, se corta.
+
 ## [18.0.1.105.1] — 2026-12-14
 
 ### Fixed — Seguimientos de empresas (vistas previas en producción)
