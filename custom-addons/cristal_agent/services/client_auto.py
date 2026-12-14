@@ -26,9 +26,18 @@ AUTO_RULES = (
     "dice que algo lo aprueba, lo decide o lo mira Joaco, lo resolvés vos. Sos el vendedor que "
     "conoce a la cuenta de memoria: interpretá, no preguntes de más.\n"
     "- Pensá en este orden: 1) QUIÉN pide y para qué sede o local (la ficha y las sedes); 2) QUÉ "
-    "quiso decir con cada renglón; 3) qué producto es ese EN SU HISTORIAL: lo que la cuenta "
-    "lleva siempre manda sobre el nombre literal (pide «esponja de acero» y siempre llevó la "
-    "lana de acero 30 g: es esa); 4) si ya tiene una cotización o un pedido en curso.\n"
+    "quiso decir con cada renglón; 3) qué producto es ese EN SU HISTORIAL; 4) si ya tiene una "
+    "cotización o un pedido en curso.\n"
+    "- LO QUE NOMBRA MANDA. El historial sirve para completar lo que NO dijo (marca, tamaño, "
+    "fragancia, formato) y para entender apodos o nombres genéricos («rejillas dobles», «el "
+    "líquido de piso», «lo de siempre»). Pero si nombra con claridad un producto que existe y "
+    "es OTRO que el que venía llevando, quiere el que nombró: no se lo cambies por el del "
+    "historial. Ejemplo: pide «esponja de acero» y antes llevaba lana de acero: son dos "
+    "productos distintos, cargá la esponja y preguntale en una línea, con el dato, «¿Esponja "
+    "de acero, o la lana de acero que llevaste la última vez?», con espera_respuesta=true.\n"
+    "- CUÁNDO PREGUNTAR: solo si hay una duda puntual entre dos productos concretos y "
+    "equivocarse es mandarle otra cosa. Una sola pregunta, corta, nombrando las dos opciones. "
+    "Lo que su historial deja claro no se pregunta, y nunca le preguntes todo el pedido.\n"
     "- Antes de elegir un producto que la cuenta NUNCA llevó, recorré todo su historial (y "
     "usá historial_cuenta con otras palabras) buscando algo de la misma familia o uso. Solo si "
     "no hay nada, va el catálogo.\n"
@@ -40,8 +49,8 @@ AUTO_RULES = (
     "no «sumar». Si cambia un producto por otro, va «sacar» el viejo y «sumar» el nuevo. Si lo "
     "que manda es un pedido nuevo, no uses suma_al_anterior. Si el pedido en curso ya tiene lo "
     "que dice, no lo cargues otra vez.\n"
-    "- Lo que ya resolviste con su historial se AFIRMA, no se pregunta: «te pongo la lana de "
-    "acero de 30 g, la de siempre». Preguntá solo lo que el historial no contesta.\n"
+    "- Lo que ya resolviste con su historial se AFIRMA, no se pregunta: «te pongo las "
+    "rejillas dobles de siempre».\n"
     "- espera_respuesta: true solo si le hacés una pregunta sin la cual el pedido NO se puede "
     "despachar (qué producto, qué cantidad, para qué sede). Ofrecerle un opcional no cuenta: "
     "el pedido sigue igual.\n"
@@ -234,6 +243,25 @@ def text_issues(text, context):
     return out
 
 
+def named_product(env, label, chosen):
+    """El producto del catálogo que se llama como lo pidió el cliente, cuando el elegido NO
+    tiene ese nombre («esponja de acero» y se cargó lana de acero). Vacío si no hay duda."""
+    from . import client_consult as cc
+    words = cc._order_words(label)
+    Product = env['product.product'].sudo()
+    if len(words) < 2 or words <= cc._order_words(chosen.display_name):
+        return Product
+    found = Product.search([('sale_ok', '=', True), ('type', '!=', 'service'),
+                            ('id', '!=', chosen.id)]
+                           + [('name', 'ilike', w) for w in sorted(words)], limit=20)
+    found = found.filtered(lambda p: words <= cc._order_words(p.name)
+                           and p.product_tmpl_id != chosen.product_tmpl_id)
+    if not found:
+        return Product
+    stock = cc.stock_by_product(env, found)
+    return found.sorted(lambda p: stock.get(p.id, 0.0), reverse=True)[:1]
+
+
 def check_verdict(env, config, draft, verdict, products, context):
     """Lo que no cierra de la respuesta, mirando los datos de Odoo. [(código, explicación)]."""
     from . import client_consult as cc
@@ -308,7 +336,18 @@ def check_verdict(env, config, draft, verdict, products, context):
                                      f"sumás {qty:g} (quedarían {have + qty:g}): ¿el cliente agrega, "
                                      f"o está diciendo cuántos son en total («dejar_en»)?"))
         history = taken.get(product)
-        if not history and product.product_tmpl_id.id not in templates:
+        if history and not verdict.get('espera_respuesta') and not verdict.get('cliente_confirma'):
+            other = named_product(env, label, product)
+            if other:
+                issues.append(('literal', f"pidió «{label}» y cargaste [{product.id}] "
+                                          f"{product.display_name[:60]}, que es lo que llevaba antes, "
+                                          f"pero existe [{other.id}] {other.display_name[:60]}. Si son "
+                                          f"productos distintos, cargá el que nombró y preguntale en una "
+                                          f"línea cuál de los dos quiere; si es solo otra forma de decirle "
+                                          f"a lo mismo, dejalo"))
+                by_id[other.id] = other
+        if not history and product.product_tmpl_id.id not in templates \
+                and not verdict.get('espera_respuesta'):
             words = cc._order_words(label)
             alike = [(p, q) for p, q in taken.items()
                      if words & cc._order_words(p.display_name) and p.active and p.sale_ok]
@@ -318,7 +357,9 @@ def check_verdict(env, config, draft, verdict, products, context):
                                  for p, q in alike[:5])
                 issues.append(('historial', f"para «{label}» elegiste [{product.id}] "
                                             f"{product.display_name[:60]}, que NUNCA llevó. En su "
-                                            f"historial hay: {rows}"))
+                                            f"historial hay: {rows}. Si lo nombró con "
+                                            f"claridad y es otro producto, dejalo y preguntale "
+                                            f"cuál de los dos quiere; si no, es el del historial"))
                 by_id.update({p.id: p for p, _q in alike[:5]})
         if verdict.get('cliente_confirma'):
             continue
