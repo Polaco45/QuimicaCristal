@@ -7,6 +7,16 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.105.1] — 2026-12-14
+
+### Fixed — Seguimientos de empresas (vistas previas en producción)
+- Las compras en el local (caja) entran en lo que ve el modelo: Punta del Agua y Czer Clima
+  figuraban como «nunca compró» y el mensaje salía genérico. También frenan el seguimiento si son
+  de los últimos 7 días.
+- El mismo lugar cargado aparte como contacto suelto («Sinergym» y la dirección «Gimnasio
+  SinerGym» de Indesal) cuenta como charla reciente.
+- La vista previa dice por qué no conviene escribirle a una cuenta.
+
 ## [18.0.1.105.0] — 2026-12-14
 
 ### Changed — Seguimientos de recompra del WhatsApp de empresas, con el tono de Joaco

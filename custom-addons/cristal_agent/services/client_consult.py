@@ -2153,6 +2153,19 @@ def outbound_facts(env, draft):
         lines.append(f"Cotización abierta {q.name} del {q.date_order:%d/%m} · {sent}"
                      + (f" · vence {q.validity_date:%d/%m}" if q.validity_date else '')
                      + f" · {_money(q.amount_total)} · {items}")
+    # v1.105.1 — Quien compra en el local (caja) no tiene pedidos de venta: sin esto figuraba
+    # como «nunca compró» y el mensaje salía genérico (Punta del Agua, Czer Clima).
+    if 'pos.order' in env:
+        for sale in env['pos.order'].sudo().search(
+                [('partner_id', 'child_of', company.id),
+                 ('state', 'in', ('paid', 'done', 'invoiced')), ('amount_total', '>', 0),
+                 ('date_order', '>=', fields.Datetime.now() - timedelta(days=365))],
+                order='date_order desc', limit=5):
+            items = '; '.join(f"{l.qty:g} x {(l.product_id.display_name or '')[:50]}"
+                              for l in sale.lines.filtered(
+                                  lambda l: l.qty > 0 and l.product_id.type != 'service')[:12])
+            if items:
+                lines.append(f"Compra en el local del {sale.date_order:%d/%m/%Y}: {items}")
     notes = env['mail.message'].sudo().search(
         [('model', '=', 'res.partner'), ('res_id', '=', company.id),
          ('date', '>=', fields.Datetime.now() - timedelta(days=120)),

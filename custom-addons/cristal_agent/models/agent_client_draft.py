@@ -1462,6 +1462,11 @@ class CristalAgentClientDraft(models.Model):
         recent = self.env['sale.order'].sudo().search_count([
             ('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done')),
             ('date_order', '>=', now - timedelta(days=7))], limit=1)
+        if not recent and 'pos.order' in self.env:
+            recent = self.env['pos.order'].sudo().search_count([
+                ('partner_id', 'child_of', company.id),
+                ('state', 'in', ('paid', 'done', 'invoiced')),
+                ('date_order', '>=', now - timedelta(days=7))], limit=1)
         if recent:
             return "hizo un pedido en los últimos 7 días"
         # v1.105 — Lo que Joaco mira a mano antes de escribirle a una cuenta.
@@ -1490,6 +1495,16 @@ class CristalAgentClientDraft(models.Model):
         people = self.env['res.partner'].sudo()
         if company:
             people = people.search([('id', 'child_of', company.id)], limit=200)
+            # v1.105.1 — El mismo lugar cargado aparte como contacto suelto del chat
+            # («Sinergym» es una dirección de Indesal y también un contacto sin empresa).
+            names = {(p.name or '').strip() for p in people
+                     if p == company or p.is_company or p.type in ('delivery', 'invoice', 'other')}
+            for name in [re.sub(r'\(.*?\)', '', n) for n in names][:30]:
+                for token in [t for t in cc._site_tokens(name) if len(t) >= 7][:3]:
+                    people |= people.search([
+                        ('name', 'ilike', token), ('parent_id', '=', False),
+                        ('is_company', '=', False), ('mobile', '!=', False)],
+                        limit=20).filtered(lambda p, n=name: cc.site_matches(p.name, n))
         for person in people:
             for raw in (person.mobile, person.phone):
                 tails.add(pc.digits(raw)[-10:])
@@ -1754,6 +1769,13 @@ class CristalAgentClientDraft(models.Model):
                     out = {'error': str(e)[:400]}
                     raise _SelftestRollback()
                 order = draft.order_id
+                if not draft:
+                    # No convenía escribirle: que se vea por qué.
+                    last = Draft.search([('client_id', '=', company.id),
+                                         ('direction', '=', 'out')], order='id desc', limit=1)
+                    out = {'cuenta': company.name, 'escribir': False,
+                           'saltea': last.note or last.resolution or ''}
+                    raise _SelftestRollback()
                 out = {
                     'cuenta': company.name, 'a_quien': contact.name,
                     'numero': contact.mobile or contact.phone,
@@ -2621,6 +2643,13 @@ class CristalAgentClientDraft(models.Model):
                     'mobile_number': '+5493580000071', 'message_type': 'outbound',
                     'state': 'sent', 'wa_account_id': account.id})
                 check("seguimiento: si ya se le escribió a otro contacto de la empresa, no",
+                      bool(DraftP._outbound_number_skip(config, inst, caro)))
+                env['res.partner'].create({'name': 'Gimnasio Zzsinergym (Agus)', 'type': 'delivery',
+                                           'parent_id': inst.id})
+                env['res.partner'].create({'name': 'Zzsinergym',
+                                           'mobile': '+5493580000073'})
+                wa_msg.mobile_number = '+5493580000073'
+                check("seguimiento: cuenta el chat del mismo lugar cargado como contacto suelto",
                       bool(DraftP._outbound_number_skip(config, inst, caro)))
                 wa_msg.write({'mobile_number': '+5493580000072', 'state': 'error',
                               'failure_reason': 'rechazo de prueba'})
