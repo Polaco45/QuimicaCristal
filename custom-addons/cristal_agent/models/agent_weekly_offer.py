@@ -343,8 +343,22 @@ class CristalAgentOffer(models.Model):
                 ('state', 'in', ('sale', 'done')), ('date_order', '>=', start),
                 ('date_order', '<', start + timedelta(days=RESULT_DAYS + 1))])
             margin = sum(orders.mapped('margin')) if 'margin' in orders._fields else 0.0
-            offer.write({'weekly_orders': len(orders),
-                         'weekly_orders_amount': sum(orders.mapped('amount_untaxed')),
+            count, amount = len(orders), sum(orders.mapped('amount_untaxed'))
+            if 'pos.order' in self.env:
+                tickets = self.env['pos.order'].sudo().search([
+                    ('partner_id', 'in', offer.weekly_partner_ids.ids),
+                    ('state', 'in', ('paid', 'done', 'invoiced')), ('date_order', '>=', start),
+                    ('date_order', '<', start + timedelta(days=RESULT_DAYS + 1))])
+                # Los que cobran un pedido ya contado arriba no se cuentan dos veces.
+                if 'sale_order_origin_id' in self.env['pos.order.line']._fields:
+                    tickets = tickets.filtered(
+                        lambda t: not t.lines.mapped('sale_order_origin_id'))
+                count += len(tickets)
+                amount += sum(t.amount_total - t.amount_tax for t in tickets)
+                if 'margin' in tickets._fields:
+                    margin += sum(tickets.mapped('margin'))
+            offer.write({'weekly_orders': count,
+                         'weekly_orders_amount': amount,
                          'weekly_orders_margin': margin})
         return offers
 
@@ -431,7 +445,12 @@ class CristalAgentRunWeekly(models.Model):
         """Ids de los que ya compraron (para ellos no corre el 20 % de primera compra)."""
         orders = self.env['sale.order'].sudo().search([
             ('partner_id', 'in', partners.ids), ('state', 'in', ('sale', 'done'))])
-        return set(orders.mapped('partner_id').ids) | set(partners.filtered(
+        ids = set(orders.mapped('partner_id').ids)
+        if 'pos.order' in self.env:
+            ids |= set(self.env['pos.order'].sudo().search([
+                ('partner_id', 'in', partners.ids),
+                ('state', 'in', ('paid', 'done', 'invoiced'))]).mapped('partner_id').ids)
+        return ids | set(partners.filtered(
             lambda p: p.agent_lifecycle in TARGET_STAGES[:4]).ids)
 
     @api.model
@@ -482,6 +501,17 @@ class CristalAgentRunWeekly(models.Model):
         likes = set(Line.search(sold + [
             ('product_id', 'in', offer.line_ids.mapped('product_id').ids)
         ]).mapped('order_id.partner_id.commercial_partner_id').ids)
+        # v1.107.2 — las compras de MOSTRADOR también cuentan (el mayorista que retira).
+        if 'pos.order.line' in self.env:
+            PosLine = self.env['pos.order.line'].sudo()
+            sold_pos = [('order_id.partner_id.commercial_partner_id', 'in', accounts.ids),
+                        ('order_id.state', 'in', ('paid', 'done', 'invoiced'))]
+            just_bought |= set(PosLine.search(sold_pos + [
+                ('order_id.date_order', '>=', now - timedelta(days=RECENT_ORDER_DAYS))
+            ]).mapped('order_id.partner_id.commercial_partner_id').ids)
+            likes |= set(PosLine.search(sold_pos + [
+                ('product_id', 'in', offer.line_ids.mapped('product_id').ids)
+            ]).mapped('order_id.partner_id.commercial_partner_id').ids)
         tired = self._weekly_tired_ids(partners)
         out = Counter()
         template = config.weekly_offer_template_id
