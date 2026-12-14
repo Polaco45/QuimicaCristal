@@ -245,7 +245,10 @@ def check_verdict(env, config, draft, verdict, products, context):
         issues += text_issues(text, context)
     company = draft.client_id
     SO = env['sale.order'].sudo()
-    if kind == 'derivar' and company and SO.search_count(
+    # Un revendedor (etiqueta Mayorista) sí va al número de ventas: ahí lo atiende Claudio.
+    reseller = any('mayorista' in cc._norm(t) for t in company.category_id.mapped('name')) \
+        if company else False
+    if kind == 'derivar' and company and not reseller and SO.search_count(
             [('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done'))], limit=1):
         issues.append(('derivar', "lo derivás a otro número y es una cuenta nuestra con pedidos: "
                                   "atendelo acá"))
