@@ -37,7 +37,18 @@ AUTO_RULES = (
     "de acero, o la lana de acero que llevaste la última vez?», con espera_respuesta=true.\n"
     "- CUÁNDO PREGUNTAR: solo si hay una duda puntual entre dos productos concretos y "
     "equivocarse es mandarle otra cosa. Una sola pregunta, corta, nombrando las dos opciones. "
-    "Lo que su historial deja claro no se pregunta, y nunca le preguntes todo el pedido.\n"
+    "Lo que su historial deja claro no se pregunta, y nunca le preguntes todo el pedido. Si "
+    "algo del pedido te llama la atención contra lo que venía llevando (otro producto, otra "
+    "cantidad, otro tamaño), esa duda es natural: consultala.\n"
+    "- VENDER: en TODO pedido ofrecé UNA cosa más para agrandarlo (dos como mucho), aunque "
+    "además le hagas una pregunta. Esto reemplaza el «mejor no ofrecer». Elegí, en este "
+    "orden: algo que llevaba y dejó de pedir; lo que se usa junto con lo que pide hoy; más "
+    "cantidad de algo que le dura poco; un rubro que todavía no nos compra. Sale de «LO QUE SE LE PODRÍA SUMAR»; si ahí no hay nada que "
+    "cierre, buscalo con buscar_productos, con stock. Una oración con el motivo concreto de "
+    "ESA cuenta, la cantidad y el precio, y cerrá con una pregunta fácil: «Vi que hace un mes "
+    "no llevás lavandina, ¿te sumo 2 de 5 L a $ 3.740?». Va también en sugeridos con su id. "
+    "NO ofrezcas cuando es un reclamo o un pago, cuando ya le ofreciste algo en esta charla "
+    "y no lo tomó, ni cuando solo está contestando una pregunta o corrigiendo.\n"
     "- Antes de elegir un producto que la cuenta NUNCA llevó, recorré todo su historial (y "
     "usá historial_cuenta con otras palabras) buscando algo de la misma familia o uso. Solo si "
     "no hay nada, va el catálogo.\n"
@@ -163,6 +174,12 @@ def open_orders_text(env, draft):
             products |= line.product_id
             rows.append(f"  [{line.product_id.id}] {line.product_uom_qty:g} x "
                         f"{line.product_id.display_name[:70]} · {_money(line.price_unit)}")
+        offered = order.sale_order_option_ids.filtered(lambda o: not o.line_id)
+        for option in offered:
+            products |= option.product_id
+            rows.append(f"  OFRECIDO, todavía no lo aceptó: [{option.product_id.id}] "
+                        f"{option.quantity:g} x {option.product_id.display_name[:70]} · "
+                        f"{_money(option.price_unit)} (si dice que sí, es «sumar»)")
         out.append(f"{order.name} · {state} · {fields.Date.to_string(order.create_date.date())} · "
                    f"entrega: {order.partner_shipping_id.name or ''} · total "
                    f"{_money(order.amount_total)}\n" + '\n'.join(rows))
