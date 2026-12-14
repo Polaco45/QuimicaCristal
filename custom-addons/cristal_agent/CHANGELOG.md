@@ -7,6 +7,13 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.106.1] — 2026-12-14
+
+### Fixed — El aviso de los seguimientos de la mañana podía no llegar
+- Con la ventana de 24 h cerrada, la plantilla se frenaba si había salido otra hacía menos de 24 h
+  (aunque fuera de ayer), y al contestar Joaco los seguimientos no se le mandaban nunca.
+- Si el resumen pasa el largo de WhatsApp, va en más de un mensaje.
+
 ## [18.0.1.106.0] — 2026-12-14
 
 ### Changed — Seguimientos de empresas: otro mensaje antes de la llamada

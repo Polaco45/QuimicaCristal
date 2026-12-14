@@ -602,10 +602,11 @@ def writer_in(env, writer, company):
 
 
 # ───────────────────────── aviso a Joaco ─────────────────────────
-def tell_owner(env, config, text, urgent=False):
+def tell_owner(env, config, text, urgent=False, daily=False):
     """Le escribe a Joaco por su chat de siempre con Claudio (cuenta mayorista). Devuelve
     (ok, mail_message_id). Nunca levanta. urgent=True (reclamos, errores): con la ventana
-    cerrada el texto sale igual, por plantilla, sin el tope de una por día."""
+    cerrada el texto sale igual, por plantilla, sin el tope de una por día. daily=True (los
+    seguimientos de la mañana): alcanza con que hoy no haya salido otra plantilla."""
     test = pc._test(env)
     if test is not None:
         test.setdefault('owner', []).append(text)
@@ -633,7 +634,9 @@ def tell_owner(env, config, text, urgent=False):
             res = _send_to_owner(env, config, re.sub(r'\s*\n\s*', ' · ', text)[:850]) or {}
             return bool(res.get('ok') and not res.get('error')), False
         last = config.client_draft_last_template_at
-        if last and last >= fields.Datetime.now() - timedelta(hours=24):
+        if last and last >= fields.Datetime.now() - timedelta(hours=24) and not (
+                daily and fields.Datetime.context_timestamp(config, last).date()
+                < fields.Date.context_today(config)):
             return False, False
         res = _send_to_owner(
             env, config, "Tengo borradores del WhatsApp de empresas esperando tu OK. "
@@ -659,7 +662,12 @@ def flush_unnotified(env, config):
         ('state', '=', 'pending'), ('notify_via', '=', 'screen'),
         ('kind', 'in', list(NOTIFY_KINDS)),
         ('asked_at', '>=', fields.Datetime.now() - timedelta(hours=24))], order='id', limit=6)
-    sent = 0
+    # v1.106.1 — Los seguimientos que armamos nosotros, todos juntos: antes no estaban entre
+    # los tipos que se avisan y quedaban en la pantalla aunque Joaco contestara.
+    sent = tell_outbound(env, config, env['cristal.agent.client.draft'].sudo().search([
+        ('state', '=', 'pending'), ('notify_via', '=', 'screen'), ('direction', '=', 'out'),
+        ('kind', '=', 'seguimiento'),
+        ('asked_at', '>=', fields.Datetime.now() - timedelta(hours=24))], order='id'))
     for draft in drafts:
         ok, mail_id = tell_owner(env, config, owner_text(draft))
         if not ok:
@@ -2205,7 +2213,29 @@ def greeting_name(draft):
     return first[:1].upper() + first[1:].lower() if first.isalpha() else 'buen día'
 
 
-def outbound_digest(drafts):
+def tell_outbound(env, config, drafts):
+    """Le muestra a Joaco los seguimientos, en uno o más mensajes (WhatsApp corta cerca de los
+    4.000 caracteres). Marca como avisados solo los que de verdad le llegaron. Devuelve cuántos."""
+    parts, part = [], drafts.browse()
+    for d in drafts.sorted('id'):
+        if part and len(outbound_digest(part | d)) > 3500:
+            parts.append(part)
+            part = drafts.browse()
+        part |= d
+    if part:
+        parts.append(part)
+    told = 0
+    for i, part in enumerate(parts):
+        ok, _mail = tell_owner(
+            env, config, outbound_digest(part, last=i == len(parts) - 1), daily=True)
+        if not ok:
+            break
+        part.write({'notify_via': 'whatsapp', 'asked_at': fields.Datetime.now()})
+        told += len(part)
+    return told
+
+
+def outbound_digest(drafts, last=True):
     """Un solo mensaje para Joaco con todos los seguimientos del día."""
     lines = [f"Seguimientos de hoy por el WhatsApp de empresas ({len(drafts)}). Les escribiría:"]
     for d in drafts.sorted('id'):
@@ -2216,6 +2246,8 @@ def outbound_digest(drafts):
             if d.suggested_text:
                 extra += " · le sumé: " + d.suggested_text.replace('\n', ', ')[:160]
             lines.append(extra)
+    if not last:
+        return '\n'.join(lines + ["\n(Sigue en el próximo mensaje.)"])
     lines.append("\nDecime *dale todos* y salen. También podés decirme «"
                  f"{drafts.sorted('id')[0].name} no», o contarme qué le cambio a cuál.")
     return '\n'.join(lines)
