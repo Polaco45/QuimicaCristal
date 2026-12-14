@@ -133,7 +133,11 @@ JERGA = (
     "- «cif» = Cif Cremoso 750 g [4162] (si no hay, Desengrasante Cremoso 1 L [12095]).\n"
     "- «virulana», «rollito de lana de acero» = Lana de acero 30 g [4580].\n"
     "- «mopa con palo» = mopa + cabo (Mopa Gris [4700] + Cabo Madera Rosca [5401]). «Palo» o "
-    "«cabo» de madera con rosca = [5401].\n"
+    "«cabo» de madera con rosca = [5401]. Pero «palo de mopa» o «cabo de mopa» en una cuenta "
+    "que lleva mopa giratoria o ya llevó su repuesto = Repuesto Cabo Mopa Giratoria [4906], "
+    "no el de madera.\n"
+    "- «rejilla microfibra», «microfibra» = Microfibra Multiuso (35x35 [4696] o la que la "
+    "cuenta lleve), NUNCA una rejilla común ni Dynex.\n"
     "- «caja de servilletas de baño» = Toalla Intercalada Blanca [5048].\n"
     "- «jabón líquido para la ropa» = Jabón Ropa Fina 5 L [5447]. «Jabón con suavizante y "
     "desmanchador» = Jabón B/E Extra c/Desmanchador, no el Premium.\n"
@@ -467,6 +471,11 @@ def find_site(env, company, scope, site, linked=None):
     alive = found.filtered(buys)
     if alive:
         found = alive
+    elif company and any(t in set(_site_tokens(company.name)) for t in longest if len(t) >= 5):
+        # v1.105 — «Tradición Café» no es otra cuenta de «Tradicion Alimentos»: es la misma.
+        # Un contacto suelto de nombre parecido y sin pedidos no le saca el pedido a la
+        # cuenta que escribe, que sí compra (B624, 14/12/2026: no se armó la cotización).
+        return SO, Partner, ''
     # Primero las empresas cuyo PROPIO nombre coincide; si no, las de un contacto que coincide
     # (una misma administración puede figurar en dos empresas: ahí no se adivina).
     direct = found.filtered(lambda p: p == p.commercial_partner_id)
@@ -1095,6 +1104,13 @@ def client_context(env, draft, with_catalog=False):
     return '\n'.join(lines), list(history | extra | alts)
 
 
+# El saludo automático del teléfono de un CLIENTE («Gracias por comunicarte con Tradición
+# Café»): no lo escribió nadie y no dice para quién es el pedido (B624, 14/12/2026).
+_RE_CLIENT_GREETING = re.compile(
+    r'gracias por (?:comunicarte|comunicarse|contactarte|contactarse|contactarnos|escribirnos|'
+    r'tu mensaje)')
+
+
 def conversation(env, channel, limit=14):
     if not channel:
         return ''
@@ -1106,6 +1122,8 @@ def conversation(env, channel, limit=14):
     for m in reversed(msgs):
         who = 'CLIENTE' if m.author_id == wa_partner else 'NOSOTROS'
         body = pc.plain(m.body) or ('[adjunto]' if m.attachment_ids else '')
+        if who == 'CLIENTE' and _RE_CLIENT_GREETING.search(_plain_norm(body)):
+            who = 'SALUDO AUTOMÁTICO del teléfono del cliente (no lo escribió una persona)'
         if body:
             out.append(f"[{fields.Datetime.to_string(m.date)[:16]}] {who}: {body[:600]}")
     return '\n'.join(out)
@@ -1239,6 +1257,16 @@ SYSTEM = (
     "las herramientas. Si no hace falta buscar, no busques: contestá directo.\n"
     "En la nota para Joaco decí en pocas palabras qué resolviste por historial o jerga, qué "
     "producto es nuevo para la cuenta, si falta stock de algo y qué quedó sin identificar.\n"
+    "Una palabra que distingue el producto manda: si dice «microfibra», «nitrilo», "
+    "«giratoria» o una medida, el producto elegido tiene que ser eso; nunca uno parecido que "
+    "no lo es. Ante dos posibles, el que la cuenta ya llevó, y más si lo llevó en la misma "
+    "cantidad que pide hoy.\n"
+    "FRAGANCIA O VARIANTE que no aclara: va la del ÚLTIMO pedido de ese local o sede, sin "
+    "preguntar («2 difusores en aerosol» = las dos que llevó la última vez). Preguntá solo si "
+    "nunca llevó ese producto.\n"
+    "Para QUIÉN es: el «SALUDO AUTOMÁTICO» del teléfono y el nombre de perfil no dicen para "
+    "qué local es el pedido. Si en el chat veníamos hablando de un local («la mopa para la "
+    "San Martín») y contesta a eso, es para ese local: ponelo en sede.\n"
     "Si el mensaje trae pedidos para MÁS DE UNA sede, local o dirección («para Guardias "
     "Nacionales… para Pedernera…»), agregá a cada item el campo sede con el nombre tal como "
     "lo escribió: se arma una cotización por sede. Si es una sola y el mensaje NO dice para "

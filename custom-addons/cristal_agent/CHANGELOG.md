@@ -25,6 +25,16 @@ decir el nombre de la persona genial». Siguen apagados hasta que él decida có
 - Si Meta rechaza la plantilla después de aceptarla, el seguimiento pasa a error y se avisa.
 - `preview_outbound_list`: a quiénes les escribiría hoy, sin armar nada.
 
+### Fixed — Pedido de Tradición (B624) y consultas ya atendidas (B622)
+- El saludo automático del teléfono del cliente («Gracias por comunicarte con Tradición Café»)
+  ya no define para quién es el pedido, y un contacto suelto de nombre parecido y sin pedidos no
+  se lo saca a la cuenta que escribe.
+- «Microfibra» es Microfibra Multiuso, no rejilla Dynex; «palo de mopa» es el repuesto de la
+  giratoria si la cuenta la lleva. Fragancia sin aclarar: la del último pedido de esa sede.
+- Una consulta que ya se resolvió por otra cuenta de WhatsApp (con respuesta y pedido
+  confirmado) se cierra sola.
+- Autotest: sus contactos llevan mail (regla nueva de la base para todo cliente nuevo).
+
 ## [18.0.1.104.1] — 2026-12-04
 
 ### Fixed — Facturas por mail: el adjunto que queda colgado solo del mensaje
