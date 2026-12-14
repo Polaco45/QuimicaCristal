@@ -233,6 +233,12 @@ class CristalAgentClientDraft(models.Model):
             except Exception:  # noqa: BLE001
                 self.env.cr.rollback()
                 _logger.exception("Seguimientos: no pude revisar si Meta los entregó")
+            try:
+                if self._close_served_elsewhere():
+                    self.env.cr.commit()
+            except Exception:  # noqa: BLE001
+                self.env.cr.rollback()
+                _logger.exception("Borradores de empresas: no pude cerrar los ya atendidos")
         limit = fields.Datetime.now() - timedelta(seconds=config.client_draft_wait_seconds or 0)
         domain = ['|', ('state', '=', 'correcting'),
                   '&', ('state', '=', 'collecting'), ('last_inbound_at', '<=', limit)]
@@ -297,6 +303,34 @@ class CristalAgentClientDraft(models.Model):
             except Exception:  # noqa: BLE001
                 self.env.cr.rollback()
                 _logger.exception("Borradores de empresas: no pude mandar los pendientes")
+
+    @api.model
+    def _close_served_elsewhere(self):
+        """v1.105 — Una consulta que ya se resolvió por otra cuenta de WhatsApp no queda
+        esperando: se le contestó desde otra cuenta Y tiene un pedido confirmado después de
+        haber escrito (B622, 14/12/2026). Los pedidos y reclamos nunca se cierran así."""
+        closed = 0
+        for draft in self.sudo().search([
+                ('state', '=', 'pending'), ('direction', '=', 'in'),
+                ('kind', 'in', ('consulta', 'derivar', 'otro')), ('client_id', '!=', False),
+                ('last_inbound_at', '>=', fields.Datetime.now() - timedelta(days=7))]):
+            tail = pc.digits(draft.mobile_number)[-10:]
+            if len(tail) < 10:
+                continue
+            answered = self.env['whatsapp.message'].sudo().search_count([
+                ('mobile_number', 'like', tail), ('message_type', '=', 'outbound'),
+                ('wa_account_id', '!=', draft.wa_account_id.id),
+                ('state', 'in', ('sent', 'delivered', 'read')),
+                ('create_date', '>', draft.last_inbound_at)], limit=1)
+            order = answered and self.env['sale.order'].sudo().search([
+                ('partner_id', 'child_of', draft.client_id.id),
+                ('state', 'in', ('sale', 'done')),
+                ('date_order', '>', draft.last_inbound_at)], limit=1)
+            if order:
+                draft._close('handled', f"Ya se lo atendió por otra cuenta de WhatsApp: pedido "
+                                        f"{order.name}.", keep_order=True)
+                closed += 1
+        return closed
 
     @api.model
     def _process_owner_queue(self, config):
@@ -1846,7 +1880,7 @@ class CristalAgentClientDraft(models.Model):
                 env.cr.execute("UPDATE sale_order SET cristal_owner_confirm_at = NULL "
                                "WHERE cristal_owner_confirm_at >= now() - interval '3 days'")
                 env.invalidate_all()
-                company = env['res.partner'].create({'name': 'Empresa Autotest', 'is_company': True})
+                company = env['res.partner'].create({'name': 'Empresa Autotest', 'is_company': True, 'email': 'autotest@autotest.invalid'})
                 contact = env['res.partner'].create({
                     'name': 'Compras Autotest', 'parent_id': company.id,
                     'mobile': '+5493580000002'})
@@ -1933,7 +1967,7 @@ class CristalAgentClientDraft(models.Model):
                     [('default_code', '=', 'Delivery_007')], limit=1)
                 if ship:
                     other = env['res.partner'].create({'name': 'Empresa Envío Autotest',
-                                                       'is_company': True})
+                                                       'is_company': True, 'email': 'autotest@autotest.invalid'})
                     prev = env['sale.order'].create({
                         'partner_id': other.id,
                         'order_line': [
@@ -1954,7 +1988,7 @@ class CristalAgentClientDraft(models.Model):
                           not no_ship and len(d2.order_id.order_line) == 1, no_ship)
 
                 # 2c) v1.89 — Grupo con varios locales: cada contacto pide para SU local.
-                group = env['res.partner'].create({'name': 'Grupo Autotest', 'is_company': True})
+                group = env['res.partner'].create({'name': 'Grupo Autotest', 'is_company': True, 'email': 'autotest@autotest.invalid'})
                 loc_a = env['res.partner'].create({'name': 'Local A Autotest',
                                                    'parent_id': group.id, 'type': 'invoice'})
                 loc_b = env['res.partner'].create({'name': 'Local B Autotest',
@@ -1984,7 +2018,7 @@ class CristalAgentClientDraft(models.Model):
                 # 2d) v1.90 — Un mensaje con pedidos para dos sedes: una cotización por sede,
                 # cada una con la dirección de entrega de esa sede.
                 coop = env['res.partner'].create({'name': 'Cooperativa Autotest',
-                                                  'is_company': True})
+                                                  'is_company': True, 'email': 'autotest@autotest.invalid'})
                 north = env['res.partner'].create({
                     'name': 'Sede Zzguardias Autotest', 'parent_id': coop.id, 'type': 'delivery'})
                 south = env['res.partner'].create({
@@ -2101,9 +2135,9 @@ class CristalAgentClientDraft(models.Model):
                       'No existe' in cc._run_tool(env, tctx, 'borrar_todo', {}))
                 # 2e) v1.94 — Un mismo contacto pide para dos CUENTAS (Magda: A2 y Arena Club).
                 club = env['res.partner'].create({'name': 'Complejo Zzarena Autotest',
-                                                  'is_company': True})
+                                                  'is_company': True, 'email': 'autotest@autotest.invalid'})
                 padel = env['res.partner'].create({'name': 'Complejo Zzp2 Autotest',
-                                                   'is_company': True})
+                                                   'is_company': True, 'email': 'autotest@autotest.invalid'})
                 magda = env['res.partner'].create({'name': 'Magda Autotest', 'parent_id': club.id,
                                                    'email': 'magda@autotest.invalid'})
                 for acc in (club, padel):
@@ -2175,7 +2209,7 @@ class CristalAgentClientDraft(models.Model):
                 # para el mismo lugar con distinta persona que recibe; hay un contacto suelto
                 # viejo con el mismo nombre de sede y sin pedidos.
                 eco = env['res.partner'].create({'name': 'Coop Zzeco Autotest',
-                                                 'is_company': True})
+                                                 'is_company': True, 'email': 'autotest@autotest.invalid'})
                 dan = env['res.partner'].create({'name': 'Danielzz', 'parent_id': eco.id,
                                                  'type': 'contact'})
                 fab = env['res.partner'].create({'name': 'Fabzz', 'parent_id': eco.id,
@@ -2184,13 +2218,13 @@ class CristalAgentClientDraft(models.Model):
                                                   'parent_id': eco.id, 'type': 'delivery'})
                 paola = env['res.partner'].create({'name': 'Zzeco (Paolazz Arabelzz)',
                                                    'parent_id': eco.id, 'type': 'delivery'})
-                env['res.partner'].create({'name': 'Secretaria de Zzeco (Ritazz Pereyrazz)'})
+                env['res.partner'].create({'name': 'Secretaria de Zzeco (Ritazz Pereyrazz)', 'email': 'autotest@autotest.invalid'})
                 for who, ship in ((dan, rita), (dan, paola), (fab, eco)):
                     env['sale.order'].create({
                         'partner_id': who.id, 'partner_shipping_id': ship.id,
                         'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 1})],
                     }).write({'state': 'sale'})
-                stray = env['res.partner'].create({'name': 'Danielzz Xen Farias'})
+                stray = env['res.partner'].create({'name': 'Danielzz Xen Farias', 'email': 'autotest@autotest.invalid'})
                 check("número nuevo: el contacto suelto del chat se reconoce como suelto",
                       cc.is_loose(env, stray) and not cc.is_loose(env, dan))
                 check("número nuevo: dentro de la cuenta es la persona con su nombre",
@@ -2438,6 +2472,26 @@ class CristalAgentClientDraft(models.Model):
                           out.state == 'sent' and box['sent']
                           and box['sent'][-1]['text'].startswith(box['draft'])
                           and 'http' in box['sent'][-1]['text'], out.state)
+
+                # 9b bis) v1.105 — B624: un contacto suelto de nombre parecido y sin pedidos
+                # no le saca el pedido a la cuenta que escribe.
+                trad = env['res.partner'].create({
+                    'name': 'Zztradicion Alimentos', 'is_company': True,
+                    'email': 'autotest@autotest.invalid'})
+                env['res.partner'].create({
+                    'name': 'Zztradicion Cafeteria', 'email': 'autotest@autotest.invalid'})
+                env['sale.order'].create({
+                    'partner_id': trad.id,
+                    'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 1})],
+                }).write({'state': 'sale'})
+                f_order, f_partner, f_where = cc.find_site(
+                    env, trad, [('partner_id', 'child_of', trad.id)], 'Zztradicion Cafeteria')
+                check("sede: un contacto suelto parecido y sin pedidos no se lleva el pedido",
+                      f_where == '' and not f_order, (f_where, f_partner.name))
+                check("saludo automático del teléfono del cliente: se reconoce",
+                      bool(cc._RE_CLIENT_GREETING.search(cc._plain_norm(
+                          "¡Gracias por comunicarte con Tradición Café!")))
+                      and not cc._RE_CLIENT_GREETING.search("gracias, te encargo 4 rejillas"))
 
                 # 9c) v1.105 — Seguimientos con el tono de Joaco (14/12/2026).
                 check("tono: lo que suena a reto se detecta",
