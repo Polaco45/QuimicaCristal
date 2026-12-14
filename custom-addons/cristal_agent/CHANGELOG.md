@@ -15,6 +15,8 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   de los últimos 7 días.
 - El mismo lugar cargado aparte como contacto suelto («Sinergym» y la dirección «Gimnasio
   SinerGym» de Indesal) cuenta como charla reciente.
+- Un contacto duplicado con el mismo celular y sin pedidos no cuenta como otra cuenta: ya no se le
+  pregunta al cliente «¿para Tradicion Alimentos o Tradicion Cafeteria?».
 - La vista previa dice por qué no conviene escribirle a una cuenta.
 
 ## [18.0.1.105.0] — 2026-12-14
