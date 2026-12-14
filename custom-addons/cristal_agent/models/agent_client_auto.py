@@ -148,7 +148,7 @@ class CristalAgentClientDraftAuto(models.Model):
             [('default_code', '=', 'Delivery_007')], limit=1)
         if ship:
             free = float(ICP.get_param('cristal_agent.client_draft_free_shipping_from') or 65000)
-            price = 0.0 if order.amount_total >= free else 5000.0
+            price = 0.0 if order.amount_total >= free else 6500.0
             order.write({'order_line': [(0, 0, {
                 'product_id': ship.id, 'product_uom_qty': 1, 'price_unit': price,
                 'sequence': 999})]})
@@ -218,6 +218,9 @@ class CristalAgentClientDraftAuto(models.Model):
         if self.suggested_text and not self.client_ok \
                 and not self.env.context.get('cristal_confirm_sweep'):
             return "se le ofreció un opcional: si no contesta en una hora se confirma igual"
+        if '?' in (self.draft_text or '') and not self.client_ok \
+                and not self.env.context.get('cristal_confirm_sweep'):
+            return "se le hizo una consulta: si no contesta en una hora se confirma igual"
         company = order.partner_id.commercial_partner_id
         SO = self.env['sale.order'].sudo()
         past = SO.search([('partner_id', 'child_of', company.id), ('id', '!=', order.id),
@@ -347,7 +350,8 @@ class CristalAgentClientDraftAuto(models.Model):
         for days in (40, 20):
             old = env['sale.order'].create({
                 'partner_id': firm.id,
-                'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 4})]})
+                'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 4}),
+                               (0, 0, {'product_id': other.id, 'product_uom_qty': 1})]})
             old.write({'state': 'sale',
                        'date_order': fields.Datetime.now() - timedelta(days=days)})
             old.order_line.qty_delivered = 4
@@ -408,6 +412,10 @@ class CristalAgentClientDraftAuto(models.Model):
         # Opcional ofrecido: espera una hora y se confirma igual.
         d6 = says('mandame 4 detergentes', 'Ya lo paso. ¿Te sumo una cosa?', items=[item(4)])
         d6.order_id.action_draft() if d6.order_id.state == 'cancel' else None
+        d6.draft_text = 'Ya lo paso.'
+        check("solo: con una consulta que no traba espera una hora",
+              d6.order_id.state == 'draft' and 'consulta' in (d6.confirm_block or ''), d6.confirm_block)
+        d6._auto_confirm(config)
         check("solo: un pedido habitual se confirma en el momento", d6.order_id.state == 'sale',
               (d6.order_id.state, d6.confirm_block))
         d7 = says('otro pedido: 5 detergentes', 'Ya lo paso. ¿Te sumo una cosa?', items=[item(5)],
