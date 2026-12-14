@@ -1110,11 +1110,18 @@ def client_context(env, draft, with_catalog=False):
         counts = purchase_counts(env, company, scope=scope)
         lines.append("")
         lines.append("PRODUCTOS QUE ESTA CUENTA YA COMPRÓ, del más reciente al más viejo (id · "
-                     "producto · último precio unitario · última cantidad · última compra · en "
+                     "producto · precio VIGENTE de su lista · última cantidad · última compra · en "
                      "cuántos pedidos del último año · stock):")
-        for product, price, qty, date in products:
+        # v1.108 — El precio es el de hoy: con el de la última compra se le pasaban al cliente
+        # precios viejos cuando pedía la lista.
+        own_list = orders[:1].pricelist_id or company.property_product_pricelist
+        for product, _last_price, qty, date in products:
+            try:
+                now_price = _money(own_list._get_product_price(product, 1.0))
+            except Exception:  # noqa: BLE001
+                now_price = 's/p'
             lines.append(
-                f"[{product.id}] {product.display_name[:70]} · {_money(price)} · {qty:g} · "
+                f"[{product.id}] {product.display_name[:70]} · {now_price} · {qty:g} · "
                 f"{fields.Date.to_string(date.date()) if date else 's/f'} · "
                 f"{counts.get(product.id, 1)} pedido(s){_stock(product)}"
                 + _alt_note(product, qty))
@@ -1292,7 +1299,7 @@ SYSTEM = (
     "que se lo pasás y avisalo en la nota.\n"
     "  · Propone una fecha o forma de pago, pide plazo o cuenta corriente: no lo aceptes ni "
     "lo rechaces; decí que lo confirmás y dejalo en la nota para Joaco.\n"
-    "- reclamo: pedí disculpas sin dar excusas, decí que lo revisás y lo resolvés hoy. No "
+    "- reclamo: pedí disculpas sin dar excusas, decí que lo estás resolviendo. No "
     "ofrezcas compensaciones.\n"
     f"- derivar: si es mayorista o revendedor: «Buenas!! Te comparto el contacto de venta "
     f"mayorista: {MAYORISTA_NUMBER}». Si es consumidor final: «Buenas!! Podés comunicarte al "
