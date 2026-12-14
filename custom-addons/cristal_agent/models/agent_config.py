@@ -629,6 +629,21 @@ class CristalAgentConfig(models.Model):
         "Empresas · confirmar: pedidos previos mínimos", default=3)
     client_draft_confirm_block_overdue = fields.Boolean(
         "Empresas · confirmar: frenar si tiene deuda vencida", default=True)
+    # v1.108 — etapa final: contesta y resuelve todo solo, con tope de gasto
+    client_draft_auto_all = fields.Boolean(
+        "Empresas: trabajar solo (todo)", default=False,
+        help="Prendido: contesta todos los mensajes sin esperar el OK, cambia el pedido en "
+             "curso, confirma lo que pasa el control y avisa solo lo que tiene que hacer una "
+             "persona, más un resumen al cierre del día.")
+    client_draft_model_top = fields.Char(
+        "Empresas: modelo para revisar", default='claude-opus-5-5',
+        help="Entra solo cuando el control encuentra algo raro en un pedido o una respuesta.")
+    client_draft_budget_usd = fields.Float(
+        "Empresas: tope de gasto por mes (US$)", default=70.0,
+        help="Al 90 % deja de usar el modelo más caro. Al 100 % sigue contestando con el "
+             "básico hasta fin de mes. 0 = sin tope.")
+    client_draft_budget_alert = fields.Char("Empresas: último aviso de gasto", readonly=True)
+    client_draft_digest_last = fields.Date("Empresas: último resumen del día", readonly=True)
     client_draft_wait_seconds = fields.Integer(
         "Empresas: espera antes de armar el borrador (segundos)", default=45,
         help="Los clientes suelen mandar el pedido en varios mensajes seguidos.")

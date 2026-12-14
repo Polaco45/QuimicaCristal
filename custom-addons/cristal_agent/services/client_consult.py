@@ -774,6 +774,12 @@ def _alt_words(product):
     return words, sizes | attrs
 
 
+def made_here(product):
+    """Lo que hacemos o fraccionamos nosotros: un 0 de stock no quiere decir que falte."""
+    path = _norm(product.categ_id.complete_name or '')
+    return 'fabricac' in path or 'fraccion' in path or 'crilimp' in _norm(product.name or '')
+
+
 def direct_alternative(env, product, qty, stock=None):
     """v1.103 — Reemplazo directo con stock para un producto que no alcanza (Joaco,
     03/12/2026: «Rejilla Doble cocina Dynex» no la vamos a traer; la Rejilla Cocina Ecoo es
@@ -986,8 +992,21 @@ def client_context(env, draft, with_catalog=False):
                     lambda l: not l.display_type and l.product_id.type != 'service')[:20])
             lines.append(f"Último pedido de la sede «{so.partner_shipping_id.name}» · {so.name} · "
                          f"{fields.Date.to_string(so.date_order.date())} · {items}")
-    quotes = SO.search([('partner_id', 'child_of', company.id),
-                        ('state', 'in', ('draft', 'sent'))], order='id desc', limit=3)
+    # v1.108 — Lo que tiene en curso va renglón por renglón: con el total solo, «son 20,
+    # perdón» se sumaba a lo ya cargado (Rochester, S08007: 10 bidones en vez de 4).
+    in_course = env['product.product'].sudo().browse()
+    quotes = SO.browse()
+    if getattr(draft, 'direction', 'in') != 'out':
+        try:
+            from . import client_auto
+            block, in_course = client_auto.open_orders_text(env, draft)
+            if block:
+                lines.append(block)
+        except Exception:  # noqa: BLE001
+            _logger.exception("Borradores de empresas: no pude listar lo que tiene en curso")
+    else:
+        quotes = SO.search([('partner_id', 'child_of', company.id),
+                            ('state', 'in', ('draft', 'sent'))], order='id desc', limit=3)
     if quotes:
         lines.append("Cotizaciones abiertas: " + '; '.join(
             f"{q.name} {_money(q.amount_total)}" for q in quotes))
@@ -1069,7 +1088,9 @@ def client_context(env, draft, with_catalog=False):
     stock = stock_by_product(env, history | extra)
 
     def _stock(product):
-        return f" · stock {stock[product.id]:g}" if product.id in stock else ''
+        if product.id not in stock:
+            return ''
+        return f" · stock {stock[product.id]:g}" + (" (lo producimos)" if made_here(product) else '')
 
     alts = env['product.product'].sudo()
 
@@ -1114,7 +1135,7 @@ def client_context(env, draft, with_catalog=False):
             except Exception:  # noqa: BLE001
                 price = ''
             lines.append(f"[{product.id}] {product.display_name[:70]}{price}{_stock(product)}")
-    return '\n'.join(lines), list(history | extra | alts)
+    return '\n'.join(lines), list(history | extra | alts | in_course)
 
 
 # El saludo automático del teléfono de un CLIENTE («Gracias por comunicarte con Tradición
@@ -1462,7 +1483,8 @@ def tool_search_products(env, ctx, text):
                 ctx['found'] |= other
                 alt = f" · SIN STOCK → reemplazo directo: [{other.id}] {other.display_name[:50]}"
         rows.append(f"[{p.id}] {p.display_name[:80]}{price}"
-                    + (f" · stock {stock[p.id]:g}" if p.id in stock else '') + bought + alt)
+                    + (f" · stock {stock[p.id]:g}" + (" (lo producimos)" if made_here(p) else '')
+                       if p.id in stock else '') + bought + alt)
     return '\n'.join(rows)
 
 
@@ -1517,7 +1539,7 @@ def tool_context(env, draft):
             'found': env['product.product'].sudo().browse(), 'calls': 0}
 
 
-def _ask_claude(env, config, user_text, model=None, images=None, tool_ctx=None):
+def _ask_claude(env, config, user_text, model=None, images=None, tool_ctx=None, system=None):
     """Una llamada sin herramientas. Devuelve (dict, costo_usd). `model`: para los pedidos
     largos se pasa el modelo avanzado; si no, el de siempre."""
     test = pc._test(env)
@@ -1526,7 +1548,7 @@ def _ask_claude(env, config, user_text, model=None, images=None, tool_ctx=None):
                 'responder': test.get('responder', True),
                 'borrador': test.get('draft', 'Borrador de prueba'),
                 'nota': test.get('nota', ''), 'items': test.get('items', []),
-                'seguro': test.get('seguro', False)}, 0.0
+                'seguro': test.get('seguro', False), **(test.get('extra') or {})}, 0.0
     import requests
     key = env['cristal.agent.config'].sudo().get_api_key()
     if not key:
@@ -1537,7 +1559,10 @@ def _ask_claude(env, config, user_text, model=None, images=None, tool_ctx=None):
     if images:
         # v1.93 — fotos de planillas y listas: el modelo las lee de verdad.
         content = list(images) + [{"type": "text", "text": user_text}]
-    body = {"model": model, "max_tokens": 12000, "system": SYSTEM,
+    # v1.108 — Las instrucciones fijas (iguales para todas las cuentas) van en caché.
+    body = {"model": model, "max_tokens": 12000,
+            "system": [{"type": "text", "text": system or SYSTEM,
+                        "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": content}]}
     modern = _is_modern_model(model)
     # v1.86 — resolver un pedido contra el historial pide más cuidado que una consulta.
@@ -1557,7 +1582,7 @@ def _ask_claude(env, config, user_text, model=None, images=None, tool_ctx=None):
         # historial de la cuenta; se le contesta y sigue, hasta TOOL_ROUNDS vueltas.
         for round_ in range(TOOL_ROUNDS + 1):
             if tool_ctx is not None and round_ == TOOL_ROUNDS:
-                body.pop("tools", None)     # última vuelta: tiene que contestar
+                body["tool_choice"] = {"type": "none"}     # última vuelta: tiene que contestar
                 body["messages"].append({"role": "user", "content": [{
                     "type": "text", "text": "Ya no podés buscar más: contestá ahora el JSON "
                                             "con lo que tenés."}]})
@@ -1579,12 +1604,14 @@ def _ask_claude(env, config, user_text, model=None, images=None, tool_ctx=None):
             results = []
             for use in uses:
                 tool_ctx['calls'] += 1
+                found = _run_tool(env, tool_ctx, use.get('name'), use.get('input'))
+                tool_ctx['log'] = (str(tool_ctx.get('log') or '') + '\n' + found)[-20000:]
                 results.append({"type": "tool_result", "tool_use_id": use.get('id'),
-                                "content": _run_tool(env, tool_ctx, use.get('name'),
-                                                     use.get('input'))})
+                                "content": found})
             body["messages"].append({"role": "user", "content": results})
-        if tool_ctx is not None:
-            body["tools"] = TOOLS
+            body["cache_control"] = {"type": "ephemeral"}
+        body.pop("tool_choice", None)
+        body.pop("cache_control", None)
         text = ''.join(b.get('text', '') for b in data.get('content', [])
                        if b.get('type') == 'text')
         if data.get('stop_reason') != 'max_tokens' and '{' in text:
@@ -1613,23 +1640,28 @@ def build_draft(env, config, draft, correction=None):
     """Arma (o corrige) el borrador. Devuelve (dict del modelo, productos candidatos)."""
     context, products = client_context(env, draft, with_catalog=True)
     knowledge = (getattr(config, 'client_draft_knowledge', '') or '').strip() or DEFAULT_KNOWLEDGE
-    parts = ["CRITERIO PARA PASAR PEDIDOS (el mismo con el que Joaco los carga a mano):",
-             ORDER_CRITERIA, "",
-             "TABLA DE JERGA (cómo le dicen los clientes → producto [id]):", JERGA, "",
-             "CONOCIMIENTO DEL RUBRO (cargado por Joaco; vale para todas las cuentas):",
-             knowledge, "",
-             "LO QUE SABEMOS DE QUIEN ESCRIBE (Odoo):", context, "",
+    from . import client_auto
+    auto = client_auto.is_auto(config) and correction is None
+    system = '\n\n'.join([
+        SYSTEM + (client_auto.AUTO_RULES if auto else ''),
+        "CRITERIO PARA PASAR PEDIDOS (el mismo con el que Joaco los carga a mano):\n"
+        + ORDER_CRITERIA,
+        "TABLA DE JERGA (cómo le dicen los clientes → producto [id]):\n" + JERGA,
+        "CONOCIMIENTO DEL RUBRO (cargado por Joaco; vale para todas las cuentas):\n"
+        + knowledge])
+    parts = ["LO QUE SABEMOS DE QUIEN ESCRIBE (Odoo):", context, "",
              "ÚLTIMOS MENSAJES DEL CHAT:",
              conversation(env, draft.channel_id) or '(sin historial)', "",
              "MENSAJE(S) NUEVO(S) A RESPONDER:", draft.incoming_text or '']
     # v1.93 — Para ofrecer con criterio: lo que a ESTA cuenta se le podría sumar y por qué
     # (reposición vencida, lo que llevan otros junto con lo suyo, rubros que no nos compra).
-    push = env['product.product'].sudo()
+    push, push_ctx = env['product.product'].sudo(), ''
     limit = max(0, getattr(config, 'client_draft_push_max', 0) or 0)
     if limit and draft.partner_id and pc._test(env) is None:
         try:
             push, push_text, _chiche = push_candidates(env, config, draft, products)
             if push_text:
+                push_ctx = push_text
                 parts += ["", "LO QUE SE LE PODRÍA SUMAR (id · producto · precio · por qué; "
                               "elegir es tu trabajo, y puede ser nada):",
                           push_text.split('\nCHICHE POSIBLE')[0]]
@@ -1669,12 +1701,27 @@ def build_draft(env, config, draft, correction=None):
     # Joaco prefiere pagar un poco más a corregir cotizaciones a mano.
     looks_order = bool(re.search(r'\bpedido\b|\d+\s*(x|lts?|litros?|packs?|cajas?|bols)',
                                  draft.incoming_text or '', re.IGNORECASE))
-    model = strong if strong and (images or looks_order
-                                  or is_long_order(draft.incoming_text)) else None
+    to_strong = bool(strong and (images or looks_order or is_long_order(draft.incoming_text)))
+    model = strong if to_strong else None
+    if auto and to_strong:
+        model = client_auto.pick_model(env, config, 'pedido')
     tctx = tool_context(env, draft) if pc._test(env) is None else None
     try:
         verdict, cost = _ask_claude(env, config, '\n'.join(parts), model=model, images=images,
-                                    tool_ctx=tctx)
+                                    tool_ctx=tctx, system=system)
+        draft.add_model(model or config.anthropic_model)
+        # v1.108 — Todo pedido lo interpreta el modelo avanzado, aunque el mensaje no diga
+        # «pedido» ni «lts»: los de Camila, Marina y Mara los había armado el básico.
+        if (auto and not to_strong and strong and pc._test(env) is None
+                and (verdict.get('tipo') in ('pedido', 'reclamo') or verdict.get('items')
+                     or verdict.get('suma_al_anterior') or verdict.get('cliente_confirma'))):
+            better = client_auto.pick_model(env, config, 'pedido')
+            if better != config.anthropic_model:
+                verdict, more = _ask_claude(env, config, '\n'.join(parts), model=better,
+                                            images=images, tool_ctx=tctx, system=system)
+                cost += more
+                model = better
+                draft.add_model(better)
     except Exception:  # noqa: BLE001
         if not model or pc._test(env) is not None:
             raise
@@ -1682,7 +1729,7 @@ def build_draft(env, config, draft, correction=None):
         if tctx is not None:
             tctx['found'] = env['product.product'].sudo().browse()
         verdict, cost = _ask_claude(env, config, '\n'.join(parts), images=images,
-                                    tool_ctx=tctx)
+                                    tool_ctx=tctx, system=system)
     draft.cost_usd = (draft.cost_usd or 0.0) + cost
     if tctx is not None and tctx['found']:
         # Lo que encontró buscando también vale como id del pedido.
@@ -1718,7 +1765,7 @@ def build_draft(env, config, draft, correction=None):
                     "nota y del borrador lo que dependía de eso."]
                 try:
                     v2, c2 = _ask_claude(env, config, '\n'.join(retry), model=model,
-                                         images=images)
+                                         images=images, system=system)
                     draft.cost_usd = (draft.cost_usd or 0.0) + c2
                     if v2.get('tipo') == 'pedido' and v2.get('items'):
                         verdict = v2
@@ -1727,6 +1774,18 @@ def build_draft(env, config, draft, correction=None):
                     _logger.exception("Borradores de empresas: falló la segunda vuelta")
     except Exception:  # noqa: BLE001
         _logger.exception("Borradores de empresas: no pude buscar lo sin identificar")
+    if auto and pc._test(env) is None:
+        try:
+            # Los importes que puede nombrar: los de Odoo, los de lo ofrecido y los que ya le
+            # pasamos nosotros en el chat (nunca los que dice el cliente).
+            ours = [m for m in re.split(r'\n(?=\[\d{4}-)', conversation(env, draft.channel_id) or '')
+                    if '] NOSOTROS:' in m[:40]]
+            full = '\n'.join([context, knowledge, push_ctx] + ours)
+            verdict, products, more = client_auto.review(
+                env, config, draft, parts, verdict, products, full, images, tctx, system)
+            draft.cost_usd = (draft.cost_usd or 0.0) + more
+        except Exception:  # noqa: BLE001
+            _logger.exception("Borradores de empresas: falló el control de %s", draft.name)
     verdict['_push'] = push
     return verdict, products
 
