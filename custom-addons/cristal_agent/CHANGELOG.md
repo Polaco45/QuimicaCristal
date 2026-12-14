@@ -39,6 +39,8 @@ decir el nombre de la persona genial». Siguen apagados hasta que él decida có
   giratoria si la cuenta la lleva. Fragancia sin aclarar: la del último pedido de esa sede.
 - Una consulta que ya se resolvió por otra cuenta de WhatsApp (con respuesta y pedido
   confirmado) se cierra sola.
+- Si hoy ya le escribimos al cliente, la respuesta no vuelve a saludar («pero cómo Hola si ya
+  le dijimos»).
 - Autotest: sus contactos llevan mail (regla nueva de la base para todo cliente nuevo).
 
 ## [18.0.1.104.1] — 2026-12-04

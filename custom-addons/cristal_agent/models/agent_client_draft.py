@@ -406,7 +406,7 @@ class CristalAgentClientDraft(models.Model):
         verdict, products = cc.build_draft(self.env, config, self)
         named = any(isinstance(i, dict) and i.get('sede') for i in (verdict.get('items') or []))
         verdict, products = self._retarget(config, verdict, products)
-        text = (verdict.get('borrador') or '').strip()
+        text = cc.drop_greeting(self.env, self.channel_id, (verdict.get('borrador') or '').strip())
         kind = verdict.get('tipo') if verdict.get('tipo') in dict(cc.KINDS) else 'otro'
         self.write({'kind': kind, 'note': (verdict.get('nota') or '')[:250] or False})
         self._attach_invoices(verdict)
@@ -1887,7 +1887,7 @@ class CristalAgentClientDraft(models.Model):
                 matched, unknown = cc.split_items(verdict, products)
                 out = {'quien': draft.client_name, 'tipo': verdict.get('tipo'),
                        'responder': bool(verdict.get('responder')),
-                       'borrador': verdict.get('borrador') or '',
+                       'borrador': cc.drop_greeting(env, channel, verdict.get('borrador') or ''),
                        'nota': verdict.get('nota') or '',
                        'pedido': [f"{q:g} x {p.display_name}" for p, q in matched],
                        'sedes': {site or '(una sola)': [
@@ -2547,6 +2547,17 @@ class CristalAgentClientDraft(models.Model):
                           and box['sent'][-1]['text'].startswith(box['draft'])
                           and 'http' in box['sent'][-1]['text'], out.state)
 
+                # 9a bis) v1.105 — No se saluda dos veces el mismo día (d7: ya le escribimos).
+                check("saludo: si hoy ya le escribimos, no vuelve a saludar",
+                      cc.drop_greeting(env, channel, "Buenas!! Perfecto, ya lo paso.")
+                      == "Perfecto, ya lo paso."
+                      and cc.drop_greeting(env, channel, "Hola Caro, ¿cómo estás? te confirmo")
+                      == "Te confirmo"
+                      and cc.drop_greeting(env, channel, "Buenas noticias: llegó la mopa")
+                      == "Buenas noticias: llegó la mopa"
+                      and cc.drop_greeting(env, env['discuss.channel'], "Buenas!! Dale")
+                      == "Buenas!! Dale",
+                      cc.drop_greeting(env, channel, "Buenas!! Perfecto, ya lo paso."))
                 # 9b bis) v1.105 — B624: un contacto suelto de nombre parecido y sin pedidos
                 # no le saca el pedido a la cuenta que escribe.
                 trad = env['res.partner'].create({
