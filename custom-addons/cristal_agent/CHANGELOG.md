@@ -25,6 +25,12 @@ decir el nombre de la persona genial». Siguen apagados hasta que él decida có
 - Si Meta rechaza la plantilla después de aceptarla, el seguimiento pasa a error y se avisa.
 - `preview_outbound_list`: a quiénes les escribiría hoy, sin armar nada.
 
+### Added — Toda gestión deja su próximo paso (Joaco, 14/12)
+- Seguimiento enviado: si no contesta, «llamar a <nombre> al <número>» a los 3 días, en día hábil
+  y hasta 5 cuentas por día.
+- Cuando el cliente contesta, el próximo paso y la fecha salen de lo que dijo («me fijo y te
+  aviso», «todavía tengo stock», «nos estamos mudando»). Si pidió, el paso es cerrar la cotización.
+
 ### Fixed — Pedido de Tradición (B624) y consultas ya atendidas (B622)
 - El saludo automático del teléfono del cliente («Gracias por comunicarte con Tradición Café»)
   ya no define para quién es el pedido, y un contacto suelto de nombre parecido y sin pedidos no
