@@ -379,7 +379,12 @@ def linked_accounts(env, draft):
     # v1.101 — y las otras empresas que tienen cargado el mismo celular.
     try:
         if found and draft.mobile_number:
-            found |= same_number_accounts(env, draft.mobile_number)
+            # v1.105.1 — Un duplicado sin un solo pedido («Tradicion Cafeteria») no es otra
+            # cuenta: no se le pregunta al cliente para cuál de las dos es (B624).
+            SO = env['sale.order'].sudo()
+            found |= same_number_accounts(env, draft.mobile_number).filtered(
+                lambda c: SO.search_count([('partner_id', 'child_of', c.id),
+                                           ('state', 'in', ('sale', 'done'))], limit=1))
     except Exception:  # noqa: BLE001
         _logger.exception("Borradores de empresas: no pude ver las cuentas del número")
     Draft = env['cristal.agent.client.draft'].sudo()
