@@ -19,6 +19,8 @@ from ..services.helpers import wa_template_policy
 _logger = logging.getLogger(__name__)
 
 OPEN_STATES = ('collecting', 'pending', 'correcting')
+# Próximo paso que deja el primer seguimiento sin respuesta (lo retoma el bot en su fecha).
+SECOND_STEP = 'segundo mensaje de reposición'
 
 
 class _NoQuote(Exception):
@@ -1371,16 +1373,22 @@ class CristalAgentClientDraft(models.Model):
             return
         try:
             with self.env.cr.savepoint():
-                # v1.105 — Joaco (14/12/2026): «todas estas gestiones deben tener un próximo
-                # paso»: si no contesta, una llamada con nombre y número.
+                # v1.106 — Joaco (14/12/2026): «todas estas gestiones deben tener un próximo
+                # paso» y «otro mensaje, no llamada de una»: se sigue la cadena de avisos del
+                # institucional (mensaje, segundo mensaje, recién ahí la llamada).
                 person = self.partner_id
+                sent = self._outbound_series(company)[0] + 1
+                messages, gaps = self._outbound_cadence(company)
+                wait = gaps[min(sent, len(gaps)) - 1]
                 who = '' if person.is_company else f" a {person.name}"
                 if self.greeting:
                     who = f" a {self.greeting}"
                 wizard = self.env['cristal.inst.call.wizard'].sudo().create({
                     'partner_id': company.id, 'channel': 'whatsapp', 'result': 'whatsapp',
-                    'next_step_text': f"llamar{who} al {self.mobile_number} por la reposición",
-                    'next_date': self._next_step_date(3),
+                    'next_step_text': (
+                        f"{SECOND_STEP} (lo manda el 1199){who}" if sent < messages
+                        else f"llamar{who} al {self.mobile_number} por la reposición"),
+                    'next_date': self._next_step_date(wait, spread=sent >= messages),
                     'notes': f"Seguimiento por el WhatsApp de empresas ({self.name}): {text}"[:900]})
                 wizard.action_confirm()
             if pc._test(self.env) is None:
@@ -1391,11 +1399,57 @@ class CristalAgentClientDraft(models.Model):
             _logger.exception("Seguimiento %s: no pude asentarlo en el embudo", self.name)
 
     @api.model
-    def _next_step_date(self, days):
-        """Día hábil para un próximo paso, sin amontonar: hasta 5 cuentas por día."""
+    def _outbound_cadence(self, company):
+        """(cuántos mensajes van antes de la llamada, [días de espera después de cada uno]),
+        de la cadena de avisos que Joaco puede cambiar en CRM → Institucional. Para quien se
+        atrasa: mensaje, a los 5 días otro, a los 6 la llamada."""
+        days, call_day = [], 0
+        if 'cristal.inst.chain.step' in self.env:
+            chain = company.inst_chain if company.inst_chain in ('atraso', 'reposicion') else (
+                'reposicion' if company.inst_stage == 'pedido_formal' else 'atraso')
+            for step in self.env['cristal.inst.chain.step'].sudo().search(
+                    [('chain', '=', chain)], order='sequence, id'):
+                if step.channel != 'whatsapp':
+                    call_day = step.day
+                    break
+                days.append(step.day)
+        days = days or [3, 8]
+        call_day = call_day or days[-1] + 6
+        gaps = [max(1, b - a) for a, b in zip(days, days[1:] + [call_day])]
+        return len(days), gaps
+
+    @api.model
+    def _outbound_series(self, company):
+        """Los mensajes que le mandamos a esta cuenta sin que contestara, desde su última
+        compra: (cuántos, cuándo fue el último, qué decía). Cuenta los del bot y los que se
+        asentaron a mano; una conversación la corta."""
+        if 'cristal.inst.call' not in self.env or not company:
+            return 0, False, ''
+        limit = fields.Datetime.now() - timedelta(days=45)
+        days, last, text = set(), False, ''
+        for call in self.env['cristal.inst.call'].sudo().search(
+                [('partner_id', '=', company.id), ('date', '>=', limit)],
+                order='date desc, id desc', limit=20):
+            if call.result in ('omitido', 'no_atendio'):
+                continue
+            day = fields.Datetime.context_timestamp(call, call.date).date()
+            if call.result != 'whatsapp' or (
+                    company.inst_last_order and day <= company.inst_last_order):
+                break
+            days.add(day)
+            if not last:
+                last, text = call.date, call.notes or ''
+        return len(days), last, text
+
+    @api.model
+    def _next_step_date(self, days, spread=True):
+        """Día hábil para un próximo paso. Con spread no se amontonan: hasta 5 por día (lo que
+        hace una persona; lo que manda el bot no lo necesita)."""
         day = fields.Date.context_today(self) + timedelta(days=max(1, min(int(days or 1), 90)))
         Partner = self.env['res.partner'].sudo()
         for _i in range(20):
+            if not spread:
+                break
             if day.weekday() < 5 and Partner.search_count([
                     ('inst_is', '=', True), ('inst_custom_step', '!=', False),
                     ('inst_postponed_until', '=', day)]) < 5:
@@ -1542,8 +1596,22 @@ class CristalAgentClientDraft(models.Model):
         if contact.agent_opt_out:
             return "el contacto está en «No contactar»"
         now = fields.Datetime.now()
-        talked = self._outbound_chat_since(
-            company, number, now - timedelta(days=3), now - timedelta(days=7))
+        sent, last, _text = self._outbound_series(company)
+        if sent:
+            # Ya se le escribió y no contestó: manda la cadena de avisos.
+            messages, gaps = self._outbound_cadence(company)
+            if sent >= messages:
+                return f"ya tiene {sent} mensajes sin respuesta: ahora toca la llamada"
+            since = (fields.Date.context_today(self)
+                     - fields.Datetime.context_timestamp(self, last).date()).days
+            if since < gaps[sent - 1]:
+                return (f"se le escribió el {last:%d/%m}: el segundo mensaje va a los "
+                        f"{gaps[sent - 1]} días")
+            talked = self._outbound_chat_since(
+                company, number, last, last + timedelta(hours=1))
+        else:
+            talked = self._outbound_chat_since(
+                company, number, now - timedelta(days=3), now - timedelta(days=7))
         if talked:
             return talked
         template = self.env['whatsapp.template'].sudo().search([
@@ -1609,7 +1677,11 @@ class CristalAgentClientDraft(models.Model):
         Partner = self.env['res.partner'].sudo()
         if 'inst_today' not in Partner._fields:
             return []
+        # v1.106 — Primero los segundos mensajes que ya llegaron a su fecha.
         companies = Partner.search([
+            ('inst_is', '=', True), ('inst_custom_step', '=ilike', SECOND_STEP + '%'),
+            ('inst_stage', 'in', ('pedido_formal', 'recurrente'))], order='inst_priority desc')
+        companies |= Partner.search([
             ('inst_is', '=', True), ('inst_today', '=', True),
             ('inst_stage', 'in', ('pedido_formal', 'recurrente')),
             ('inst_custom_step', '=', False)], order='inst_priority desc')
@@ -1619,7 +1691,7 @@ class CristalAgentClientDraft(models.Model):
             ('inst_is', '=', True), ('inst_today', '=', False), ('inst_days_late', '>', 0),
             ('inst_stage', 'in', ('pedido_formal', 'recurrente')),
             ('inst_custom_step', '=', False)], order='inst_priority desc', limit=150)
-        since = fields.Datetime.now() - timedelta(days=5)
+        since = fields.Datetime.now() - timedelta(days=2)
         out = []
         for company in companies:
             if self._outbound_skip_reason(company):
@@ -2662,10 +2734,24 @@ class CristalAgentClientDraft(models.Model):
                 if 'cristal.inst.call.wizard' in env:
                     inst.inst_is = True
                     d_seg._register_inst_contact(box['draft'])
-                    check("próximo paso: seguimiento enviado deja una llamada con nombre y número",
+                    check("cadencia: después del primer mensaje va otro mensaje, no una llamada",
+                          (inst.inst_custom_step or '').startswith(SECOND_STEP)
+                          and inst.inst_postponed_until >= fields.Date.today() + timedelta(days=4)
+                          and 'segundo mensaje va' in DraftP._outbound_number_skip(
+                              config, inst, caro),
+                          (inst.inst_custom_step, inst.inst_postponed_until))
+                    env['cristal.inst.call'].search([('partner_id', '=', inst.id)]).write(
+                        {'date': fields.Datetime.now() - timedelta(days=7)})
+                    check("cadencia: en su fecha, el segundo mensaje puede salir",
+                          DraftP._outbound_number_skip(config, inst, caro) == ''
+                          and 'SEGUNDO MENSAJE' in cc.outbound_facts(env, d_seg),
+                          DraftP._outbound_number_skip(config, inst, caro))
+                    d_seg._register_inst_contact(box['draft'])
+                    check("cadencia: después del segundo recién va la llamada, con nombre y número",
                           'llamar a Carozz' in (inst.inst_custom_step or '')
-                          and '3580000072' in inst.inst_custom_step and inst.inst_postponed_until,
-                          inst.inst_custom_step)
+                          and '3580000072' in inst.inst_custom_step
+                          and 'toca la llamada' in DraftP._outbound_number_skip(
+                              config, inst, caro), inst.inst_custom_step)
                     d_rep = Draft.create({
                         'wa_account_id': account.id, 'partner_id': caro.id, 'kind': 'otro',
                         'mobile_number': '+5493580000072',

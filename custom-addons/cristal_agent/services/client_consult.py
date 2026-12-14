@@ -1804,6 +1804,11 @@ SYSTEM_OUT = (
     "necesiten reponer algo, avisame y te lo preparo.»\n"
     "RECHAZADO: «El último pedido fue el 4/11 y ya te toca reponer detergente, que va en "
     "bidones de 20 litros.» (reta y aclara lo obvio).\n\n"
+    "SEGUNDO MENSAJE: si el contexto dice que es el segundo, ya le escribimos y no contestó. "
+    "Que no contestó no es motivo para no escribirle: para eso es este mensaje. Más corto (1 o "
+    "2 oraciones), sin volver a presentarte, con otro ángulo y otras palabras que el primero: "
+    "ofrecele algo más fácil de aceptar («¿Te dejo armado el pedido de siempre y me decís si "
+    "cambiamos algo?»). Nunca menciones que no contestó ni que ya le escribiste.\n\n"
     "CUÁNDO NO ESCRIBIR (escribir=false y el porqué en la nota)\n"
     "- Hay una charla abierta de estos días, un reclamo sin resolver, la cuenta cerró, o una "
     "nota de Joaco dice que no hace falta contactarla o que todavía tienen stock.\n"
@@ -2120,7 +2125,9 @@ _RE_REPROACH = re.compile(
     r'|ya (?:te|les) toca|(?:te est[aá]s|se est[aá]n|vienen) atrasa|\batrasad[oa]s?\b'
     r'|no (?:nos|me) (?:ped[ií]s|piden|compr[aá]s|compran|hacen|hac[eé]s)'
     r'|no (?:sabemos|s[eé]) nada de|ven[ií]an? (?:pidiendo|comprando)'
-    r'|ven[ií]as (?:pidiendo|comprando)|(?:te|los) extra[ñn]amos',
+    r'|ven[ií]as (?:pidiendo|comprando)|(?:te|los) extra[ñn]amos'
+    r'|no (?:me|nos) (?:contest|respond)|no tuve respuesta|te hab[ií]a escrito'
+    r'|te (?:vuelvo a escribir|escrib[ií] (?:hace|el|la semana))',
     re.IGNORECASE)
 
 
@@ -2145,6 +2152,10 @@ def outbound_facts(env, draft):
     if not company:
         return ''
     lines = [f"Hoy es {fields.Date.context_today(draft):%d/%m/%Y}."]
+    sent, last, first_text = draft._outbound_series(company)
+    if sent:
+        lines.append(f"ES EL SEGUNDO MENSAJE. El primero fue el {last:%d/%m}"
+                     + (f": {first_text[:500]}" if first_text else '.'))
     quotes = env['sale.order'].sudo().search(
         [('partner_id', 'child_of', company.id), ('state', 'in', ('draft', 'sent')),
          ('date_order', '>=', fields.Datetime.now() - timedelta(days=45))],
