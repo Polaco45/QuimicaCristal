@@ -1808,9 +1808,7 @@ class CristalAgentClientDraft(models.Model):
                 self.env.cr.rollback()
                 _logger.exception("Seguimientos: no pude armar el de %s", company.name)
         if made and config.client_draft_notify_whatsapp:
-            ok, _mail = cc.tell_owner(self.env, config, cc.outbound_digest(made))
-            if ok:
-                made.write({'notify_via': 'whatsapp'})
+            cc.tell_outbound(self.env, config, made)
             if pc._test(self.env) is None:
                 self.env.cr.commit()
         return len(made)
@@ -2636,6 +2634,22 @@ class CristalAgentClientDraft(models.Model):
                       and not opts.filtered(lambda o: o.product_id == push1).discount
                       and 'CHICHE' in (out.suggested_text or ''), ch.mapped('discount'))
                 if out:
+                    # v1.106.1 — Muchos seguimientos: en varios mensajes, sin perder ninguno.
+                    many = out | env['cristal.agent.client.draft'].create([{
+                        'direction': 'out', 'kind': 'seguimiento', 'state': 'pending',
+                        'wa_account_id': out.wa_account_id.id, 'partner_id': out.partner_id.id,
+                        'mobile_number': out.mobile_number, 'notify_via': 'screen',
+                        'draft_text': 'Texto de prueba. ' * 24} for _i in range(11)])
+                    box['owner'].clear()
+                    told = cc.tell_outbound(env, config, many)
+                    check("aviso de la mañana: entra en WhatsApp y están todos",
+                          told == 12 and len(box['owner']) > 1
+                          and all(len(o) < 4000 for o in box['owner'])
+                          and all(any(d.name in o for o in box['owner']) for d in many)
+                          and sum('dale todos' in o for o in box['owner']) == 1
+                          and all(d.notify_via == 'whatsapp' for d in many),
+                          (told, [len(o) for o in box['owner']]))
+                    (many - out).write({'state': 'no_reply'})
                     out.notify_via = 'whatsapp'
                     cc.handle_owner_message(env, config, owner_msg, "dale todos")
                     check("«dale todos»: sale el seguimiento con el enlace a la cotización",
