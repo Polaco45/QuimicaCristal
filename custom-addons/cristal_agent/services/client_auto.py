@@ -56,7 +56,7 @@ AUTO_RULES = (
     "grande en vez del chico, más cantidad para llegar al envío gratis). Tiene que tener "
     "sentido para SU rubro: a un bar, consultorio u oficina NUNCA le ofrezcas productos de "
     "lavandería (jabón para la ropa, suavizante, perfume para ropa) ni de uso hogareño, salvo "
-    "que ya los haya comprado. Mirá el rubro de la cuenta antes de elegir. Esto reemplaza el "
+    "que ya los haya comprado. Mirá el rubro de la cuenta antes de elegir. El motivo que das tiene que salir de los datos: nunca inventes una historia («no te lo pude entregar», «se agotó») que no figura. Esto reemplaza el "
     "«mejor no ofrecer». Sale de «LO QUE SE LE PODRÍA SUMAR»; si ahí no hay nada que "
     "cierre, buscalo con buscar_productos, con stock. Una oración con el motivo concreto de "
     "ESA cuenta, la cantidad y el precio, y cerrá con una pregunta fácil: «Vi que hace un mes "

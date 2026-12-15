@@ -2185,6 +2185,8 @@ class CristalAgentClientDraft(models.Model):
                         'n': o.name, 'total': o.amount_total, 'cliente': o.partner_id.display_name,
                         'renglones': [f"{l.product_uom_qty:g} x {l.product_id.display_name}"
                                       for l in o.order_line if not l.display_type],
+                        'opcionales': [f"{p.quantity:g} x {p.product_id.display_name}"
+                                       for p in o.sale_order_option_ids],
                         'no_se_confirma_por': draft._confirm_block(config, o)}
                         for o in (draft.order_id | draft.extra_order_ids)],
                         'falta_respuesta': draft.needs_answer, 'visto_bueno': draft.client_ok,
