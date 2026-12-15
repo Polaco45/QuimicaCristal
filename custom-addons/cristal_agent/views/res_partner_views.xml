@@ -41,6 +41,7 @@
                                    decoration-warning="agent_zone == 'fuera_zona'"
                                    decoration-muted="agent_zone in ['unknown', 'other']"/>
                             <field name="truck_circuit_id"/>
+                            <field name="agent_free_shipping_always" widget="boolean_toggle"/>
                         </group>
                     </group>
 

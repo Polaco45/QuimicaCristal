@@ -1046,6 +1046,9 @@ def client_context(env, draft, with_catalog=False):
         lines.append("Datos para transferir: " + transfer_data(env))
     except Exception:  # noqa: BLE001
         _logger.exception("Borradores de empresas: no pude listar las facturas")
+    if getattr(company, 'agent_free_shipping_always', False):
+        lines.append("ENVÍO: esta cuenta tiene envío SIN CARGO SIEMPRE, sin mínimo (acuerdo). "
+                     "Nunca le cobres ni le menciones costo de envío.")
     note = pc.plain(company.comment or '')
     if note:
         lines.append("FICHA DE TRATO / notas internas de la cuenta (manda sobre lo demás):\n"

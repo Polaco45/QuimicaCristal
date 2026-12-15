@@ -376,6 +376,11 @@ class ResPartnerLifecycle(models.Model):
     agent_free_shipping_until = fields.Date(
         string="Envío sin cargo hasta", copy=False,
         help="Beneficio de recuperación: el próximo pedido va con envío sin cargo.")
+    # v1.108.1 — Acuerdo fijo de la cuenta (Coop Sur: envío gratis siempre, sin mínimo).
+    agent_free_shipping_always = fields.Boolean(
+        string="Envío sin cargo siempre (acuerdo)", copy=False,
+        help="La cuenta tiene envío gratis en todos los pedidos, sin mínimo. Se marca en la "
+             "empresa y vale para todas sus sedes y contactos.")
 
     def agent_grant_coupon(self, pct, cap, days, note):
         for p in self.sudo():

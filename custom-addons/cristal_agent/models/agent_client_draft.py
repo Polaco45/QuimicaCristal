@@ -24,6 +24,12 @@ OPEN_STATES = ('collecting', 'pending', 'correcting')
 SECOND_STEP = 'segundo mensaje de reposición'
 
 
+def free_shipping_always(partner):
+    """La cuenta tiene envío gratis siempre (acuerdo marcado en la empresa)."""
+    company = partner.commercial_partner_id if partner else partner
+    return bool(company and getattr(company.sudo(), 'agent_free_shipping_always', False))
+
+
 class _NoQuote(Exception):
     """El seguimiento va sin cotización: abre la charla y se cotiza cuando contesta."""
 
@@ -944,7 +950,9 @@ class CristalAgentClientDraft(models.Model):
         free_from = float(ICP.get_param('cristal_agent.client_draft_free_shipping_from') or 65000)
         ship = order.order_line.filtered(
             lambda l: l.product_id.default_code == 'Delivery_007' and l.price_unit > 0)
-        if ship and (order.amount_total - sum(ship.mapped('price_total'))) >= free_from:
+        if ship and free_shipping_always(order.partner_id):
+            ship.write({'price_unit': 0.0})
+        elif ship and (order.amount_total - sum(ship.mapped('price_total'))) >= free_from:
             ship.write({'price_unit': 0.0})
 
     def _swap_out_of_stock(self, rows, swaps):
@@ -1147,7 +1155,8 @@ class CristalAgentClientDraft(models.Model):
         if not ship or ship not in last.order_line.mapped('product_id'):
             return []
         free_from = float(ICP.get_param('cristal_agent.client_draft_free_shipping_from') or 65000)
-        if order.amount_total >= free_from:
+        always = free_shipping_always(company)
+        if always or order.amount_total >= free_from:
             price = 0.0
         else:
             paid = self.env['sale.order.line'].sudo().search([
@@ -1162,6 +1171,8 @@ class CristalAgentClientDraft(models.Model):
         if added and added.price_unit != price:
             added.price_unit = price
         money = f"$ {price:,.0f}".replace(',', '.')
+        if always:
+            return ["envío sin cargo (acuerdo de la cuenta)"]
         return ["envío sin cargo" if not price else f"envío {money} (no llega al mínimo)"]
 
     def _ask_owner(self, config, corrected=False, extra=''):
@@ -2220,6 +2231,15 @@ class CristalAgentClientDraft(models.Model):
                     check("criterio: suma el envío que la cuenta viene pagando",
                           len(sline) == 1 and sline.price_unit == 4321.0 and bool(notes),
                           (sline.mapped('price_unit'), notes))
+                    other.agent_free_shipping_always = True
+                    fresh2 = env['sale.order'].create({
+                        'partner_id': other.id,
+                        'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 1})]})
+                    notes2 = Draft._add_shipping(fresh2, prev, other)
+                    sline2 = fresh2.order_line.filtered(lambda l: l.product_id == ship)
+                    check("criterio: con acuerdo de envío gratis siempre, el envío va en $ 0",
+                          len(sline2) == 1 and sline2.price_unit == 0.0 and 'acuerdo' in notes2[0],
+                          (sline2.mapped('price_unit'), notes2))
                     no_ship = Draft._add_shipping(d2.order_id, old, company)
                     check("criterio: si la cuenta no recibe a domicilio, no agrega envío",
                           not no_ship and len(d2.order_id.order_line) == 1, no_ship)

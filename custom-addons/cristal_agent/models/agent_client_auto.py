@@ -148,7 +148,8 @@ class CristalAgentClientDraftAuto(models.Model):
             [('default_code', '=', 'Delivery_007')], limit=1)
         if ship:
             free = float(ICP.get_param('cristal_agent.client_draft_free_shipping_from') or 65000)
-            price = 0.0 if order.amount_total >= free else 6500.0
+            price = 0.0 if (order.amount_total >= free
+                            or partner.commercial_partner_id.agent_free_shipping_always) else 6500.0
             order.write({'order_line': [(0, 0, {
                 'product_id': ship.id, 'product_uom_qty': 1, 'price_unit': price,
                 'sequence': 999})]})
