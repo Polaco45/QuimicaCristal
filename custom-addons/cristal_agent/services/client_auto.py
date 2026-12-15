@@ -316,6 +316,31 @@ def named_product(env, label, chosen):
     return found.sorted(lambda p: stock.get(p.id, 0.0), reverse=True)[:1]
 
 
+def stock_alternatives(env, product, label='', qty=1, limit=4):
+    """Productos de la misma categoría con stock suficiente, del más parecido (palabras
+    del nombre y de lo que escribió el cliente) al menos."""
+    from . import client_consult as cc
+    Product = env['product.product'].sudo()
+    if not product.categ_id:
+        return []
+    pool = Product.search([('categ_id', '=', product.categ_id.id), ('sale_ok', '=', True),
+                           ('id', '!=', product.id), ('type', '!=', 'service')], limit=200)
+    if not pool:
+        return []
+    stock = cc.stock_by_product(env, pool)
+    words = cc._order_words(product.name or '') | cc._order_words(label or '')
+    ranked = []
+    for p in pool:
+        s = stock.get(p.id, 0.0)
+        if s < max(qty, 1):
+            continue
+        common = len(words & cc._order_words(p.name or ''))
+        if common:
+            ranked.append((common, s, p))
+    ranked.sort(key=lambda r: (-r[0], -r[1]))
+    return [(p, s) for _c, s, p in ranked[:limit]]
+
+
 def check_verdict(env, config, draft, verdict, products, context):
     """Lo que no cierra de la respuesta, mirando los datos de Odoo. [(código, explicación)]."""
     from . import client_consult as cc
@@ -415,6 +440,28 @@ def check_verdict(env, config, draft, verdict, products, context):
                                             f"claridad y es otro producto, dejalo y preguntale "
                                             f"cuál de los dos quiere; si no, es el del historial"))
                 by_id.update({p.id: p for p, _q in alike[:5]})
+        # v1.108.3 — Sin stock no se carga igual «para respetar el historial» (Mónica de
+        # Gentile, 15/12/2026: jabón en pan Ala y franela naranja en 0). Se le pasan las
+        # alternativas con stock de la misma familia: carga la más parecida y se lo dice.
+        try:
+            have = cc.stock_by_product(env, product).get(product.id)
+        except Exception:  # noqa: BLE001
+            have = None
+        if have is not None and have < qty and getattr(product, 'is_storable', True):
+            alts = stock_alternatives(env, product, label, qty)
+            if alts:
+                rows = '; '.join(f"[{p.id}] {p.display_name[:60]} (hay {s:g})" for p, s in alts)
+                issues.append(('stock', f"[{product.id}] {product.display_name[:50]}: pide {qty:g} y "
+                                        f"hay {have:g}. Cargá el más parecido CON STOCK: {rows}; y "
+                                        f"decíselo en el mensaje en una línea («del Ala no hay, te "
+                                        f"mando el Seiseme»)"))
+                by_id.update({p.id: p for p, _s in alts})
+            elif 'stock' not in cc._norm(verdict.get('borrador') or '') and \
+                    'no hay' not in cc._norm(verdict.get('borrador') or '') and \
+                    'no tenemos' not in cc._norm(verdict.get('borrador') or ''):
+                issues.append(('stock', f"[{product.id}] {product.display_name[:50]}: pide {qty:g} "
+                                        f"y hay {have:g}, sin nada parecido con stock: decíselo "
+                                        f"en el mensaje"))
         if verdict.get('cliente_confirma'):
             continue
         if history:
