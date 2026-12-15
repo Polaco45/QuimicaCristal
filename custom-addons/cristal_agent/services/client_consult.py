@@ -142,6 +142,8 @@ JERGA = (
     "- «bobinas chicas», «bobinas que vienen de a 4» o «en paquete de 4», «rollos de toalla», "
     "«toalla en rollo» = Toalla Pack 4x200mt [5051] (4 rollos de 200 m). Las bobinas de "
     "cocina doble hoja vienen de a 2 (24 cm [5266], 20 cm [5265], premium 25 cm [12213]).\n"
+    "- «repasadores»: el que la cuenta lleve; si falta o no lleva ninguno, Repasador Pesado "
+    "Extralimp [4903]. NUNCA el Repasador Toalla Ecco [4904] (es malo, Joaco 15/12).\n"
     "- «felpita» hablando de bobinas = Bobina Felpita 2 x 360 m [12218]; solo «rollo de cocina "
     "felpita» es el rollo de cocina x3.\n"
     "- «Jabón B/E» (Premium, Extra) es jabón líquido para la ROPA (lavarropas): NO es "
