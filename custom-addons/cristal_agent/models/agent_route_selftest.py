@@ -2044,10 +2044,15 @@ class CristalAgentRouteSelftest(models.TransientModel):
             money = '${:,.0f}'.format(o2.amount_total).replace(',', '.')
             assert det and any(x.startswith('• ') for x in det), det
             assert f"TOTAL A PAGAR: {money}" in det, (det, money)
-            assert 'Detalle de pago' in str(o2.note or '') and money in str(o2.note), o2.note
+            # v1.108.2 — el detalle ya no va en la nota (sale en el PDF y repetía las líneas)
+            assert 'Detalle de pago' not in str(o2.note or ''), o2.note
             o2.write({'cristal_payment': 'efectivo'})
             assert any('Forma de pago: Efectivo' in x for x in o2._cristal_payment_detail())
-            assert str(o2.note).count('Detalle de pago') == 1 and 'Efectivo' in str(o2.note), o2.note
+            assert 'Detalle de pago' not in str(o2.note or ''), o2.note
+            o2.with_context(cristal_no_note_refresh=True).write(
+                {'note': '<p>Entregar por la tarde</p><p><strong>Detalle de pago</strong><br/>• viejo</p>'})
+            o2._cristal_refresh_payment_note()
+            assert 'Detalle de pago' not in str(o2.note) and 'Entregar por la tarde' in str(o2.note), o2.note
             assert 'Detalle de pago' not in str(o2._prepare_invoice().get('narration') or '')
             assert o1.cristal_notice_total == o1.amount_total, o1.cristal_notice_total
             state, note = o2._cristal_send_confirm_notice()

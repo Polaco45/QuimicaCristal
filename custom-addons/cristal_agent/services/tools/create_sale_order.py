@@ -1074,8 +1074,16 @@ class CreateSaleOrder(AgentTool):
                 # Bidones nuevos (si el cliente ya dijo cuántos le faltan).
                 self._apply_bidones(env, config, order, bidones_nuevos)
 
+                # v1.108.2 — la nota interna va al historial (nota interna), no a la nota
+                # de la cotización: esa sale en el PDF que recibe el cliente.
                 if note:
-                    order.note = note
+                    from markupsafe import escape
+                    body = f"📝 Nota interna de Claudio: {note}"
+                    already = env['mail.message'].sudo().search_count([
+                        ('model', '=', 'sale.order'), ('res_id', '=', order.id),
+                        ('body', 'ilike', str(escape(note))[:200])])
+                    if not already:
+                        order.message_post(body=escape(body), subtype_xmlid='mail.mt_note')
                 order.opportunity_id = opp.id
 
                 # ── Retiro en planta: sin flete ni salida de ruta (aunque antes la tuviera) ──
@@ -1162,7 +1170,7 @@ class CreateSaleOrder(AgentTool):
             line_details.append(d)
         # Bidones: se informan SIEMPRE, también cuando el pedido queda bajo el mínimo.
         bid_info = self._bidones_info(env, config, order)
-        # v1.73 — el detalle de pago queda escrito en la cotización (sale en el PDF).
+        # v1.108.2 — si la cotización todavía tenía el detalle de pago en la nota (PDF), se saca.
         try:
             with env.cr.savepoint():
                 order.with_context(cristal_payment_note=True)._cristal_refresh_payment_note()
