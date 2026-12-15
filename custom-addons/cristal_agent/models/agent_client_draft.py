@@ -2283,6 +2283,11 @@ class CristalAgentClientDraft(models.Model):
                     'mobile': '+5493580000002'})
                 prod = env['product.product'].create({
                     'name': 'Detergente autotest 5 L', 'list_price': 1000.0, 'sale_ok': True})
+                if prod.is_storable:  # v1.108.3: el control de stock no lo confunde
+                    env['stock.quant'].sudo()._update_available_quantity(
+                        prod, env['stock.location'].sudo().browse(int(
+                            env['ir.config_parameter'].sudo().get_param(
+                                'cristal_agent.client_draft_stock_location_id') or 8)), 1000)
                 old = env['sale.order'].create({
                     'partner_id': contact.id,
                     'order_line': [(0, 0, {'product_id': prod.id, 'product_uom_qty': 2})]})
