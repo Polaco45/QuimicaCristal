@@ -227,8 +227,8 @@ class SaleOrder(models.Model):
                                    'cristal_notice_total': self.amount_total})
             else:
                 self.sudo().cristal_confirm_notice = 'pending'
-        # v1.73 — al confirmar, el detalle de pago queda en la nota del pedido (PDF) y en
-        # el historial, para quien arma y entrega.
+        # v1.73 — al confirmar, el detalle de pago queda en el historial (v1.108.2: ya no en la
+        # nota que sale en el PDF), para quien arma y entrega.
         if self._cristal_is_mayorista():
             self.with_context(cristal_payment_note=True)._cristal_refresh_payment_note()
             from markupsafe import Markup, escape
@@ -321,25 +321,21 @@ class SaleOrder(models.Model):
     _PAYMENT_NOTE_RE = r'<p>\s*<(?:strong|b)>Detalle de pago.*?</p>'
 
     def _cristal_refresh_payment_note(self):
-        """Deja en la nota de la cotización (sale en el PDF) el detalle de pago vigente.
-        Solo pedidos mayoristas de Claudio o que ya lo tenían; nunca pisa el resto de la nota."""
+        """v1.108.2 — El detalle de pago YA NO va en la nota de la cotización: la nota sale
+        en el PDF debajo de las líneas y repetía los mismos productos (pedido de Joaco,
+        15/12/2026, mayorista e institucional). Si un pedido todavía lo tiene, se lo saca y
+        se deja el resto de la nota como estaba. El detalle sigue en el historial al
+        confirmar y en el aviso de WhatsApp."""
         import re
-        from markupsafe import Markup, escape
+        from markupsafe import Markup
         for order in self.sudo():
-            if order.state == 'cancel' or not order.order_line:
-                continue
             current = str(order.note or '')
-            had = bool(re.search(self._PAYMENT_NOTE_RE, current, re.S))
-            if not had and not (self.env.context.get('from_cristal_agent')
-                                or self.env.context.get('cristal_payment_note')):
+            if not re.search(self._PAYMENT_NOTE_RE, current, re.S):
                 continue
-            body = Markup('<br/>').join(escape(x) for x in order._cristal_payment_detail())
-            block = Markup('<p><strong>Detalle de pago</strong><br/>') + body + Markup('</p>')
             rest = re.sub(self._PAYMENT_NOTE_RE, '', current, flags=re.S).strip()
-            new = (Markup(rest) if rest and rest != '<p><br></p>' else Markup('')) + block
-            if str(new) != current:
-                super(SaleOrder, order.with_context(cristal_no_note_refresh=True)).write(
-                    {'note': new})
+            new = Markup(rest) if rest and rest != '<p><br></p>' else False
+            super(SaleOrder, order.with_context(cristal_no_note_refresh=True)).write(
+                {'note': new})
 
     def _prepare_invoice(self):
         """El detalle de pago es de la cotización: no pasa a la factura."""
