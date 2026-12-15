@@ -1292,8 +1292,11 @@ class CristalAgentClientDraft(models.Model):
                               f"{self.name} NO salió: pasaron más de 24 h desde el último "
                               f"mensaje de {self.client_name}. Contestale desde el celular.")
             return False
-        text = text + self._quote_link_text()
-        files = self.env['ir.attachment'].sudo()
+        # v1.108.1 — Joaco (15/12/2026): la cotización va como PDF adjunto, no como link.
+        # Si el PDF no se puede armar, queda el link como antes.
+        files = self._quote_pdf_files()
+        if not files:
+            text = text + self._quote_link_text()
         for inv in self.invoice_ids.sudo():
             try:
                 files |= cc.invoice_pdf(self.env, inv)
@@ -1442,6 +1445,31 @@ class CristalAgentClientDraft(models.Model):
         return not self.sudo().search_count([
             ('client_id', '=', company.id), ('direction', '=', 'out'), ('state', '=', 'sent'),
             ('suggested_text', 'ilike', 'CHICHE'), ('resolved_at', '>=', since)], limit=1)
+
+    def _quote_pdf_files(self):
+        """El PDF de cada cotización abierta del borrador, para mandar adjunto (en la
+        ventana de 24 h WhatsApp acepta archivos). Vacío si no corresponde mandarla (mismas
+        reglas que el link) o si no se pudo generar."""
+        self.ensure_one()
+        Att = self.env['ir.attachment'].sudo()
+        if pc._test(self.env) is not None or not self._quote_link_text():
+            return Att
+        import base64
+        out = Att
+        for order in (self.order_id | self.extra_order_ids).sudo().filtered(
+                lambda o: o.state in ('draft', 'sent') and o.order_line):
+            try:
+                pdf, _ext = self.env['ir.actions.report'].sudo()._render_qweb_pdf(
+                    'sale.action_report_saleorder', [order.id])
+                out |= Att.create({
+                    'name': f"Cotización {order.name}.pdf", 'type': 'binary',
+                    'datas': base64.b64encode(pdf), 'res_model': 'sale.order',
+                    'res_id': order.id, 'mimetype': 'application/pdf'})
+            except Exception:  # noqa: BLE001
+                _logger.exception("Borradores de empresas: no pude armar el PDF de %s",
+                                  order.name)
+                return Att
+        return out
 
     def _quote_link_text(self):
         """El enlace al PDF de la cotización, para agregar al final del mensaje. Va como
