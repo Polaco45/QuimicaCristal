@@ -106,6 +106,7 @@ class CristalAgentClientDraftAuto(models.Model):
             log.append(f"{product.display_name[:50]}: {have:g} → {final:g}")
         prices = {l.id: l.price_unit for l in order.order_line}
         if cmds:
+            before = order.picking_ids
             order.with_context(from_cristal_agent=True).write({'order_line': cmds})
             # Un precio ya pasado al cliente no cambia porque cambie la cantidad.
             for line in order.order_line:
@@ -114,6 +115,7 @@ class CristalAgentClientDraftAuto(models.Model):
                     line.price_unit = prices[line.id]
             self._refresh_shipping(order)
             self._cancel_if_empty(order, log)
+            self._explain_pickings(order, order.picking_ids - before, log)
             order.message_post(
                 body=_("Cambio pedido por el cliente en el WhatsApp de empresas (%(d)s): %(c)s",
                        d=self.name, c='; '.join(log)), subtype_xmlid='mail.mt_note')
@@ -122,6 +124,34 @@ class CristalAgentClientDraftAuto(models.Model):
         self.note = (f"cambié {order.name}: {'; '.join(log)}; total "
                      f"{cc._money(order.amount_total)}. " + (self.note or ''))[:250]
         return True
+
+    def _explain_pickings(self, order, new, log):
+        """v1.108.3 — Casona (15/12/2026): cambiar un pedido ya preparado deja, además del
+        paquete, una preparación por lo nuevo y una vuelta al depósito por lo que sacó. Es el
+        circuito normal de Odoo (lo nuevo se suma al mismo paquete al validarlo), pero en el
+        depósito tienen que saber qué es cada cosa: se lo explica en el pedido."""
+        try:
+            new = new.filtered(lambda p: p.state not in ('done', 'cancel'))
+            if not new:
+                return
+            stock = int(self.env['ir.config_parameter'].sudo().get_param(
+                'cristal_agent.client_draft_stock_location_id') or 8)
+            rows = []
+            for p in new:
+                what = ', '.join(f"{m.product_uom_qty:g} {m.product_id.display_name[:40]}"
+                                 for m in p.move_ids if m.state != 'cancel')
+                if p.location_dest_id.id == stock:
+                    rows.append(f"{p.name}: VUELVE al depósito (lo sacó del pedido): {what}")
+                elif p.location_id.id == stock:
+                    rows.append(f"{p.name}: preparar y sumar al MISMO paquete: {what}")
+                else:
+                    rows.append(f"{p.name}: {what}")
+            if rows:
+                order.message_post(body=_("Cambio con el pedido ya preparado — %(r)s",
+                                          r=' | '.join(rows)), subtype_xmlid='mail.mt_note')
+                log.append('ver nota de depósito')
+        except Exception:  # noqa: BLE001 — la nota es ayuda, no frena el cambio
+            _logger.exception("Borradores de empresas: no pude explicar las preparaciones")
 
     def _cancel_if_empty(self, order, log):
         """v1.108.1 — El cliente sacó todo («cancelá el pedido», «al final no»): el pedido
