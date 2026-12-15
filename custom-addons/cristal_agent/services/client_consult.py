@@ -406,7 +406,24 @@ def linked_accounts(env, draft):
         for order in (other.order_id | other.extra_order_ids):
             if order.state != 'cancel':
                 found |= order.partner_id.commercial_partner_id
-    return found
+    return same_company(draft.partner_id.commercial_partner_id.sudo(), found)
+
+
+def same_vat(a, b):
+    """Dos fichas de empresa con el mismo CUIT son la MISMA empresa cargada dos veces."""
+    va, vb = (re.sub(r'\D', '', a.vat or '') if a else ''), (re.sub(r'\D', '', b.vat or '') if b else '')
+    return bool(va) and len(va) >= 10 and va == vb
+
+
+def same_company(own, accounts):
+    """v1.108.1 — Las cuentas con el mismo CUIT cuentan como una sola (la propia primero):
+    CIMA Oulton y «Centro Privado de RMI» son la misma empresa y al 1199 le preguntó dos veces
+    «¿para cuál?» e hizo dos pedidos (Mariano, 15/12/2026)."""
+    out = own.browse()
+    for acc in (own | accounts):
+        if not any(acc == k or same_vat(acc, k) for k in out):
+            out |= acc
+    return out
 
 
 def find_site(env, company, scope, site, linked=None):
