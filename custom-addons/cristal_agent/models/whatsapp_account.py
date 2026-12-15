@@ -14,6 +14,46 @@ _MEDIA = {'image': 'foto', 'video': 'video', 'document': 'archivo', 'audio': 'au
 class WhatsAppAccount(models.Model):
     _inherit = 'whatsapp.account'
 
+    def _process_messages(self, value):
+        """v1.108.1 — Cuando el cliente EDITA un mensaje, Meta manda type «edit» con el texto
+        nuevo y Odoo estándar no lo muestra: Claudio y el 1199 seguían con el texto viejo.
+        Ahora la edición entra como un mensaje más («Corrijo mi mensaje anterior…»), así
+        los dos la ven y la procesan como una corrección."""
+        try:
+            msgs = value.get('messages') or []
+            if any((m or {}).get('type') == 'edit' for m in msgs):
+                value = dict(value, messages=[self._cristal_edit_as_message(m)
+                                              if (m or {}).get('type') == 'edit' else m
+                                              for m in msgs])
+                value['messages'] = [m for m in value['messages'] if m]
+        except Exception:  # noqa: BLE001 — nunca romper la recepción
+            _logger.exception("No pude leer la edición de un mensaje de WhatsApp")
+        return super()._process_messages(value)
+
+    def _cristal_edit_as_message(self, msg):
+        """Arma, con un aviso de edición de Meta, un mensaje común con el texto nuevo."""
+        edit = msg.get('edit') or {}
+        new = edit.get('message') or {}
+        kind = new.get('type') or ('text' if new.get('text') else '')
+        if kind == 'text':
+            text = (new.get('text') or {}).get('body') or ''
+        else:
+            text = ((new.get(kind) or {}) if kind else {}).get('caption') or ''
+        if not text:
+            return None
+        old = ''
+        orig = edit.get('original_message_id')
+        if orig:
+            wa = self.env['whatsapp.message'].sudo().search([('msg_uid', '=', orig)], limit=1)
+            if wa and wa.mail_message_id:
+                from odoo.tools import html2plaintext
+                old = ' '.join(html2plaintext(wa.mail_message_id.body or '').split())[:120]
+        prefix = (f"✏️ Corrijo mi mensaje anterior («{old}»): " if old
+                  else "✏️ Corrijo mi mensaje anterior: ")
+        return {'from': msg.get('from'), 'id': msg.get('id') or f"edit-{orig}",
+                'timestamp': msg.get('timestamp'), 'type': 'text',
+                'text': {'body': prefix + text}}
+
     def _cristal_process_echoes(self, value):
         """`value` de un webhook smb_message_echoes: mensajes que mandó el negocio desde
         la app del celular. Se guardan como salientes ya enviados (no se reenvían)."""
