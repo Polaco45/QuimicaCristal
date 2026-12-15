@@ -1261,8 +1261,18 @@ class CristalAgentClientDraft(models.Model):
         Product = self.env['product.product'].sudo()
         ship = Product.search([('default_code', '=', 'Delivery_007')], limit=1) \
             or Product.browse(int(ICP.get_param('cristal_agent.client_draft_shipping_product_id') or 5)).exists()
-        if not ship or ship not in last.order_line.mapped('product_id'):
+        if not ship:
             return []
+        if ship not in last.order_line.mapped('product_id'):
+            # v1.108.1 — Parla 2 (S08286): los dos últimos pedidos salieron sin renglón de
+            # envío (iban con otro) y el nuevo quedó sin envío. Vale si ALGUNO de sus últimos
+            # 5 pedidos a esa dirección lo llevó.
+            recent = self.env['sale.order'].sudo().search([
+                ('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done')),
+                ('partner_shipping_id', '=', order.partner_shipping_id.id)],
+                order='date_order desc', limit=5)
+            if ship not in recent.order_line.mapped('product_id'):
+                return []
         free_from = float(ICP.get_param('cristal_agent.client_draft_free_shipping_from') or 65000)
         always = free_shipping_always(company)
         if always or order.amount_total >= free_from:
