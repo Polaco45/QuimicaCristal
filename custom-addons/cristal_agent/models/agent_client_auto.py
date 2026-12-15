@@ -113,6 +113,7 @@ class CristalAgentClientDraftAuto(models.Model):
                         and abs(line.price_unit - prices[line.id]) > 0.01:
                     line.price_unit = prices[line.id]
             self._refresh_shipping(order)
+            self._cancel_if_empty(order, log)
             order.message_post(
                 body=_("Cambio pedido por el cliente en el WhatsApp de empresas (%(d)s): %(c)s",
                        d=self.name, c='; '.join(log)), subtype_xmlid='mail.mt_note')
@@ -121,6 +122,20 @@ class CristalAgentClientDraftAuto(models.Model):
         self.note = (f"cambié {order.name}: {'; '.join(log)}; total "
                      f"{cc._money(order.amount_total)}. " + (self.note or ''))[:250]
         return True
+
+    def _cancel_if_empty(self, order, log):
+        """v1.108.1 — El cliente sacó todo («cancelá el pedido», «al final no»): el pedido
+        se cancela, salvo que ya se haya despachado algo (eso lo ve una persona)."""
+        left = order.order_line.filtered(
+            lambda l: not l.display_type and not l.is_delivery and l.product_uom_qty > 0)
+        if left or order.state == 'cancel':
+            return
+        if order.picking_ids.filtered(lambda p: p.state == 'done' and
+                                      p.picking_type_code == 'outgoing'):
+            self.person_todo = (f"{order.name}: el cliente lo cancela y ya salió mercadería")[:250]
+            return
+        order.with_context(disable_cancel_warning=True, from_cristal_agent=True)._action_cancel()
+        log.append("pedido cancelado (sacó todo)")
 
     def _first_order(self, config, matched, sections, unknown, partner=None):
         """Primera compra de una cuenta: no hay pedido anterior que copiar, así que los datos

@@ -450,7 +450,9 @@ class CristalAgentClientDraft(models.Model):
         self.draft_text = text
         # v1.94 — Pide para más de una cuenta y no dice para cuál: se le pregunta al cliente
         # y la cotización se arma cuando conteste (no se asume por un pedido anterior).
-        ask = self._which_account() if (kind == 'pedido' and not named) else ''
+        # v1.108.1 — Si cambia un pedido en curso, ya se sabe para qué cuenta es.
+        ask = self._which_account() if (kind == 'pedido' and not named
+                                         and not verdict.get('suma_al_anterior')) else ''
         if ask:
             accounts = cc.linked_accounts(self.env, self)
             if not all(cc._plain_norm(a.name) in cc._plain_norm(text) for a in accounts[:2]):
@@ -734,7 +736,7 @@ class CristalAgentClientDraft(models.Model):
         # que pide ahora se suma a esa, no se vuelve a preguntar para qué cuenta es.
         if self.channel_id and self.sudo().search_count([
                 ('channel_id', '=', self.channel_id.id), ('id', '!=', self.id or 0),
-                ('order_id.state', 'in', ('draft', 'sent')),
+                ('order_id.state', 'in', ('draft', 'sent', 'sale')),
                 ('create_date', '>=', fields.Datetime.now() - timedelta(days=3))], limit=1):
             return ''
         names = [a.name for a in accounts[:3]]

@@ -420,7 +420,15 @@ def same_company(own, accounts):
     CIMA Oulton y «Centro Privado de RMI» son la misma empresa y al 1199 le preguntó dos veces
     «¿para cuál?» e hizo dos pedidos (Mariano, 15/12/2026)."""
     out = own.browse()
-    for acc in (own | accounts):
+
+    def top(p):
+        # «Mariano» estaba marcado como empresa DENTRO de Centro Privado de RMI: no es otra
+        # cuenta, es un contacto. Cuenta la empresa de más arriba.
+        seen = 0
+        while p.parent_id and seen < 5:
+            p, seen = p.parent_id, seen + 1
+        return p
+    for acc in (top(own) if own else own) | accounts.browse([top(a).id for a in accounts]):
         if not any(acc == k or same_vat(acc, k) for k in out):
             out |= acc
     return out
