@@ -1023,6 +1023,63 @@ class CristalAgentClientDraft(models.Model):
             _logger.exception("Borradores de empresas: no pude revisar reemplazos de stock")
             return rows
 
+    def _reposition_options(self, order, scope, matched, offered, max_items=4):
+        """v1.108.1 — Joaco (15/12/2026): el pedido va TAL CUAL lo pide y, como opcionales
+        de la cotización, lo que la cuenta llevó otras veces y esta vez no pidió (le puede
+        hacer falta reponer). Sale del historial, no del modelo: a un bar no se le sugiere
+        jabón para la ropa si nunca lo llevó. Devuelve [(producto, cantidad, 0, motivo)]."""
+        self.ensure_one()
+        if not order or 'sale.order.option' not in self.env:
+            return []
+        SOL = self.env['sale.order.line'].sudo()
+        since = fields.Datetime.now() - timedelta(days=150)
+        skip = {p.id for p, _q in matched} | {p.id for p, _q, _d, _w in offered} | \
+            set(order.order_line.mapped('product_id').ids)
+        stats = {}
+        for line in SOL.search([
+                ('order_id', 'in', self.env['sale.order'].sudo().search(
+                    scope + [('state', 'in', ('sale', 'done')), ('date_order', '>=', since)],
+                    limit=60).ids),
+                ('display_type', '=', False), ('product_id', '!=', False),
+                ('product_uom_qty', '>', 0)]):
+            product = line.product_id
+            if product.id in skip or not product.sale_ok or product.type == 'service' \
+                    or getattr(line, 'is_delivery', False) \
+                    or (product.default_code or '').startswith('Delivery'):
+                continue
+            seen = stats.setdefault(product, {'orders': set(), 'last': line.order_id.date_order,
+                                              'qty': line.product_uom_qty})
+            seen['orders'].add(line.order_id.id)
+            if line.order_id.date_order >= seen['last']:
+                seen['last'], seen['qty'] = line.order_id.date_order, line.product_uom_qty
+        if not stats:
+            return []
+        stock = cc.stock_by_product(self.env, self.env['product.product'].sudo().browse(
+            [p.id for p in stats]))
+        ranked = sorted(stats.items(), key=lambda kv: (-len(kv[1]['orders']), kv[1]['last']))
+        Option = self.env['sale.order.option'].sudo().with_company(order.company_id)
+        out = []
+        for product, seen in ranked:
+            if len(out) >= max_items:
+                break
+            if getattr(product, 'is_storable', True) and stock.get(product.id, 0) <= 0:
+                continue
+            qty = seen['qty'] or 1
+            price = product.lst_price
+            try:
+                if order.pricelist_id:
+                    price = order.pricelist_id._get_product_price(product, qty)
+            except Exception:  # noqa: BLE001
+                pass
+            Option.create({'order_id': order.id, 'product_id': product.id,
+                           'name': product.display_name, 'quantity': qty,
+                           'uom_id': product.uom_id.id, 'price_unit': price})
+            times = len(seen['orders'])
+            out.append((product, qty, 0.0,
+                        f"reposición: lo llevó {times} {'vez' if times == 1 else 'veces'}, "
+                        f"último {seen['last']:%d/%m}"))
+        return out
+
     def _make_order(self, config, matched, unknown=None, suggested=None, site=None,
                     sections=None, hit=None):
         """Crea la cotización en borrador. `matched` es [(producto, cantidad)]: van como renglones.
@@ -1136,6 +1193,13 @@ class CristalAgentClientDraft(models.Model):
                         raise
                     _logger.exception("Borradores de empresas: no pude cargar el opcional %s",
                                       product.display_name)
+        try:
+            with self.env.cr.savepoint():
+                offered += self._reposition_options(order, scope, matched, offered)
+        except Exception:  # noqa: BLE001
+            if pc._test(self.env) is not None:
+                raise
+            _logger.exception("Borradores de empresas: no pude sumar la reposición a %s", order.name)
         suggested = offered
         flags = [site_flag] if site_flag else []
         flags += [f"cambié {a.display_name[:40]} por {b.display_name[:40]} (sin stock; "
