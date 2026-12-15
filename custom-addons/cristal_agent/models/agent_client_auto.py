@@ -260,8 +260,7 @@ class CristalAgentClientDraftAuto(models.Model):
         self.ensure_one()
         if self.client_ok and self.order_id and self.channel_id and self.sudo().search_count([
                 ('channel_id', '=', self.channel_id.id), ('id', '!=', self.id),
-                ('state', '=', 'sent'), ('order_id', '=', self.order_id.id),
-                ('sent_text', 'like', 'http')], limit=1):
+                ('state', '=', 'sent'), ('order_id', '=', self.order_id.id)], limit=1):
             return ''
         return super()._quote_link_text()
 
