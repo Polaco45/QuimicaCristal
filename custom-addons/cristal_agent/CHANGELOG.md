@@ -7,6 +7,13 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [18.0.1.108.1] — 2026-12-15
+
+### Added — Envío sin cargo siempre por acuerdo
+
+- Casilla «Envío sin cargo siempre (acuerdo)» en la empresa (pestaña del agente). Con ella el renglón de envío va en $ 0 sin importar el monto y el agente no menciona costo de envío.
+- La migración la marca en Coop Sur Cordobés (su ficha lo dice desde el 02/11/2026).
+
 ## [18.0.1.108.0] — 2026-12-14
 
 ### Added — El WhatsApp de empresas trabaja solo, con tope de US$ 70 por mes
