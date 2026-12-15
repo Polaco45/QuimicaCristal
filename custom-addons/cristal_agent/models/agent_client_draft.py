@@ -1045,8 +1045,10 @@ class CristalAgentClientDraft(models.Model):
             product = line.product_id
             if product.id in skip or not product.sale_ok or product.type == 'service' \
                     or getattr(line, 'is_delivery', False) \
-                    or (product.default_code or '').startswith('Delivery'):
-                continue
+                    or (product.default_code or '').startswith('Delivery') \
+                    or re.search(r'dispenser|porta ?rollo|cabo|balde|escobill|secador|carro|'
+                                 r'mopa|pulverizador|gatillo', cc._norm(product.name or '')):
+                continue   # equipamiento: no se repone
             seen = stats.setdefault(product, {'orders': set(), 'last': line.order_id.date_order,
                                               'qty': line.product_uom_qty})
             seen['orders'].add(line.order_id.id)
