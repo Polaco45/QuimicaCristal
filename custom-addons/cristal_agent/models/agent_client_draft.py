@@ -730,6 +730,13 @@ class CristalAgentClientDraft(models.Model):
         accounts = cc.linked_accounts(self.env, self)
         if len(accounts) < 2:
             return ''
+        # v1.108.1 — Ya hay una cotización abierta de este chat (de los últimos 3 días): lo
+        # que pide ahora se suma a esa, no se vuelve a preguntar para qué cuenta es.
+        if self.channel_id and self.sudo().search_count([
+                ('channel_id', '=', self.channel_id.id), ('id', '!=', self.id or 0),
+                ('order_id.state', 'in', ('draft', 'sent')),
+                ('create_date', '>=', fields.Datetime.now() - timedelta(days=3))], limit=1):
+            return ''
         names = [a.name for a in accounts[:3]]
         return "¿Este pedido es para " + ' o para '.join(names) + "?"
 
@@ -766,6 +773,10 @@ class CristalAgentClientDraft(models.Model):
         if len(companies) != 1:
             return verdict, products
         company = list(companies)[0]
+        if cc.same_vat(company, self.partner_id.commercial_partner_id):
+            # v1.108.1 — Mismo CUIT: es la misma empresa con otro nombre (CIMA = Centro
+            # Privado de RMI). El pedido sigue en la cuenta de quien escribe.
+            return verdict, products
         order, partner, _where = hits[0]
         # Quién pide: la persona de esa cuenta que es quien escribe (mismo nombre de pila) o,
         # si no está, el que figura en el último pedido de esa sede. Nunca el último pedido
