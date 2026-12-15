@@ -492,6 +492,14 @@ class CristalAgentClientDraftAuto(models.Model):
                               'mobile_number': '+5493580000072', 'incoming_text': '2 detergentes',
                               'last_inbound_at': fields.Datetime.now()})
         d_new._build_order(config, {'items': [item(2)]}, [prod])
+        d_pick = Draft.create({'channel_id': chan.id, 'wa_account_id': account.id,
+                               'partner_id': firm.id, 'state': 'no_reply'})
+        d_pick._build_order(config, {'items': [item(2)], 'entrega': 'retiro'}, [prod])
+        picked = d_pick.order_id
+        check("solo: si dice que lo retira, el pedido queda «Retira en planta» y sin envío",
+              picked and picked.cristal_delivery_mode == 'retiro' and not picked.order_line.filtered(
+                  lambda l: l.product_id.default_code == 'Delivery_007'),
+              picked and (picked.cristal_delivery_mode, picked.order_line.mapped('name')))
         check("solo: una cuenta sin pedidos también queda con su cotización",
               bool(d_new.order_id) and 'primera compra' in d_new._confirm_block(config, d_new.order_id),
               d_new.note)

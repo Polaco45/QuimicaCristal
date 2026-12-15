@@ -13,6 +13,7 @@ adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Casilla «Envío sin cargo siempre (acuerdo)» en la empresa (pestaña del agente). Con ella el renglón de envío va en $ 0 sin importar el monto y el agente no menciona costo de envío.
 - La migración la marca en Coop Sur Cordobés (su ficha lo dice desde el 02/11/2026).
+- Retiro en planta, igual que Claudio: si el cliente dice que lo busca («¿pueden buscar eso?»), el pedido queda «Retira en planta», sin envío y con el método «Retirar en el Local» (caso Rochester S08138).
 
 ## [18.0.1.108.0] — 2026-12-14
 

@@ -830,6 +830,36 @@ class CristalAgentClientDraft(models.Model):
         return [('partner_id', 'child_of', company.id)]
 
     def _build_order(self, config, verdict, products):
+        self._build_order_inner(config, verdict, products)
+        self._apply_delivery(verdict)
+
+    def _apply_delivery(self, verdict):
+        """v1.108.1 — Igual que Claudio (create_sale_order): si el cliente dice que lo
+        retira («pueden buscar eso?», «paso a buscarlo»), el pedido queda «Retira en planta»,
+        sin renglón de envío y con el método «Retirar en el Local» (caso Rochester S08138)."""
+        self.ensure_one()
+        if str((verdict or {}).get('entrega') or '').strip().lower() != 'retiro':
+            return
+        orders = (self.order_id | self.extra_order_ids).filtered(
+            lambda o: o.state in ('draft', 'sent', 'sale'))
+        carrier = self.env['delivery.carrier'].sudo().search(
+            [('name', 'ilike', 'retirar')], limit=1) if 'delivery.carrier' in self.env else False
+        for order in orders:
+            ship = order.order_line.filtered(
+                lambda l: l.product_id.default_code == 'Delivery_007'
+                or getattr(l, 'is_delivery', False))
+            if order.state == 'sale':
+                ship.write({'price_unit': 0.0, 'product_uom_qty': 0.0})
+            else:
+                ship.unlink()
+            vals = {'cristal_delivery_mode': 'retiro'}
+            if carrier and 'carrier_id' in order._fields:
+                vals['carrier_id'] = carrier.id
+            order.with_context(from_cristal_agent=True).write(vals)
+        if orders:
+            self.note = ('retira en planta, sin envío. ' + (self.note or ''))[:250]
+
+    def _build_order_inner(self, config, verdict, products):
         """Deja una cotización en borrador con los renglones reconocidos. Copia cliente,
         direcciones, lista de precios y posición fiscal del último pedido de la cuenta."""
         self.ensure_one()
