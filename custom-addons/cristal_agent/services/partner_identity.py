@@ -8,8 +8,8 @@ otro m.birolo. O sea hace falta fuerza".
 Antes la ficha quedaba con el nombre de perfil de WhatsApp ("javierelcomerciante",
 "M. Birolo", "Maria 🎀", "Martins..") y el 86 % de los mayoristas no tenía email.
 
-- create_sale_order NO cotiza sin nombre y apellido (sale en el PDF de la cotización).
-- confirm_order NO confirma sin email (salvo que el cliente diga dos veces que no tiene).
+- create_sale_order cotiza igual y avisa qué falta (v1.109.2: "que no demore ventas").
+- confirm_order NO confirma sin nombre y apellido + email (salvo que el cliente diga dos veces que no tiene).
 - Empresas (contacto de una empresa): el nombre de la empresa alcanza; se pide el email.
 """
 import re
@@ -76,8 +76,7 @@ def identity_guidance(problems):
         want.append("un email")
     what = ' y '.join(want)
     return (
-        f"Pedile al cliente {what} para completar su ficha: es OBLIGATORIO (la cotización y "
-        f"la factura salen a su nombre y por mail le llega el comprobante). Ej: \"Para dejarle "
+        f"Pedile al cliente {what} para completar su ficha: es OBLIGATORIO para confirmar (la factura sale a su nombre y por mail le llega el comprobante). Ej: \"Para dejarle "
         f"la ficha completa, ¿me pasa {what}?\". Guardalo con update_partner(name='Nombre "
         f"Apellido', email=...) y volvé a llamar esta tool. NO uses el nombre de perfil de "
         f"WhatsApp ni inventes datos.")

@@ -276,8 +276,8 @@ def _build_partner_context(env, partner):
         lines.append(
             "- ⚠️ FICHA INCOMPLETA: " + "; ".join(missing) + ". Pedíselo "
             "si todavía no se lo pediste (junto con lo que te pidió, sin frenar la venta): \"Para dejarle la ficha "
-            "completa, ¿me pasa su nombre y apellido y un email?\". Sin nombre y apellido NO "
-            "se cotiza y sin email NO se confirma. Guardalo con update_partner(name=..., "
+            "completa, ¿me pasa su nombre y apellido y un email?\". La cotización se arma igual "
+            "(no frenes la venta), pero sin nombre y apellido + email NO se confirma. Guardalo con update_partner(name=..., "
             "email=...). Si ya se lo pediste y no contestó, no lo repitas en cada mensaje: "
             "recordáselo al cotizar o al confirmar. El nombre de perfil de WhatsApp NO sirve.")
 
