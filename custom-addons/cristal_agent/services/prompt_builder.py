@@ -181,7 +181,7 @@ def _build_combo_context(env, config):
     )
     body.append(
         "CÓMO cotizarlo: create_sale_order con EXACTAMENTE estos productos y cantidades + "
-        "discount_percent=20 SOLO si el 20% de 1ra compra APLICA para este cliente (Río Cuarto / Las Higueras) → generate_quote_pdf → mandá el PDF. Queda "
+        "(sin descuento: el 20% de 1ra compra ya no existe) → generate_quote_pdf → mandá el PDF. Queda "
         "en borrador colgado de la oportunidad; Joaco confirma."
     )
     return "\n".join(body)
@@ -293,8 +293,13 @@ def _build_partner_context(env, partner):
 
     # v1.36 — 20% de primera compra: SOLO Río Cuarto / Las Higueras.
     from .helpers import first_purchase_discount_status
+    from .helpers import first_purchase_20_enabled
     fp_status, fp_reason = first_purchase_discount_status(env, partner)
-    if fp_status == 'allowed':
+    if not first_purchase_20_enabled(env):
+        lines.append("- 20% OFF 1ra compra: ❌ YA NO EXISTE (Joaco lo dio de baja el 16/12/2026). "
+                     "NO lo ofrezcas, NO lo menciones y NO pases discount_percent. Si ves el 20% "
+                     "en otra parte de estas instrucciones, está viejo: ignoralo.")
+    elif fp_status == 'allowed':
         lines.append("- 20% OFF 1ra compra: APLICA si nunca compró (cliente de Río Cuarto / "
                      "Las Higueras).")
     elif fp_status == 'blocked':

@@ -552,7 +552,9 @@ def verify_prices(env, run, body_html):
     known = _known_prices_from_run(run)
     # v1.36: el precio con 20% solo vale para clientes con derecho a la 1ra compra.
     factors = _ALLOWED_FACTORS
-    if run.partner_id and first_purchase_discount_status(env, run.partner_id)[0] != 'allowed' \
+    if not first_purchase_20_enabled(env):
+        factors = tuple(f for f in _ALLOWED_FACTORS if f != 0.8)
+    elif run.partner_id and first_purchase_discount_status(env, run.partner_id)[0] != 'allowed' \
             and not first_purchase_pickup_order(env, run.partner_id):
         factors = tuple(f for f in _ALLOWED_FACTORS if f != 0.8)
     # Vocabulario de productos: nombres del catálogo mayorista + lo que devolvieron
@@ -599,6 +601,18 @@ def verify_prices(env, run, body_html):
 # zona NUNCA se les aplica ni se les ofrece. Casos reales: S06359 (Any, Coronel
 # Moldes) y S06367 (Miriancordoba, Vicuña Mackenna) salieron con 20% en cada línea.
 FIRST_PURCHASE_ZONES = ('rio_cuarto', 'las_higueras')
+
+
+# v1.109.1 — Joaco (16/12/2026): "saquemos este 20% de descuento en la primer compra,
+# manejémoslo individualmente con promociones aisladas, porque es mucho margen el que
+# perdemos" (caso M. Birolo S08540: 20 % sobre el precio mayorista de un producto que
+# encima no quería). Queda APAGADO; se prende con el parámetro
+# cristal_agent.first_purchase_20 = 1.
+def first_purchase_20_enabled(env):
+    if 'cristal_fp20' in env.context:  # autotest
+        return bool(env.context['cristal_fp20'])
+    return env['ir.config_parameter'].sudo().get_param(
+        'cristal_agent.first_purchase_20', '0') == '1'
 
 
 def first_purchase_discount_status(env, partner):

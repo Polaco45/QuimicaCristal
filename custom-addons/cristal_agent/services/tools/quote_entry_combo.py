@@ -141,7 +141,8 @@ class QuoteEntryCombo(AgentTool):
             ('state', 'in', ('sale', 'done'))])
         status = first_purchase_discount_status(env, partner)[0]
         pickup = (delivery_mode or '') == 'retiro'
-        first = (not prev) and (status == 'allowed' or pickup)
+        from ..helpers import first_purchase_20_enabled
+        first = first_purchase_20_enabled(env) and (not prev) and (status == 'allowed' or pickup)
         target = price * (0.8 if first else 1.0)
         factor = target / total_loose
         order_lines = [{'product_id': p.id, 'qty': qty, 'unidad': 'bidones',
