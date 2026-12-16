@@ -663,16 +663,13 @@ class CreateSaleOrder(AgentTool):
         # se lo negó por el mínimo de $50.000.
         is_pickup = (delivery_mode or '').strip().lower() == 'retiro'
 
-        # v1.109 — Joaco (16/12/2026): la cotización sale a nombre del cliente; sin nombre
-        # y apellido no se cotiza ("javierelcomerciante", "M. Birolo"…).
+        # v1.109.2 — Joaco (16/12/2026): "puede armar las cotizaciones, el tema es que no
+        # puede confirmarlas, pero que no demore ventas". Se cotiza igual; si falta nombre
+        # o email se avisa para pedirlo EN EL MISMO mensaje de la cotización.
+        identity_missing = []
         if not is_cf:
-            from ..partner_identity import identity_problems, identity_guidance
-            missing = identity_problems(partner, need_name=True, need_email=False)
-            if missing:
-                return {"ok": False, "needs_identity": True, "problems": missing,
-                        "message_for_bot": "NO cotizo todavía: " + "; ".join(missing) + ". "
-                                           + identity_guidance(missing)
-                                           + " Si ya le diste precios, mantenelos: solo falta el dato."}
+            from ..partner_identity import identity_problems
+            identity_missing = identity_problems(partner)
 
         # ── RUTA DEL CAMIÓN (v1.32): la localidad es obligatoria para cotizar ──
         # (con retiro en planta no hace falta: no hay envío).
@@ -1283,6 +1280,15 @@ class CreateSaleOrder(AgentTool):
                 "16/12/2026). Está cotizado a Lista Mayorista. NO le menciones el 20% ni "
                 "'primera compra'; si pide descuento, ofrecé las promos vigentes."
             ) if fp_off else None,
+            "identity_note": (
+                "📇 Cotización armada. Para CONFIRMARLA falta: " + "; ".join(identity_missing)
+                + ". Pedíselo en ESTE MISMO mensaje, al final de la cotización y en una sola "
+                "línea: \"Para dejarle la ficha completa y confirmarlo, ¿me pasa "
+                + " y ".join(w for w, k in (("su nombre y apellido", "NOMBRE"), ("un email", "EMAIL"))
+                             if any(k in m for m in identity_missing))
+                + "?\". No frenes la venta por esto ni lo repitas en cada mensaje. NO uses el "
+                "nombre de perfil de WhatsApp."
+            ) if identity_missing else None,
             # Resumen LITERAL del pedido real (para que el bot lo copie TEXTUAL y NO
             # invente productos/total de memoria — caso Silvia: dijo 6 productos y
             # $64.732 cuando el pedido real tenía 4 productos + bidones y $59.400).

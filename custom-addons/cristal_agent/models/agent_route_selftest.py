@@ -2673,7 +2673,7 @@ class CristalAgentRouteSelftest(models.TransientModel):
             return f"{len(sub)} casos OK"
         self._case(results, "75. Cupones de eventos", c_event_coupons)
 
-        # v1.109 — Ficha completa: nombre y apellido para cotizar, email para confirmar.
+        # v1.109.2 — Ficha completa: se cotiza igual; nombre y apellido + email para confirmar.
         def c_ficha_completa():
             envi = env(context=dict(env.context, cristal_skip_identity=False))
             from ..services.partner_identity import name_problem, identity_problems
@@ -2687,25 +2687,27 @@ class CristalAgentRouteSelftest(models.TransientModel):
             assert not mal, f"rechazó nombres buenos: {mal}"
             p = Partner.with_env(envi).create({'name': 'javierelcomerciante', 'mobile': '+5493589990101',
                                 'city': 'Rio Cuarto', 'category_id': [(4, may_tag.id)]})
+            p.write({'street': 'Calle Falsa 1', 'agent_zone': 'rio_cuarto'})
             r = cso.execute(env=envi, run=None, partner_id=p.id, lines=[
                 {'product_id': product.id, 'qty': 1, 'price_unit': 60000}])
-            assert r.get('needs_identity') and not r.get('order_id'), r
+            # v1.109.2: cotiza igual, avisa qué falta para confirmar
+            assert r.get('order_id') and r.get('identity_note') and 'NOMBRE' in r['identity_note'], r
+            oid = r['order_id']
+            co = ToolRegistry.get('confirm_order')
+            r = co.execute(env=envi, run=None, partner_id=p.id, order_id=oid, payment='efectivo', sin_email=True)
+            assert r.get('needs_identity') and 'NOMBRE' in ' '.join(r['problems']), r
             up = ToolRegistry.get('update_partner')
             r = up.execute(env=envi, run=None, partner_id=p.id, email='no-es-mail')
             assert r.get('error'), r
             r = up.execute(env=envi, run=None, partner_id=p.id, name='javier gomez')
             assert r.get('ok') and p.name == 'Javier Gomez' and not r.get('name_incomplete'), r
             assert identity_problems(p.with_env(envi)) == ['falta el EMAIL del cliente'], identity_problems(p.with_env(envi))
-            p.write({'street': 'Calle Falsa 1', 'agent_zone': 'rio_cuarto'})
-            oid = cso.execute(env=envi, run=None, partner_id=p.id, lines=[
-                {'product_id': product.id, 'qty': 1, 'price_unit': 60000}])['order_id']
-            co = ToolRegistry.get('confirm_order')
             r = co.execute(env=envi, run=None, partner_id=p.id, order_id=oid, payment='efectivo')
             assert r.get('needs_identity') and 'EMAIL' in ' '.join(r['problems']), r
             r = co.execute(env=envi, run=None, partner_id=p.id, order_id=oid, payment='efectivo',
                            sin_email=True)
             assert not r.get('needs_identity'), r
-            return "nombres de perfil rechazados · sin nombre no cotiza · sin email no confirma"
+            return "nombres de perfil rechazados · cotiza igual con aviso · sin nombre o sin email no confirma"
         self._case(results, "91. Ficha completa (nombre y email)", c_ficha_completa)
 
         # v1.109.1 — Sin 20 % de primera compra (Joaco, 16/12/2026, caso M. Birolo).
