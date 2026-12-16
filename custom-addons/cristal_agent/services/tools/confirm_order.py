@@ -44,6 +44,9 @@ class ConfirmOrder(AgentTool):
             "order_id": {"type": "integer", "description": "ID de la cotización (create_sale_order)."},
             "payment": {"type": "string", "enum": list(PAYMENTS),
                         "description": "efectivo | transferencia"},
+            "sin_email": {"type": "boolean",
+                          "description": "SOLO si ya le pediste el email DOS veces y el "
+                                         "cliente dijo que no tiene. Nunca la primera vez."},
         },
         "required": ["partner_id", "order_id", "payment"],
     }
@@ -121,6 +124,25 @@ class ConfirmOrder(AgentTool):
             return {"ok": False, "not_confirmed": True,
                     "message_for_bot": "Solo se confirma solo con efectivo o transferencia. "
                                        "Preguntale cuál prefiere."}
+        # v1.109 — Joaco (16/12/2026): ficha completa, "hace falta fuerza". Sin nombre y
+        # apellido + email no se confirma (el email solo se perdona si el cliente dijo dos
+        # veces que no tiene; queda anotado en el historial).
+        from ..partner_identity import identity_problems, identity_guidance
+        who = order.partner_id if order.partner_id else partner
+        missing = identity_problems(who)
+        if kwargs.get('sin_email'):
+            missing = [m for m in missing if 'EMAIL' not in m]
+        if missing:
+            return {"ok": False, "not_confirmed": True, "needs_identity": True,
+                    "problems": missing,
+                    "message_for_bot": "NO lo confirmé todavía: " + "; ".join(missing) + ". "
+                                       + identity_guidance(missing)
+                                       + " Con eso queda confirmado."}
+        if kwargs.get('sin_email') and not any(
+                (e or '').strip() for e in (who.email, who.commercial_partner_id.email)):
+            order.with_context(from_cristal_agent=True).message_post(
+                body="📭 El cliente dijo que no tiene email (se le pidió dos veces).",
+                subtype_xmlid='mail.mt_note')
         config = env['cristal.agent.config'].sudo().get_active()
         problems = self._problems(env, config, partner, order)
         from ..owner_confirm import owner_confirm_enabled, autonomous_guidance

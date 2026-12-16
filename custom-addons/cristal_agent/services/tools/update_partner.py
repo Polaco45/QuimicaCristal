@@ -158,6 +158,25 @@ class UpdatePartner(AgentTool):
         if not vals:
             return {"error": "No se especificó ningún campo válido para actualizar"}
 
+        # v1.109 — ficha completa: email válido y nombre prolijo ("cintia romero" →
+        # "Cintia Romero"). Joaco (16/12/2026).
+        from ..partner_identity import valid_email, name_problem
+        if vals.get('email'):
+            vals['email'] = vals['email'].strip().lower()
+            if not valid_email(vals['email']):
+                return {"error": f"El email '{vals['email']}' no es válido. Pedíselo de nuevo "
+                                 f"al cliente (tiene que ser tipo nombre@dominio.com)."}
+        name_warning = None
+        if vals.get('name'):
+            nm = ' '.join(vals['name'].split())
+            if nm == nm.lower() or nm == nm.upper():
+                nm = nm.title()
+            vals['name'] = nm
+            prob = name_problem(nm)
+            if prob and not partner.commercial_partner_id.is_company:
+                name_warning = (f"Guardé '{nm}', pero {prob}: pedile al cliente su nombre Y "
+                                f"apellido (sin eso no se cotiza ni se confirma).")
+
         try:
             partner.write(vals)
         except Exception as e:
@@ -183,6 +202,8 @@ class UpdatePartner(AgentTool):
             "updated_fields": list(vals.keys()),
             "summary": f"Partner {partner.name} actualizado: {list(vals.keys())}",
         }
+        if name_warning:
+            result['name_incomplete'] = name_warning
         if route_info:
             result.update({
                 "city_canonical": route_info['canonical'],

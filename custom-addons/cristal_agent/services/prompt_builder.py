@@ -266,6 +266,21 @@ def _build_partner_context(env, partner):
     lines.append(f"- mobile: {partner.mobile or partner.phone or '(sin tel)'}")
     lines.append(f"- email: {partner.email or '(sin email)'}")
 
+    # v1.109 — Joaco (16/12/2026): ficha completa, "hace falta fuerza".
+    try:
+        from .partner_identity import identity_problems
+        missing = identity_problems(partner)
+    except Exception:  # noqa: BLE001 — el aviso no frena la respuesta
+        missing = []
+    if missing:
+        lines.append(
+            "- ⚠️ FICHA INCOMPLETA: " + "; ".join(missing) + ". Pedíselo "
+            "si todavía no se lo pediste (junto con lo que te pidió, sin frenar la venta): \"Para dejarle la ficha "
+            "completa, ¿me pasa su nombre y apellido y un email?\". Sin nombre y apellido NO "
+            "se cotiza y sin email NO se confirma. Guardalo con update_partner(name=..., "
+            "email=...). Si ya se lo pediste y no contestó, no lo repitas en cada mensaje: "
+            "recordáselo al cotizar o al confirmar. El nombre de perfil de WhatsApp NO sirve.")
+
     # Ciudad / zona (v1.11.0 — segmentación geográfica)
     zone_label = dict(partner._fields['agent_zone'].selection).get(
         partner.agent_zone, partner.agent_zone
