@@ -758,9 +758,21 @@ class CristalAgentClientDraft(models.Model):
             return verdict, products
         groups = cc.split_by_site(verdict)
         named = [site for site, _sub in groups if site]
+        loose = cc.is_loose(self.env, self.partner_id) if self.partner_id else False
+        if not named and loose:
+            # v1.108.3 — Patricia (16/12/2026), número nuevo: primero escribió «te hago el
+            # pedido para mantenimiento riocuartense cooperativa - polideportivo municipal» y
+            # en el mensaje siguiente mandó la lista sin nombrar a nadie. La cuenta la dice
+            # la conversación: se toma de lo que escribió en las últimas horas.
+            said = self._said_for_whom()
+            if said:
+                named = [said]
+                for item in (verdict.get('items') or []):
+                    if isinstance(item, dict) and not item.get('sede'):
+                        item['sede'] = said
+                groups = cc.split_by_site(verdict)
         if not named or not self.partner_id:
             return verdict, products
-        loose = cc.is_loose(self.env, self.partner_id)
         if len(groups) != 1 and not loose:
             return verdict, products
         try:
@@ -821,6 +833,29 @@ class CristalAgentClientDraft(models.Model):
             v2['nota'] = (f"Escribió {writer}: pedido para {new.display_name} (lo nombra el "
                           f"mensaje). " + str(v2.get('nota') or ''))
         return v2, p2
+
+    def _said_for_whom(self):
+        """Para quién dijo que era el pedido, en lo que escribió este chat en las últimas
+        6 horas («te hago el pedido para X», «pedido de X»). '' si no lo dijo."""
+        self.ensure_one()
+        if not self.channel_id:
+            return ''
+        msgs = self.env['mail.message'].sudo().search([
+            ('model', '=', 'discuss.channel'), ('res_id', '=', self.channel_id.id),
+            ('author_id', '=', self.partner_id.id),
+            ('date', '>=', fields.Datetime.now() - timedelta(hours=6))],
+            order='id desc', limit=12)
+        texts = [self.incoming_text or ''] + [
+            re.sub(r'<[^>]+>', ' ', m.body or '') for m in msgs]
+        for text in texts:
+            hit = re.search(r'pedido\s+(?:es\s+)?(?:para|de|del)\s+(?:la\s+|el\s+)?(.{4,90})',
+                            text or '', re.I)
+            if hit:
+                said = re.split(r'\s+(?:gracias|por favor|porfa)\b|[.\n]', hit.group(1),
+                                flags=re.I)[0].strip(' ,-_')
+                if len(said) >= 4:
+                    return said[:90]
+        return ''
 
     def _site_order(self, scope, site):
         """El último pedido confirmado cuya dirección de entrega coincide con el nombre de
