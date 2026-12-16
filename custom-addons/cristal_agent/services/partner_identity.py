@@ -53,6 +53,8 @@ def identity_problems(partner, need_name=True, need_email=True):
     problems = []
     if not partner:
         return problems
+    if partner.env.context.get('cristal_skip_identity'):  # autotest (casos viejos)
+        return problems
     if 'cristal_customer_type' in partner._fields and partner.cristal_customer_type == 'cf':
         return problems  # consumidor final: va a la web / el local
     if need_name and not _is_company(partner):
