@@ -131,6 +131,7 @@ class CristalAgentRouteSelftest(models.TransientModel):
 
         def mk_partner(name, city, cat=None, circuit=None):
             vals = {'name': f'ZZ Autotest {name}', 'city': city or False,
+                    'email': 'autotest@quimicacristal.com.ar',
                     'mobile': '+5493580000000'}
             if cat:
                 vals['category_id'] = [(4, cat.id)]
@@ -2668,3 +2669,37 @@ class CristalAgentRouteSelftest(models.TransientModel):
             assert sub and not bad, ' | '.join(bad) or 'sin casos'
             return f"{len(sub)} casos OK"
         self._case(results, "75. Cupones de eventos", c_event_coupons)
+
+        # v1.109 — Ficha completa: nombre y apellido para cotizar, email para confirmar.
+        def c_ficha_completa():
+            from ..services.partner_identity import name_problem, identity_problems
+            malos = ['javierelcomerciante', 'M. Birolo', 'Maria 🎀', 'Martins..', 'Aníbal',
+                     'En Mi♥️12/03/19', 'juanpablobernal', 'Vero💜', 'Florencia']
+            buenos = ['Dario Olivetti', 'cintia romero', 'Mensa, Claudia Irene', 'Naty Segura💜',
+                      'ERICA BORACCHIA', "María José D'Angelo"]
+            mal = [n for n in malos if not name_problem(n)]
+            assert not mal, f"pasaron como nombre completo: {mal}"
+            mal = [n for n in buenos if name_problem(n)]
+            assert not mal, f"rechazó nombres buenos: {mal}"
+            p = Partner.create({'name': 'javierelcomerciante', 'mobile': '+5493589990101',
+                                'city': 'Rio Cuarto', 'category_id': [(4, may_tag.id)]})
+            r = cso.execute(env=env, run=None, partner_id=p.id, lines=[
+                {'product_id': product.id, 'qty': 1, 'price_unit': 60000}])
+            assert r.get('needs_identity') and not r.get('order_id'), r
+            up = ToolRegistry.get('update_partner')
+            r = up.execute(env=env, run=None, partner_id=p.id, email='no-es-mail')
+            assert r.get('error'), r
+            r = up.execute(env=env, run=None, partner_id=p.id, name='javier gomez')
+            assert r.get('ok') and p.name == 'Javier Gomez' and not r.get('name_incomplete'), r
+            assert identity_problems(p) == ['falta el EMAIL del cliente'], identity_problems(p)
+            p.write({'street': 'Calle Falsa 1', 'agent_zone': 'rio_cuarto'})
+            oid = cso.execute(env=env, run=None, partner_id=p.id, lines=[
+                {'product_id': product.id, 'qty': 1, 'price_unit': 60000}])['order_id']
+            co = ToolRegistry.get('confirm_order')
+            r = co.execute(env=env, run=None, partner_id=p.id, order_id=oid, payment='efectivo')
+            assert r.get('needs_identity') and 'EMAIL' in ' '.join(r['problems']), r
+            r = co.execute(env=env, run=None, partner_id=p.id, order_id=oid, payment='efectivo',
+                           sin_email=True)
+            assert not r.get('needs_identity'), r
+            return "nombres de perfil rechazados · sin nombre no cotiza · sin email no confirma"
+        self._case(results, "91. Ficha completa (nombre y email)", c_ficha_completa)

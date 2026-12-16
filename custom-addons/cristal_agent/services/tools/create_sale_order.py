@@ -662,6 +662,17 @@ class CreateSaleOrder(AgentTool):
         # se lo negó por el mínimo de $50.000.
         is_pickup = (delivery_mode or '').strip().lower() == 'retiro'
 
+        # v1.109 — Joaco (16/12/2026): la cotización sale a nombre del cliente; sin nombre
+        # y apellido no se cotiza ("javierelcomerciante", "M. Birolo"…).
+        if not is_cf:
+            from ..partner_identity import identity_problems, identity_guidance
+            missing = identity_problems(partner, need_name=True, need_email=False)
+            if missing:
+                return {"ok": False, "needs_identity": True, "problems": missing,
+                        "message_for_bot": "NO cotizo todavía: " + "; ".join(missing) + ". "
+                                           + identity_guidance(missing)
+                                           + " Si ya le diste precios, mantenelos: solo falta el dato."}
+
         # ── RUTA DEL CAMIÓN (v1.32): la localidad es obligatoria para cotizar ──
         # (con retiro en planta no hace falta: no hay envío).
         config = env['cristal.agent.config'].sudo().get_active()
