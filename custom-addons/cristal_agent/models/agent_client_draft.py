@@ -881,13 +881,12 @@ class CristalAgentClientDraft(models.Model):
         """Para quién dijo que era el pedido, en lo que escribió este chat en las últimas
         6 horas («te hago el pedido para X», «pedido de X»). '' si no lo dijo."""
         self.ensure_one()
-        if not self.channel_id:
-            return ''
-        msgs = self.env['mail.message'].sudo().search([
+        msgs = self.env['mail.message'] if not self.channel_id else \
+            self.env['mail.message'].sudo().search([
             ('model', '=', 'discuss.channel'), ('res_id', '=', self.channel_id.id),
             ('author_id', '=', self.partner_id.id),
             ('date', '>=', fields.Datetime.now() - timedelta(hours=6))],
-            order='id desc', limit=12)
+                order='id desc', limit=12)
         texts = [self.incoming_text or ''] + [
             re.sub(r'<[^>]+>', ' ', m.body or '') for m in msgs]
         for text in texts:
