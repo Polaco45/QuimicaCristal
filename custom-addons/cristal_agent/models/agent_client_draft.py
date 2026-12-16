@@ -783,7 +783,9 @@ class CristalAgentClientDraft(models.Model):
         hits = [h for h in hits if h[2] in ('other', 'company') and h[0] and h[1]]
         if not hits and loose:
             try:
-                hits = [h for h in (self._find_site_parts(site) for site in named) if h]
+                said = self._said_for_whom()
+                tries = list(named) + ([said] if said and said not in named else [])
+                hits = [h for h in (self._find_site_parts(site) for site in tries) if h]
             except Exception:  # noqa: BLE001
                 _logger.exception("Borradores de empresas: no pude buscar la cuenta por partes")
         if not hits:
