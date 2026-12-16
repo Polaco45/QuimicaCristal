@@ -781,6 +781,11 @@ class CristalAgentClientDraft(models.Model):
             _logger.exception("Borradores de empresas: no pude buscar la cuenta nombrada")
             return verdict, products
         hits = [h for h in hits if h[2] in ('other', 'company') and h[0] and h[1]]
+        if not hits and loose:
+            try:
+                hits = [h for h in (self._find_site_parts(site) for site in named) if h]
+            except Exception:  # noqa: BLE001
+                _logger.exception("Borradores de empresas: no pude buscar la cuenta por partes")
         if not hits:
             return verdict, products
         companies = {h[1].commercial_partner_id for h in hits}
@@ -833,6 +838,42 @@ class CristalAgentClientDraft(models.Model):
             v2['nota'] = (f"Escribió {writer}: pedido para {new.display_name} (lo nombra el "
                           f"mensaje). " + str(v2.get('nota') or ''))
         return v2, p2
+
+    def _find_site_parts(self, site):
+        """v1.108.3 — «Mantenimiento Riocuartense cooperativa – polideportivo municipal»:
+        empresa y sede juntas. Ningún contacto tiene todas esas palabras, así que se parte
+        el nombre: una parte da la empresa (con pedidos) y otra, si la hay, su sede.
+        Devuelve (último pedido, contacto, 'other') o None."""
+        self.ensure_one()
+        parts = [p.strip() for p in re.split(r'\s+[-–_/|]\s+|\s*[,;]\s*|\s+y\s+', site or '')
+                 if len(p.strip()) >= 4]
+        if len(parts) < 2:
+            return None
+        SO = self.env['sale.order'].sudo()
+        done = [('state', 'in', ('sale', 'done'))]
+        for part in parts:
+            order, partner, where = self._find_site(part)
+            if where not in ('other', 'company') or not partner:
+                continue
+            company = partner.commercial_partner_id
+            if not SO.search_count([('partner_id', 'child_of', company.id)] + done, limit=1):
+                continue
+            for other in parts:
+                if other == part:
+                    continue
+                o2, p2 = SO, self.env['res.partner']
+                for o in SO.search([('partner_id', 'child_of', company.id)] + done,
+                                   order='date_order desc', limit=120):
+                    if cc.site_matches(other, o.partner_shipping_id.name):
+                        o2, p2 = o, o.partner_shipping_id
+                        break
+                if o2:
+                    return o2, p2, 'other'
+            last = order or SO.search([('partner_id', 'child_of', company.id)] + done,
+                                      order='date_order desc', limit=1)
+            if last:
+                return last, partner, 'other'
+        return None
 
     def _said_for_whom(self):
         """Para quién dijo que era el pedido, en lo que escribió este chat en las últimas
