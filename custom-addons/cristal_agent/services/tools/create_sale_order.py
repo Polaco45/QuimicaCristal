@@ -60,7 +60,8 @@ class CreateSaleOrder(AgentTool):
         "Reglas que la tool valida sola: con ENVÍO el piso de compra $39.990 (Río Cuarto) o el mínimo de "
         "la ruta. Si el cliente RETIRA en la planta pasá delivery_mode='retiro': NO hay "
         "compra mínima ni flete. "
-        "Pasá discount_percent=20 para el 20% OFF de primera compra. "
+        "YA NO HAY 20% OFF de primera compra (dado de baja el 16/12/2026): no pases "
+        "discount_percent salvo una promo puntual que cargue Joaco. "
         "PROMOS CON PRECIO CERRADO (ej: campaña 'Ariel y Skip a $600 el litro'): pasá "
         "price_unit en la línea (el precio final por unidad; en los x 20 lts es por BIDÓN = precio por litro × 20) y NO pases "
         "discount_percent — esos precios NO se acumulan con el 20% de primera compra. "
@@ -120,7 +121,7 @@ class CreateSaleOrder(AgentTool):
             "discount_percent": {
                 "type": "number",
                 "description": "Descuento % que se aplica a las líneas SIN price_unit fijo. "
-                               "20 = primera compra. NO lo pases junto con promos de precio "
+                               "El 20% de primera compra YA NO EXISTE. NO lo pases junto con promos de precio "
                                "cerrado (price_unit) — no son acumulables.",
             },
             "delivery_mode": {
@@ -761,6 +762,15 @@ class CreateSaleOrder(AgentTool):
             ('state', 'in', ['sale', 'done']),
         ])
         first_purchase_blocked = False
+        # v1.109.1 — Joaco (16/12/2026): el 20 % de primera compra se dio de baja.
+        from ..helpers import first_purchase_20_enabled
+        fp_off = False
+        if discount_percent and float(discount_percent) >= 15 \
+                and not first_purchase_20_enabled(env):
+            fp_off = True
+            _logger.info("🚫 Descuento de %s%% descartado (sin 20%% de primera compra): %s",
+                         discount_percent, partner.name)
+            discount_percent = None
         if prev_purchases > 0 and discount_percent and float(discount_percent) >= 15:
             first_purchase_blocked = True
             _logger.info(
@@ -1268,6 +1278,11 @@ class CreateSaleOrder(AgentTool):
                 f"20% de primera compra, lo saqué. Está cotizado a precio de nivel normal. "
                 f"NO le digas que le aplicaste el 20% ni menciones 'primera compra'."
             ) if first_purchase_blocked else None,
+            "discount_off_note": (
+                "⚠️ NO apliqué el descuento: el 20% de primera compra YA NO EXISTE (Joaco, "
+                "16/12/2026). Está cotizado a Lista Mayorista. NO le menciones el 20% ni "
+                "'primera compra'; si pide descuento, ofrecé las promos vigentes."
+            ) if fp_off else None,
             # Resumen LITERAL del pedido real (para que el bot lo copie TEXTUAL y NO
             # invente productos/total de memoria — caso Silvia: dijo 6 productos y
             # $64.732 cuando el pedido real tenía 4 productos + bidones y $59.400).

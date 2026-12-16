@@ -83,7 +83,9 @@ class CristalAgentRouteSelftest(models.TransientModel):
     # ───────────────────────── Casos ─────────────────────────
     def _run_all(self, results):
         from ..services.tool_registry import ToolRegistry
-        env = self.env
+        # v1.109.1 — los casos viejos prueban el 20 % de primera compra prendido; el caso
+        # 92 lo prueba apagado (como está en producción desde el 16/12/2026).
+        env = self.env(context=dict(self.env.context, cristal_fp20=True))
         Circuit = env['cristal.agent.circuit'].sudo()
         Dep = env['cristal.agent.route.departure'].sudo()
         SaleOrder = env['sale.order'].sudo()
@@ -2703,3 +2705,23 @@ class CristalAgentRouteSelftest(models.TransientModel):
             assert not r.get('needs_identity'), r
             return "nombres de perfil rechazados · sin nombre no cotiza · sin email no confirma"
         self._case(results, "91. Ficha completa (nombre y email)", c_ficha_completa)
+
+        # v1.109.1 — Sin 20 % de primera compra (Joaco, 16/12/2026, caso M. Birolo).
+        def c_sin_veinte():
+            from ..services.send_guards import apply_send_guards
+            env0 = env(context=dict(env.context, cristal_fp20=False))
+            prc = Partner.with_env(env0).create({
+                'name': 'ZZ Autotest Sin Veinte', 'city': 'Rio Cuarto', 'agent_zone': 'rio_cuarto',
+                'email': 'autotest@quimicacristal.com.ar', 'mobile': '+5493589990102'})
+            r = cso.execute(env=env0, run=None, partner_id=prc.id, discount_percent=20,
+                            lines=[{'product_id': product.id, 'qty': 1, 'price_unit': 60000}])
+            assert r.get('ok') and r.get('discount_off_note'), r
+            o = SaleOrder.browse(r['order_id'])
+            assert not o.order_line.filtered(lambda l: l.discount), "aplicó el 20 %"
+            run = env0['cristal.agent.run'].sudo().create(
+                {'trigger': 'whatsapp_message', 'partner_id': prc.id})
+            _b, err = apply_send_guards(env0, run, config.internal_channel_id.id,
+                                        "<p>Su primer pedido lleva 20% OFF.</p>", prc)
+            assert err and err['guard'] == 'first_purchase_off', err
+            return "descuento descartado en la cotización · mensaje con el 20 % bloqueado"
+        self._case(results, "92. Sin 20% de primera compra", c_sin_veinte)

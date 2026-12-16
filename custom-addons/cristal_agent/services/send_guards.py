@@ -284,7 +284,18 @@ def apply_send_guards(env, run, channel_id, body_html, partner=None):
             "escalá a Joaco."), "guard": "relleno", "not_sent": True}
 
     # 1) 20% de primera compra: SOLO Río Cuarto / Las Higueras.
-    if partner and mentions_first_purchase_discount(body_html):
+    # v1.109.1 — Joaco (16/12/2026): el 20% de primera compra ya no existe.
+    from .helpers import first_purchase_20_enabled
+    if partner and not first_purchase_20_enabled(env) \
+            and mentions_first_purchase_discount(body_html) \
+            and re.search(r'primer[ao]? (compra|pedido)|1ra compra|1er pedido|primera vez',
+                          plain, re.IGNORECASE):
+        return block(
+            'first_purchase_off',
+            "NO MANDÉ EL MENSAJE: el 20% de primera compra YA NO EXISTE (Joaco lo dio de "
+            "baja el 16/12/2026). Volvé a mandarlo SIN el 20% y cotizá a Lista Mayorista.",
+            strip_first_purchase_offer(body_html))
+    if partner and first_purchase_20_enabled(env) and mentions_first_purchase_discount(body_html):
         status, reason = first_purchase_discount_status(env, partner)
         # v1.63: el 20% también vale retirando en el local; si el mensaje lo ata al
         # retiro (o ya hay cotización con retiro), se deja pasar.

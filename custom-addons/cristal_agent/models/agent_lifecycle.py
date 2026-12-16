@@ -61,16 +61,13 @@ ACTIONS = {
         "Este cliente ya dijo de dónde es y qué hace, pero todavía no le armamos ninguna "
         "cotización. Si no tiene la lista, mandásela (generate_pricelist_pdf). Preguntale "
         "UNA cosa concreta: qué producto mueve más y cuántos litros por mes, y ofrecé "
-        "cotizarle 2 productos para que vea el precio final con envío. Si el contexto dice "
-        "que el 20% de primera compra aplica (Río Cuarto / Las Higueras, o si retira en el "
-        "local), usalo de gancho: su primer pedido lleva 20% OFF."),
+        "cotizarle 2 productos para que vea el precio final con envío."),
     'q_combo': (
         "Calificado sin cotizar · día 10: combo de entrada", 'claudio',
         "Pasaron 10 días desde que lo calificamos y no cotizó nada. Ofrecele UNO de los "
         "COMBOS DE ENTRADA del contexto (el que mejor le quede según lo que sabés de él; si "
         "no sabés, preguntá cuánto quiere invertir) con qué trae, el precio y cuánto ahorra, "
-        "y cotizalo con quote_entry_combo si dice que sí. Si el 20% de primera compra aplica (ver contexto), recordale "
-        "que el combo como primer pedido lleva 20% OFF."),
+        "y cotizalo con quote_entry_combo si dice que sí."),
     # v1.64 — Conversión, punto 3: los leads sin calificar ya no quedan quietos.
     'l_pregunta_1': (
         "Lead sin calificar · día 3: segunda pregunta", 'claudio',
@@ -80,8 +77,7 @@ ACTIONS = {
     'l_pregunta_2': (
         "Lead sin calificar · día 10: tercera pregunta", 'claudio',
         "Segundo intento con un contacto que no contestó. Una línea: si tiene un negocio le "
-        "pasamos la lista mayorista, y si es de Río Cuarto o retira en el local su primer "
-        "pedido lleva 20% OFF. Si no le interesa, que nos avise y no le escribimos más "
+        "pasamos la lista mayorista. Si no le interesa, que nos avise y no le escribimos más "
         "(mark_opt_out si dice que no)."),
     # v1.64 — Conversión, punto 4: cierre con plazo real (la cotización se cancela sola
     # al vencer, automatización 66).
