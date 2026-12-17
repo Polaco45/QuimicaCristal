@@ -910,8 +910,13 @@ class CristalAgentClientDraft(models.Model):
             return SO
         recent = SO.search(scope + [('state', 'in', ('sale', 'done'))],
                            order='date_order desc', limit=60)
-        return recent.filtered(lambda o: any(
+        hit = recent.filtered(lambda o: any(
             w in cc._norm(o.partner_shipping_id.name or '') for w in words))[:1]
+        if hit:
+            return hit
+        # v1.109.4 — Por la dirección de la sede («para SobreMonte 999» = Río 2 de Conbra).
+        return recent.filtered(lambda o: o.partner_shipping_id.street and cc.site_matches(
+            site, o.partner_shipping_id.street))[:1]
 
     def _order_scope(self):
         company = self.client_id
