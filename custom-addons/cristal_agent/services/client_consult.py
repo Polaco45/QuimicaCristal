@@ -244,10 +244,22 @@ _SITE_STOP = {'para', 'sede', 'local', 'pedido', 'sucursal', 'complejo', 'cooper
               'trabajo', 'limitada', 'ltda', 'srl', 'sas', 'los', 'las', 'del', 'calle'}
 
 
+# v1.109.4 — Abreviaturas de calles: «Gral. Paz 931» es «General Paz 931».
+_STREET_ABBR = {'gral': 'general', 'grl': 'general', 'av': 'avenida', 'avda': 'avenida',
+                'bv': 'bulevar', 'bvd': 'bulevar', 'bvard': 'bulevar', 'boulevard': 'bulevar',
+                'pje': 'pasaje', 'pres': 'presidente', 'tte': 'teniente', 'cnel': 'coronel',
+                'sto': 'santo', 'sta': 'santa', 'dr': 'doctor', 'ing': 'ingeniero'}
+
+
+def _abbr_norm(text):
+    return re.sub(r'\b[a-z]+\b', lambda m: _STREET_ABBR.get(m.group(0), m.group(0)),
+                  _plain_norm(text).replace('.', ' '))
+
+
 def _site_tokens(text):
     """Palabras y números que identifican un lugar («Dispensario 12» → dispensario, 12)."""
     head = re.split(r'[:\n]', str(text or ''), maxsplit=1)[0]     # «A2 Padel: Sarmiento 1989»
-    return [t for t in re.findall(r'[a-z]+\d+[a-z]*|\d+|[a-z]{3,}', _plain_norm(head))
+    return [t for t in re.findall(r'[a-z]+\d+[a-z]*|\d+|[a-z]{3,}', _abbr_norm(head))
             if t not in _SITE_STOP]
 
 
@@ -257,8 +269,15 @@ def site_matches(site, name):
     tokens = _site_tokens(site)
     if not tokens or not name:
         return False
-    target = _plain_norm(name)
+    target = _abbr_norm(name)
     words = set(re.findall(r'[a-z]+\d+[a-z]*|\d+|[a-z]{3,}', target))
+    # v1.109.4 — Una altura distinta es otro lugar: «Sobremonte 999» (Río 2 de Conbra) no es
+    # «Panadería La Molinera-Sobremonte 3035» (Susana, 16/12/2026: el pedido se fue a la
+    # Molinera). Si el que escribió tiene una altura y el nombre tiene OTRA, no coincide.
+    long_site = {t for t in tokens if t.isdigit() and len(t) >= 3}
+    long_name = {w for w in words if w.isdigit() and len(w) >= 3}
+    if long_site and long_name and not (long_site & long_name):
+        return False
     # Un número corto es el de la sede (Dispensario 12) y tiene que estar; uno largo es la
     # altura de la calle (Sarmiento 1989) y puede no figurar en el nombre.
     if (all((t in words or len(t) >= 3) if t.isdigit()
@@ -468,6 +487,12 @@ def find_site(env, company, scope, site, linked=None):
             for partner in (order.partner_shipping_id, order.partner_id):
                 if site_matches(site, partner.name):
                     return order, partner
+        # v1.109.4 — Las sedes propias también por su DIRECCIÓN: Conbra llama «Río 2» a la
+        # de Sobremonte 999 y Susana escribe «para SobreMonte 999».
+        for order in SO.search(domain + done, order='date_order desc', limit=limit):
+            shipping = order.partner_shipping_id
+            if shipping.street and site_matches(site, shipping.street):
+                return order, shipping
         return SO, Partner
 
     order, partner = by_orders(scope)
@@ -480,7 +505,8 @@ def find_site(env, company, scope, site, linked=None):
         kids = Partner.search([('id', 'child_of', company.id), ('id', '!=', company.id)],
                               limit=300).filtered(
             lambda p: (p.type in ('delivery', 'other') or p.is_company)
-            and site_matches(site, p.name))
+            and (site_matches(site, p.name)
+                 or (p.street and site_matches(site, p.street))))
         if len(kids) == 1:
             return SO, kids, 'company'
     # v1.94 — Primero las otras cuentas para las que este contacto YA pidió: ahí alcanza con
