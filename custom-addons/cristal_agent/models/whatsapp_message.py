@@ -483,6 +483,20 @@ class WhatsAppMessage(models.Model):
         if pc.same_number(phone_raw, cc.owner_number(config)):
             cc.handle_owner_message(self.env, config, wa_message, plain_body)
             return
+        # v1.109.3 — Pausa sin vencimiento («/off», o puesta a mano): el 1199 tampoco le
+        # contesta (Joaco, 17/12: Matías Birolo). La pausa de 12 h que deja un mensaje a mano
+        # no frena al 1199: ahí Joaco escribe y el borrador sigue.
+        mm = wa_message.mail_message_id
+        channel = self.env['discuss.channel'].sudo().browse(
+            mm.res_id if (mm and mm.model == 'discuss.channel') else 0).exists()
+        client = channel.whatsapp_partner_id if channel else False
+        if client:
+            mem = self.env['cristal.agent.memory'].sudo().search(
+                [('partner_id', '=', client.id)], limit=1)
+            if mem and mem.human_takeover and not mem.takeover_until:
+                _logger.info("Empresas: %s tiene el agente apagado, no se arma borrador",
+                             client.name)
+                return
         text = plain_body
         audio = self._get_audio_attachment(wa_message) if not text else False
         if audio:
