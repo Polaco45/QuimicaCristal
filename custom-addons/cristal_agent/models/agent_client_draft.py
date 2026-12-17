@@ -678,10 +678,16 @@ class CristalAgentClientDraft(models.Model):
             except (TypeError, ValueError):
                 continue
         company = self.client_id
+        # v1.109.5 — También las de las otras cuentas para las que pide este chat.
+        allowed = company
+        try:
+            allowed |= cc.linked_accounts(self.env, self)
+        except Exception:  # noqa: BLE001
+            _logger.exception("Borradores de empresas: no pude ver las otras cuentas del chat")
         moves = self.env['account.move'].sudo().browse(ids).exists().filtered(
             lambda m: company and m.state == 'posted'
             and m.move_type in ('out_invoice', 'out_refund')
-            and m.commercial_partner_id == company)
+            and m.commercial_partner_id in allowed)
         self.invoice_ids = [(6, 0, moves.ids)]
         return moves
 
@@ -1471,6 +1477,7 @@ class CristalAgentClientDraft(models.Model):
         for inv in self.invoice_ids.sudo():
             try:
                 files |= cc.invoice_pdf(self.env, inv)
+                files |= cc.delivery_proofs(self.env, inv)     # v1.109.5 — el remito firmado
             except Exception:  # noqa: BLE001
                 _logger.exception("Borradores de empresas: no pude generar el PDF de %s", inv.name)
         if self.invoice_ids and len(files) < len(self.invoice_ids):

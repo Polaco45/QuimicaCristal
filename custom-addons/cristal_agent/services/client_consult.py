@@ -411,6 +411,25 @@ def invoice_pdf(env, inv):
         'mimetype': 'application/pdf'})
 
 
+def delivery_proofs(env, inv):
+    """v1.109.5 — El remito firmado de la entrega de una factura: el que quedó adjunto a la
+    factura («Remito firmado …») o, si no, el firmado de la entrega hecha de su pedido."""
+    Att = env['ir.attachment'].sudo()
+    found = Att.search([('res_model', '=', 'account.move'), ('res_id', '=', inv.id),
+                        ('mimetype', '=', 'application/pdf'),
+                        ('name', 'ilike', 'remito')], order='id desc', limit=1)
+    if found:
+        return found
+    pickings = inv.invoice_line_ids.sale_line_ids.order_id.picking_ids.filtered(
+        lambda p: p.state == 'done' and p.picking_type_code == 'outgoing')
+    if not pickings:
+        return Att
+    return Att.search([('res_model', '=', 'stock.picking'), ('res_id', 'in', pickings.ids),
+                       ('mimetype', '=', 'application/pdf'),
+                       '|', ('name', 'ilike', 'signed'), ('name', 'ilike', 'firmado')],
+                      order='id desc', limit=1)
+
+
 def linked_accounts(env, draft):
     """Empresas para las que pide quien escribe: la suya y las de las cotizaciones que ya se
     armaron desde este mismo chat (Magda es contacto de Arena Club y también pide para A2).
@@ -1094,18 +1113,34 @@ def client_context(env, draft, with_catalog=False):
     # v1.95 — Para resolver «pasame la factura» y «cuánto transfiero» sin «ya te lo paso».
     try:
         docs = recent_invoices(env, company)
-        if docs:
+        # v1.109.5 — Paula escribe desde «Fidesur SA - Ctas Ctes» y el pedido se factura a
+        # La Palmera SRL (17/12/2026): las facturas de las OTRAS cuentas para las que pide
+        # este chat también van, con el nombre de la cuenta, para poder mandarlas.
+        others = env['res.partner'].sudo()
+        try:
+            others = linked_accounts(env, draft) - company
+        except Exception:  # noqa: BLE001
+            _logger.exception("Borradores de empresas: no pude ver las otras cuentas del chat")
+        extra = env['account.move'].sudo()
+        for acc in others[:3]:
+            extra |= recent_invoices(env, acc, limit=5)
+        if docs or extra:
             lines.append("FACTURAS Y COMPROBANTES EMITIDOS (id · número · fecha · total · saldo · "
-                         "vencimiento · pedido): para adjuntar uno, poné su id en «facturas».")
-            for inv in docs:
+                         "vencimiento · pedido): para adjuntar uno, poné su id en «facturas». "
+                         "Con la factura sale SOLO el remito firmado de la entrega cuando dice "
+                         "«con remito firmado»: si piden el remito, adjuntá esa factura.")
+            for inv in (docs | extra):
                 state = "PAGADA" if not inv.amount_residual else (
                     f"saldo {_money(inv.amount_residual)}"
                     + (f" · vence {inv.invoice_date_due}" if inv.invoice_date_due else ''))
                 kind = "NOTA DE CRÉDITO " if inv.move_type == 'out_refund' else ''
+                who = (f" · a nombre de {inv.commercial_partner_id.name}"
+                       if inv.commercial_partner_id != company else '')
+                signed = " · con remito firmado" if delivery_proofs(env, inv) else ''
                 lines.append(
                     f"[{inv.id}] {kind}{inv.name} · {inv.invoice_date or 's/f'} · "
                     f"{_money(inv.amount_total)} · {state}"
-                    + (f" · {inv.invoice_origin}" if inv.invoice_origin else ''))
+                    + (f" · {inv.invoice_origin}" if inv.invoice_origin else '') + who + signed)
         pending = env['sale.order'].sudo().search(
             [('partner_id', 'child_of', company.id), ('state', '=', 'sale'),
              ('invoice_status', '=', 'to invoice')], order='id desc', limit=5)
