@@ -225,6 +225,10 @@ action = env.ref('cristal_jornada.action_jornada_todos').read()[0]</field>
         <field name="parent_id" ref="menu_jornada_root"/>
         <field name="sequence">7</field>
     </record>
+    <record id="cristal_reparto.menu_reparto_tramites" model="ir.ui.menu">
+        <field name="parent_id" ref="menu_jornada_root"/>
+        <field name="sequence">8</field>
+    </record>
     <record id="cristal_reparto.menu_reparto_puntos" model="ir.ui.menu">
         <field name="parent_id" ref="menu_jornada_root"/>
         <field name="sequence">30</field>
