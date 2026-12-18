@@ -243,6 +243,9 @@
                                    readonly="cobro_estado != 'falta'"/>
                         </group>
                         <group invisible="tipo != 'combustible'" string="Fotos">
+                            <field name="partner_id" string="Estación (cambiala si cargás en otra)"
+                                   readonly="state != 'pendiente'"
+                                   options="{'no_create': True, 'no_open': True}"/>
                             <field name="ticket_foto" widget="image" readonly="state != 'pendiente'"/>
                             <field name="odometro_foto" widget="image" readonly="state != 'pendiente'"/>
                             <field name="litros" invisible="not litros"/>
