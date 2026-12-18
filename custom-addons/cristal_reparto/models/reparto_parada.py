@@ -231,18 +231,25 @@ class RepartoParada(models.Model):
                 p.with_context(reparto_sin_reordenar=True).write(vals)
 
     def _entrar_al_recorrido(self):
-        """Un cobro validado para hoy (o antes) entra al recorrido local que se
-        está armando, si hay uno. Si no hay, entra cuando se arme el próximo."""
+        """Un cobro validado para hoy (o antes) entra al recorrido local del
+        día. Si Adrián ya salió (recorrido en curso), entra a ese mismo
+        recorrido y el orden de lo que falta se rearma desde la última parada
+        hecha (Sergio, 18/12/2026: «se lo cargamos al reparto y se le
+        estructura, depende de dónde esté»). Si no hay ninguno en curso, entra
+        al que se está armando; si tampoco hay, entra cuando se arme el próximo."""
         hoy = fields.Date.context_today(self)
         sueltos = self.filtered(lambda p: p.tipo == 'cobro' and p.validacion == 'va' and not p.recorrido_id
                                 and p.state == 'pendiente' and (p.fecha_pedida or hoy) <= hoy)
         if not sueltos:
             return
-        rec = self.env['cristal.reparto.recorrido'].sudo().search([
-            ('fecha', '=', hoy), ('vuelta', '!=', 'camion'), ('state', 'in', ('borrador', 'confirmado')),
-        ], order='id', limit=1)
+        Recorrido = self.env['cristal.reparto.recorrido'].sudo()
+        base = [('fecha', '=', hoy), ('vuelta', '!=', 'camion')]
+        rec = Recorrido.search(base + [('state', '=', 'en_curso')], order='id', limit=1) \
+            or Recorrido.search(base + [('state', 'in', ('borrador', 'confirmado'))], order='id', limit=1)
         if rec:
             sueltos.sudo().write({'recorrido_id': rec.id})
+            if rec.state == 'en_curso':
+                rec._avisar_parada_en_viaje(sueltos)
 
     def _solo_carga_cobros(self):
         """Va / No va los decide ventas o administración (grupo Carga cobros), no el depósito."""
@@ -411,7 +418,16 @@ class RepartoParada(models.Model):
 
     def write(self, vals):
         antes = self.mapped('recorrido_id')
+        if 'partner_id' in vals and not self.env.su \
+                and not self.env.user.has_group('cristal_reparto.group_reparto_deposito') \
+                and not self.env.user.has_group('cristal_reparto.group_reparto_cobros'):
+            # El repartidor solo puede cambiar la estación de una carga de
+            # combustible pendiente (cargó en otro lado), nunca el cliente.
+            if self.filtered(lambda p: p.tipo != 'combustible' or p.state != 'pendiente'):
+                raise UserError(_("Solo se puede cambiar la estación de una carga de combustible pendiente."))
         res = super().write(vals)
+        if 'partner_id' in vals:
+            self.filtered(lambda p: p.state == 'pendiente')._ubicar_clientes()
         if {'recorrido_id', 'partner_id', 'hora_desde', 'hora_hasta', 'state'} & set(vals):
             self._rearmar(antes | self.mapped('recorrido_id'))
         return res
