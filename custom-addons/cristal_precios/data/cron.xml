@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Repaso nocturno de precios. NACE INACTIVO.
+        Corre a las 23:00 de Argentina = 02:00 UTC. Activarlo después de instalar;
+        con cristal_precios.modo = prueba no cambia ningún precio.
+    -->
+    <data noupdate="1">
+        <record id="cron_repaso_precios" model="ir.cron">
+            <field name="name">Control de precios: repaso nocturno</field>
+            <field name="model_id" ref="model_cristal_precios"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_nocturno()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="nextcall" eval="(DateTime.now() + timedelta(days=1)).strftime('%Y-%m-%d 02:00:00')"/>
+            <field name="active" eval="False"/>
+        </record>
+    </data>
+</odoo>

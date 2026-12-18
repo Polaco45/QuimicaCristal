@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Parámetros del control de precios. noupdate="1": se crean al instalar y
+        una actualización del módulo no pisa lo que se haya cambiado en la base.
+        Regla de Sergio: todo lo nuevo arranca en modo prueba.
+    -->
+    <data noupdate="1">
+        <!-- prueba = calcula y muestra, no cambia precios · activo = aplica -->
+        <record id="param_modo" model="ir.config_parameter">
+            <field name="key">cristal_precios.modo</field>
+            <field name="value">prueba</field>
+        </record>
+        <!-- Lista base: L.C 1 -->
+        <record id="param_lista_base" model="ir.config_parameter">
+            <field name="key">cristal_precios.lista_base_id</field>
+            <field name="value">19</field>
+        </record>
+        <!-- Listas que salen de la base: id:descuento %:redondeo (L.C 2, L.E 2, Mayorista) -->
+        <record id="param_listas_derivadas" model="ir.config_parameter">
+            <field name="key">cristal_precios.listas_derivadas</field>
+            <field name="value">20:10:10,33:10:10,6:20:1</field>
+        </record>
+        <record id="param_tope_suba" model="ir.config_parameter">
+            <field name="key">cristal_precios.tope_suba</field>
+            <field name="value">25</field>
+        </record>
+        <!-- Fletes (Sergio, 20/10/2026): 4 % general, 2,5 % materia prima, 0 % Río Cuarto y los nombrados -->
+        <record id="param_flete_general" model="ir.config_parameter">
+            <field name="key">cristal_precios.flete_general</field>
+            <field name="value">4</field>
+        </record>
+        <record id="param_flete_mp" model="ir.config_parameter">
+            <field name="key">cristal_precios.flete_materia_prima</field>
+            <field name="value">2.5</field>
+        </record>
+        <record id="param_categ_mp" model="ir.config_parameter">
+            <field name="key">cristal_precios.categ_materia_prima_id</field>
+            <field name="value">48</field>
+        </record>
+        <record id="param_categ_envases" model="ir.config_parameter">
+            <field name="key">cristal_precios.categ_envases_id</field>
+            <field name="value">25</field>
+        </record>
+        <!-- Cuñetes de cloro pileta: flete de materia prima -->
+        <record id="param_tmpl_flete_mp" model="ir.config_parameter">
+            <field name="key">cristal_precios.tmpl_flete_mp</field>
+            <field name="value">6891,6893,7928</field>
+        </record>
+        <record id="param_sin_flete" model="ir.config_parameter">
+            <field name="key">cristal_precios.proveedores_sin_flete</field>
+            <field name="value">superimperio,makro,ed servicios</field>
+        </record>
+        <record id="param_ciudad_sin_flete" model="ir.config_parameter">
+            <field name="key">cristal_precios.ciudad_sin_flete</field>
+            <field name="value">rio cuarto</field>
+        </record>
+        <!-- Fluoresceína: no suma costo -->
+        <record id="param_costo_cero" model="ir.config_parameter">
+            <field name="key">cristal_precios.productos_costo_cero</field>
+            <field name="value">4449,12244</field>
+        </record>
+        <record id="param_dia_inflacion" model="ir.config_parameter">
+            <field name="key">cristal_precios.dia_inflacion</field>
+            <field name="value">15</field>
+        </record>
+        <!-- Inflación del mes a aplicar: AAAA-MM:porcentaje (ej. 2026-12:2,5). Vacío = no se aplica. -->
+        <record id="param_ipc" model="ir.config_parameter">
+            <field name="key">cristal_precios.ipc</field>
+            <field name="value">-</field>
+        </record>
+    </data>
+</odoo>

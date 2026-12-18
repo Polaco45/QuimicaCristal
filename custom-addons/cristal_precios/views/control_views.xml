@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_precios_control_list" model="ir.ui.view">
+        <field name="name">cristal.precios.control.list</field>
+        <field name="model">cristal.precios.control</field>
+        <field name="arch" type="xml">
+            <list string="Control de precios" create="0" delete="0"
+                  decoration-danger="estado == 'espera'" decoration-warning="estado == 'bajo_piso'"
+                  decoration-muted="estado == 'revisar'" decoration-info="estado == 'sobre_margen'">
+                <field name="currency_id" column_invisible="1"/>
+                <field name="product_id"/>
+                <field name="categ_id" optional="show"/>
+                <field name="proveedor_id" optional="show"/>
+                <field name="precio_compra" optional="show"/>
+                <field name="moneda_compra_id" optional="hide"/>
+                <field name="fecha_costo" optional="show"/>
+                <field name="costo_reposicion"/>
+                <field name="factor"/>
+                <field name="precio_piso"/>
+                <field name="precio_venta"/>
+                <field name="diferencia_pct"/>
+                <field name="estado" widget="badge"
+                       decoration-danger="estado == 'espera'" decoration-warning="estado == 'bajo_piso'"
+                       decoration-success="estado == 'ok'" decoration-info="estado == 'sobre_margen'"/>
+                <field name="precio_propuesto" optional="show"/>
+                <field name="motivo_revisar" optional="show"/>
+                <field name="ultimo_cambio" optional="show"/>
+                <field name="ultimo_motivo" optional="show"/>
+                <button name="action_aprobar" type="object" string="Aprobar" class="btn-primary"
+                        invisible="estado != 'espera'"/>
+                <button name="action_rechazar" type="object" string="Rechazar"
+                        invisible="estado != 'espera'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_precios_control_form" model="ir.ui.view">
+        <field name="name">cristal.precios.control.form</field>
+        <field name="model">cristal.precios.control</field>
+        <field name="arch" type="xml">
+            <form string="Control de precios" create="0" delete="0" edit="0">
+                <header>
+                    <button name="action_aprobar" type="object" string="Aprobar la suba" class="btn-primary"
+                            invisible="estado != 'espera'"/>
+                    <button name="action_rechazar" type="object" string="Rechazar"
+                            invisible="estado != 'espera'"/>
+                    <button name="action_recalcular" type="object" string="Recalcular"/>
+                    <field name="estado" widget="statusbar" statusbar_visible="ok,sobre_margen,bajo_piso,espera"/>
+                </header>
+                <sheet>
+                    <field name="currency_id" invisible="1"/>
+                    <div class="oe_title"><h1><field name="product_id" readonly="1"/></h1></div>
+                    <group>
+                        <group string="Costo">
+                            <field name="categ_id"/>
+                            <field name="es_fabricado"/>
+                            <field name="atado_al_dolar"/>
+                            <field name="proveedor_id"/>
+                            <field name="precio_compra"/>
+                            <field name="moneda_compra_id"/>
+                            <field name="fecha_costo"/>
+                            <field name="costo_reposicion"/>
+                        </group>
+                        <group string="Precio">
+                            <field name="factor"/>
+                            <field name="precio_piso"/>
+                            <field name="precio_venta"/>
+                            <field name="diferencia_pct"/>
+                            <field name="precio_propuesto" invisible="not precio_propuesto"/>
+                            <field name="motivo_revisar" invisible="not motivo_revisar"/>
+                            <field name="ultimo_cambio"/>
+                            <field name="ultimo_motivo"/>
+                            <field name="revisado"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Historial">
+                            <field name="historial_ids" readonly="1">
+                                <list>
+                                    <field name="currency_id" column_invisible="1"/>
+                                    <field name="create_date" string="Fecha"/>
+                                    <field name="precio_anterior"/>
+                                    <field name="precio_nuevo"/>
+                                    <field name="variacion_pct"/>
+                                    <field name="motivo"/>
+                                    <field name="aplicado"/>
+                                    <field name="detalle"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_precios_control_search" model="ir.ui.view">
+        <field name="name">cristal.precios.control.search</field>
+        <field name="model">cristal.precios.control</field>
+        <field name="arch" type="xml">
+            <search string="Control de precios">
+                <field name="product_id"/>
+                <field name="proveedor_id"/>
+                <field name="categ_id"/>
+                <filter name="f_espera" string="Esperan aprobación" domain="[('estado', '=', 'espera')]"/>
+                <filter name="f_bajo" string="Por debajo del piso" domain="[('estado', '=', 'bajo_piso')]"/>
+                <filter name="f_revisar" string="A revisar" domain="[('estado', '=', 'revisar')]"/>
+                <filter name="f_sobre" string="Por encima del margen" domain="[('estado', '=', 'sobre_margen')]"/>
+                <separator/>
+                <filter name="f_semana" string="Cambiaron esta semana"
+                        domain="[('ultimo_cambio', '&gt;=', (context_today() - relativedelta(days=7)).strftime('%Y-%m-%d'))]"/>
+                <separator/>
+                <filter name="f_dolar" string="Atados al dólar" domain="[('atado_al_dolar', '=', True)]"/>
+                <filter name="f_fabricado" string="Fabricados" domain="[('es_fabricado', '=', True)]"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="g_estado" string="Estado" context="{'group_by': 'estado'}"/>
+                    <filter name="g_proveedor" string="Proveedor" context="{'group_by': 'proveedor_id'}"/>
+                    <filter name="g_categ" string="Categoría" context="{'group_by': 'categ_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_precios_control" model="ir.actions.act_window">
+        <field name="name">Control de precios</field>
+        <field name="res_model">cristal.precios.control</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_g_estado': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Todavía no se hizo el primer repaso</p>
+            <p>Usá «Repasar ahora» en el menú, o esperá el repaso de la noche.</p>
+        </field>
+    </record>
+
+    <record id="action_precios_historial" model="ir.actions.act_window">
+        <field name="name">Cambios de precio</field>
+        <field name="res_model">cristal.precios.historial</field>
+        <field name="view_mode">list</field>
+    </record>
+
+    <record id="view_precios_historial_list" model="ir.ui.view">
+        <field name="name">cristal.precios.historial.list</field>
+        <field name="model">cristal.precios.historial</field>
+        <field name="arch" type="xml">
+            <list string="Cambios de precio" create="0" edit="0" delete="0">
+                <field name="currency_id" column_invisible="1"/>
+                <field name="create_date" string="Fecha"/>
+                <field name="product_id"/>
+                <field name="precio_anterior"/>
+                <field name="precio_nuevo"/>
+                <field name="variacion_pct"/>
+                <field name="motivo"/>
+                <field name="aplicado"/>
+                <field name="detalle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_precios_repasar" model="ir.actions.server">
+        <field name="name">Repasar precios ahora</field>
+        <field name="model_id" ref="model_cristal_precios"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_repasar_ahora()</field>
+    </record>
+
+    <menuitem id="menu_precios_root" name="Control de precios" parent="sale.sale_menu_root" sequence="35"
+              groups="sales_team.group_sale_manager"/>
+    <menuitem id="menu_precios_control" name="Productos" parent="menu_precios_root"
+              action="action_precios_control" sequence="10"/>
+    <menuitem id="menu_precios_historial" name="Cambios de precio" parent="menu_precios_root"
+              action="action_precios_historial" sequence="20"/>
+    <menuitem id="menu_precios_repasar" name="Repasar ahora" parent="menu_precios_root"
+              action="action_precios_repasar" sequence="30" groups="base.group_system"/>
+
+</odoo>
