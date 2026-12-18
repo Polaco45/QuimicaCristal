@@ -19,6 +19,8 @@ from ..tool_registry import ToolRegistry
 
 _logger = logging.getLogger(__name__)
 
+# v1.109.6 — Joaco (18/12/2026): "a todos los que tengan Confort ofrecer Vivere, no tenemos
+# más": los combos llevan 2 bidones de Vivere en lugar de 1 de Vivere y 1 de Confort.
 # código → (nombre, precio, [(product_id, default_code, litros)], para quién)
 ENTRY_COMBOS = {
     'prueba': ("Combo Prueba", 60000.0, [
@@ -26,13 +28,13 @@ ENTRY_COMBOS = {
         (5694, 'PQ0114', 20), (5755, 'PQ0119', 20)],
         "arranca de cero o quiere invertir poco (kiosco, almacén chico)"),
     'arranque': ("Combo Arranque", 75000.0, [
-        (12036, None, 20), (5714, 'PQ0213', 20), (5878, 'PQ0246', 20),
-        (5885, 'PQ0243', 20), (5694, 'PQ0114', 20), (5755, 'PQ0119', 20),
+        (12036, None, 20), (5714, 'PQ0213', 20), (5878, 'PQ0246', 40),
+        (5694, 'PQ0114', 20), (5755, 'PQ0119', 20),
         (6122, 'PQ0169', 20)],
         "almacén que quiere surtido; llega al envío gratis y al mínimo de la ruta"),
     'completo': ("Combo Completo", 107000.0, [
-        (12036, None, 40), (5714, 'PQ0213', 20), (5878, 'PQ0246', 20),
-        (5885, 'PQ0243', 20), (5694, 'PQ0114', 20), (5755, 'PQ0119', 20),
+        (12036, None, 40), (5714, 'PQ0213', 20), (5878, 'PQ0246', 40),
+        (5694, 'PQ0114', 20), (5755, 'PQ0119', 20),
         (6122, 'PQ0169', 20), (5651, 'PQ0311', 20)],
         "ya vende suelto, lavadero o revendedor con clientela"),
 }

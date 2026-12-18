@@ -15,6 +15,7 @@ Si el método _send_message no existe (módulo whatsapp viejo o sin esa función
 queda en cola del cron.
 """
 import logging
+import re
 from .base import AgentTool
 from ..tool_registry import ToolRegistry
 
@@ -431,11 +432,17 @@ class SendWhatsApp(AgentTool):
         # Novedad de un pedido (sin promo) → plantilla de UTILIDAD si está aprobada:
         # cuesta menos que la genérica de marketing y no espera a que conteste la anterior.
         order_ref = order_update_ref(template_text_from_html(body_html))
+        # v1.109.6 — Meta rebota (131049) las plantillas de marketing repetidas a un mismo
+        # número: desde el 16/12/2026 a Joaco no le llegaba casi ningún aviso. Los avisos al
+        # dueño salen siempre por la de utilidad, aunque no sean de un pedido.
+        owner_notice = bool(env.context.get('cristal_owner_notice'))
+        if owner_notice and not order_ref:
+            refs = set(re.findall(r'\bS\d{4,6}\b', template_text_from_html(body_html)))
+            order_ref = refs.pop() if len(refs) == 1 else 'de avisos'
         utility = order_update_template(env, wa_account_id) if order_ref else None
         # v1.99 — Los avisos al DUEÑO (Joaco) no son un seguimiento a un cliente: que no haya
         # contestado la plantilla anterior no los frena (del 30/11 al 01/12/2026 no le llegó
         # ningún aviso de empresas por esto).
-        owner_notice = bool(env.context.get('cristal_owner_notice'))
         pending = None if (utility or owner_notice) else recent_unanswered_template(env, partner)
         if pending:
             when = to_ar(env, pending.create_date)
