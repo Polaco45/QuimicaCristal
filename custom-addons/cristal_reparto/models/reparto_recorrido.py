@@ -281,9 +281,42 @@ class RepartoRecorrido(models.Model):
                 rec.message_post(body=_("[PRUEBA] Aviso «está próximo a tu domicilio» que se habría mandado a %s.")
                                  % p.partner_id.display_name)
                 continue
-            # TODO activo: enviar la plantilla de utilidad aprobada por Meta
-            # (parámetro cristal_reparto.wa_template_llegada) por la cuenta de administración.
-            rec.message_post(body=_("Aviso de llegada pendiente de plantilla para %s.") % p.partner_id.display_name)
+            rec._enviar_aviso_llegada(p)
+
+    def _enviar_aviso_llegada(self, parada):
+        """Manda la plantilla de utilidad «próximo a tu domicilio» (texto
+        aprobado por Sergio el 18/12/2026) al celular del cliente. La plantilla
+        va en el parámetro cristal_reparto.wa_template_llegada. Si falta, no
+        está aprobada por Meta o el cliente no tiene celular, queda anotado y
+        el reparto sigue."""
+        self.ensure_one()
+        cliente = parada.partner_id
+        try:
+            tid = self.env['ir.config_parameter'].sudo().get_param('cristal_reparto.wa_template_llegada') or ''
+            tpl = self.env['whatsapp.template'].sudo().browse(int(tid)).exists() if tid.isdigit() else False
+            if not tpl or tpl.status != 'approved':
+                self.message_post(body=_("Aviso de llegada a %s sin mandar: la plantilla de WhatsApp todavía no está aprobada.")
+                                  % cliente.display_name)
+                return False
+            destino = cliente.commercial_partner_id
+            celular = cliente.mobile or cliente.phone or destino.mobile or destino.phone
+            if not celular:
+                self.message_post(body=_("Aviso de llegada a %s sin mandar: no tiene celular en la ficha.")
+                                  % cliente.display_name)
+                return False
+            with self.env.cr.savepoint():
+                composer = self.env['whatsapp.composer'].sudo().with_context(
+                    active_model='res.partner', active_ids=[destino.id],
+                    default_res_model='res.partner', default_res_ids=str(destino.id),
+                ).create({'res_model': 'res.partner', 'res_ids': str(destino.id),
+                          'wa_template_id': tpl.id, 'phone': celular})
+                composer.action_send_whatsapp_template()
+            self.message_post(body=_("Aviso «próximo a tu domicilio» mandado a %s (%s).") % (cliente.display_name, celular))
+            return True
+        except Exception as e:  # noqa: BLE001 — el aviso nunca frena el reparto
+            _logger.exception("Reparto: no se pudo mandar el aviso de llegada a %s", cliente.display_name)
+            self.message_post(body=_("Aviso de llegada a %s sin mandar: %s") % (cliente.display_name, str(e)[:200]))
+            return False
 
     def action_mi_recorrido(self):
         """Pantalla del repartidor: sus paradas del recorrido en curso o por salir."""
