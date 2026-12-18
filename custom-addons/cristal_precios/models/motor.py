@@ -25,6 +25,7 @@ Parámetros de sistema (todos con valor por defecto en data/parametros.xml):
   cristal_precios.proveedores_sin_flete  palabras del nombre, separadas por coma
   cristal_precios.ciudad_sin_flete     ciudad cuyos proveedores no llevan flete
   cristal_precios.productos_costo_cero ids de producto que no suman costo
+  cristal_precios.productos_precio_a_mano  ids de producto cuyo precio pone Sergio
   cristal_precios.dia_inflacion        día del mes desde el que se aplica (15)
   cristal_precios.ipc                  AAAA-MM:porcentaje del mes a aplicar
   cristal_precios.ipc_aplicado         lo escribe el módulo: último período aplicado
@@ -345,6 +346,7 @@ class CristalPrecios(models.AbstractModel):
         renglones = self._renglones_base(lista, productos)
         controles = self._controles(productos)
         tope = self._p_num('tope_suba', 25.0)
+        a_mano = set(self._p_ids('productos_precio_a_mano'))
         ahora = fields.Datetime.now()
         cuenta = {'revisados': 0, 'subieron': 0, 'esperan': 0, 'a_revisar': 0}
         for producto in productos:
@@ -369,6 +371,8 @@ class CristalPrecios(models.AbstractModel):
                 problema = _("La categoría no tiene margen cargado en la lista base")
             if not problema and producto.product_tmpl_id.id in con_regla:
                 problema = _("Tiene regla de precio propia en la lista base: no se toca")
+            if not problema and producto.id in a_mano:
+                problema = _("Precio puesto a mano por Sergio: no se toca")
             if problema:
                 vals.update(estado=calculo.ESTADO_REVISAR, motivo_revisar=problema, precio_propuesto=0.0)
                 if not precio:

@@ -60,6 +60,11 @@
             <field name="key">cristal_precios.productos_costo_cero</field>
             <field name="value">4449,12244</field>
         </record>
+        <!-- Precio puesto a mano (Sergio, 18/12/2026): bidón plástico de 20 lts, envase que vuelve -->
+        <record id="param_precio_a_mano" model="ir.config_parameter">
+            <field name="key">cristal_precios.productos_precio_a_mano</field>
+            <field name="value">5258</field>
+        </record>
         <record id="param_dia_inflacion" model="ir.config_parameter">
             <field name="key">cristal_precios.dia_inflacion</field>
             <field name="value">15</field>
