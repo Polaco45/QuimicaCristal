@@ -206,6 +206,14 @@ class RepartoRecorrido(models.Model):
                 ult = hechas[-1].partner_id
                 if ult.partner_latitude and ult.partner_longitude:
                     desde = (ult.partner_latitude, ult.partner_longitude)
+            # «Voy a esta ahora»: la que adelantó el repartidor va primero y el
+            # resto se ordena saliendo de ahí.
+            primera = pend.filtered('adelantada').sorted('adelantada')[-1:] if rec.state == 'en_curso' else pend.browse()
+            if primera:
+                pend -= primera
+                d = primera.partner_id
+                if d.partner_latitude and d.partner_longitude:
+                    desde = (d.partner_latitude, d.partner_longitude)
             datos = [{
                 'id': p.id,
                 'lat': p.partner_id.partner_latitude,
@@ -214,6 +222,8 @@ class RepartoRecorrido(models.Model):
                 'hasta': p.hora_hasta or None,
             } for p in pend]
             orden, km = ruta.ordenar_paradas(desde, datos)
+            orden = primera.ids + list(orden)
+            pend |= primera
             n = 0
             for p in hechas:
                 n += 1
@@ -452,6 +462,10 @@ class RepartoRecorrido(models.Model):
                     r.km_gps, r.km_previsto, r.litros_cargados, round(r.gasto_combustible, 2), alertas,
                     ('; diferencia de rendición $ %s' % round(r.rendicion_diferencia, 2)) if r.state == 'rendido' and abs(r.rendicion_diferencia) > 0.01 else '',
                     '; odómetro a revisar' if r.odometro_a_revisar else ''))
+            cambios = r.parada_ids.filtered('cambios')
+            if cambios:
+                partes[-1] += '; CAMBIOS EN LA CALLE: ' + ' / '.join(
+                    '%s: %s' % (p.partner_id.display_name, (p.cambios or '').replace('\n', ', ')) for p in cambios[:12])
         return 'R) REPARTO %s: ' % fecha.strftime('%d/%m') + ' | '.join(partes)
 
     @api.model

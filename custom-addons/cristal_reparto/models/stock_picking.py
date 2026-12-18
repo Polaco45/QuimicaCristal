@@ -34,3 +34,24 @@ class StockPicking(models.Model):
         except Exception:  # noqa: BLE001
             _logger.exception("Reparto: no se pudo marcar la parada como hecha")
         return res
+
+    def button_validate(self):
+        """Al validar la entrega desde el reparto, si esa parada tiene cobro, se
+        abre sola la pantalla para cargarlo (Sergio, 18/12/2026): el repartidor
+        no decide si cobra, lo trae definido el pedido."""
+        res = super().button_validate()
+        try:
+            if res is True and len(self) == 1 and self.state == 'done' and self.picking_type_code == 'outgoing':
+                parada = self.env['cristal.reparto.parada'].sudo().search([
+                    ('picking_id', '=', self.id), ('state', '=', 'hecha'), ('cobro_estado', '=', 'falta'),
+                    ('recorrido_id.state', '=', 'en_curso'), ('recorrido_id.chofer_id', '=', self.env.uid),
+                ], limit=1)
+                if parada:
+                    parada = parada.with_env(self.env)
+                    if parada.forma_pago == 'transferencia' or 'x_cobro_provisorio' not in self.env:
+                        return {'type': 'ir.actions.act_window', 'res_model': 'cristal.reparto.parada',
+                                'res_id': parada.id, 'view_mode': 'form', 'target': 'current'}
+                    return parada.action_cobrar()
+        except Exception:  # noqa: BLE001 — abrir el cobro nunca frena la entrega
+            _logger.exception("Reparto: no se pudo abrir el cobro después de la entrega")
+        return res
