@@ -35,8 +35,18 @@ class RepartoParada(models.Model):
     recorrido_id = fields.Many2one('cristal.reparto.recorrido', string="Recorrido", ondelete='set null', index=True)
     sequence = fields.Integer(string="Orden", default=999)
     tipo = fields.Selection([('entrega', 'Entrega'), ('cobro', 'Solo cobrar'),
-                             ('combustible', 'Cargar combustible')],
+                             ('combustible', 'Cargar combustible'),
+                             ('tramite', 'Trámite o compra')],
                             string="Tipo", required=True, default='cobro')
+    tipo_texto = fields.Char(string="Qué hay que hacer", compute='_compute_tipo_texto')
+    # Cambios que hace el repartidor en la calle (Sergio, 18/12/2026)
+    vuelve_hora = fields.Float(string="Vuelvo a las", copy=False,
+                               help="Si no había nadie: a qué hora vuelve a pasar (17,5 = 17:30).")
+    postergada = fields.Integer(string="Veces que volvió más tarde", readonly=True, copy=False)
+    adelantada = fields.Datetime(string="La adelantó el repartidor", readonly=True, copy=False)
+    cambios = fields.Text(string="Cambios en la calle", readonly=True, copy=False)
+    factura_id = fields.Many2one('account.move', string="Factura del combustible", readonly=True, copy=False)
+    flota_servicio_id = fields.Integer(string="Carga en Flota (id)", readonly=True, copy=False)
     partner_id = fields.Many2one('res.partner', string="Cliente", required=True, index=True)
     direccion = fields.Char(string="Dirección", compute='_compute_direccion')
     ubicada = fields.Boolean(string="En el mapa", compute='_compute_direccion')
@@ -148,6 +158,15 @@ class RepartoParada(models.Model):
                 p.cobro_estado = 'falta'
 
 
+    @api.depends('tipo', 'importe_a_cobrar')
+    def _compute_tipo_texto(self):
+        nombres = dict(self._fields['tipo'].selection)
+        for p in self:
+            if p.tipo == 'entrega':
+                p.tipo_texto = _("Entrega y cobro") if p.importe_a_cobrar > 0 else _("Entrega sola (no se cobra)")
+            else:
+                p.tipo_texto = nombres.get(p.tipo, '')
+
     @api.depends('state', 'sequence', 'recorrido_id.parada_ids.state', 'recorrido_id.state')
     def _compute_es_la_proxima(self):
         for p in self:
@@ -169,13 +188,15 @@ class RepartoParada(models.Model):
             else:
                 p.ubicacion_estado = 'ok'
 
-    @api.constrains('tipo', 'picking_id', 'importe_a_cobrar')  # combustible no pide nada
+    @api.constrains('tipo', 'picking_id', 'importe_a_cobrar', 'nota')  # combustible no pide nada
     def _check_coherencia(self):
         for p in self:
             if p.tipo == 'entrega' and not p.picking_id:
                 raise ValidationError(_("Una parada de entrega necesita su entrega."))
             if p.tipo == 'cobro' and p.importe_a_cobrar <= 0:
                 raise ValidationError(_("Para pasar a cobrar hay que poner el importe."))
+            if p.tipo == 'tramite' and not p.nota:
+                raise ValidationError(_("Anotá qué tiene que hacer o comprar en ese lugar."))
 
     @api.model
     def _importe_a_cobrar_de(self, picking):
@@ -231,18 +252,25 @@ class RepartoParada(models.Model):
                 p.with_context(reparto_sin_reordenar=True).write(vals)
 
     def _entrar_al_recorrido(self):
-        """Un cobro validado para hoy (o antes) entra al recorrido local que se
-        está armando, si hay uno. Si no hay, entra cuando se arme el próximo."""
+        """Un cobro validado para hoy (o antes) entra al recorrido local del
+        día. Si Adrián ya salió (recorrido en curso), entra a ese mismo
+        recorrido y el orden de lo que falta se rearma desde la última parada
+        hecha (Sergio, 18/12/2026: «se lo cargamos al reparto y se le
+        estructura, depende de dónde esté»). Si no hay ninguno en curso, entra
+        al que se está armando; si tampoco hay, entra cuando se arme el próximo."""
         hoy = fields.Date.context_today(self)
-        sueltos = self.filtered(lambda p: p.tipo == 'cobro' and p.validacion == 'va' and not p.recorrido_id
+        sueltos = self.filtered(lambda p: p.tipo in ('cobro', 'tramite') and p.validacion == 'va' and not p.recorrido_id
                                 and p.state == 'pendiente' and (p.fecha_pedida or hoy) <= hoy)
         if not sueltos:
             return
-        rec = self.env['cristal.reparto.recorrido'].sudo().search([
-            ('fecha', '=', hoy), ('vuelta', '!=', 'camion'), ('state', 'in', ('borrador', 'confirmado')),
-        ], order='id', limit=1)
+        Recorrido = self.env['cristal.reparto.recorrido'].sudo()
+        base = [('fecha', '=', hoy), ('vuelta', '!=', 'camion')]
+        rec = Recorrido.search(base + [('state', '=', 'en_curso')], order='id', limit=1) \
+            or Recorrido.search(base + [('state', 'in', ('borrador', 'confirmado'))], order='id', limit=1)
         if rec:
             sueltos.sudo().write({'recorrido_id': rec.id})
+            if rec.state == 'en_curso':
+                rec._avisar_parada_en_viaje(sueltos)
 
     def _solo_carga_cobros(self):
         """Va / No va los decide ventas o administración (grupo Carga cobros), no el depósito."""
@@ -411,7 +439,16 @@ class RepartoParada(models.Model):
 
     def write(self, vals):
         antes = self.mapped('recorrido_id')
+        if 'partner_id' in vals and not self.env.su \
+                and not self.env.user.has_group('cristal_reparto.group_reparto_deposito') \
+                and not self.env.user.has_group('cristal_reparto.group_reparto_cobros'):
+            # El repartidor solo puede cambiar la estación de una carga de
+            # combustible pendiente (cargó en otro lado), nunca el cliente.
+            if self.filtered(lambda p: p.tipo != 'combustible' or p.state != 'pendiente'):
+                raise UserError(_("Solo se puede cambiar la estación de una carga de combustible pendiente."))
         res = super().write(vals)
+        if 'partner_id' in vals:
+            self.filtered(lambda p: p.state == 'pendiente')._ubicar_clientes()
         if {'recorrido_id', 'partner_id', 'hora_desde', 'hora_hasta', 'state'} & set(vals):
             self._rearmar(antes | self.mapped('recorrido_id'))
         return res
@@ -455,6 +492,150 @@ class RepartoParada(models.Model):
                 raise UserError(_("Anotá qué pasó."))
             p.write(dict(p._sello(), state='no_hecha'))
         return True
+
+    # ─────────── Cambios del repartidor en la calle (Sergio, 18/12/2026) ───────────
+    def _hora_local(self):
+        from .reparto_recorrido import TZ
+        ahora = datetime.datetime.now(TZ)
+        return ahora.hour + ahora.minute / 60.0
+
+    @staticmethod
+    def _hhmm(h):
+        return '%02d:%02d' % (int(h), int(round((h - int(h)) * 60)) % 60)
+
+    def _anotar_cambio(self, texto):
+        for p in self:
+            linea = '%s · %s' % (self._hhmm(self._hora_local()), texto)
+            p.sudo().with_context(reparto_sin_reordenar=True).cambios = ((p.cambios + '\n') if p.cambios else '') + linea
+            if p.recorrido_id:
+                p.recorrido_id.sudo().message_post(body='%s → %s' % (p.partner_id.display_name, linea))
+
+    def action_vuelvo_mas_tarde(self):
+        """«No hay nadie, vuelvo más tarde»: el repartidor elige el motivo y la
+        hora a la que vuelve. La parada sigue pendiente, pasa a esa hora y la
+        aplicación lo manda a la que sigue. Queda anotado para el informe."""
+        motivos = dict(self._fields['motivo'].selection)
+        for p in self:
+            if p.state != 'pendiente':
+                raise UserError(_("Esta parada ya está resuelta."))
+            if not p.recorrido_id or p.recorrido_id.state != 'en_curso':
+                raise UserError(_("Esto se usa con el recorrido en la calle."))
+            if not p.motivo:
+                raise UserError(_("Elegí qué pasó (por ejemplo «No había nadie»)."))
+            if p.motivo == 'otro' and not p.motivo_nota:
+                raise UserError(_("Anotá qué pasó."))
+            ahora = p._hora_local()
+            if not p.vuelve_hora or p.vuelve_hora <= ahora or p.vuelve_hora > 21:
+                raise UserError(_("Poné en «Vuelvo a las» a qué hora volvés a pasar (más tarde que ahora, hasta las 21)."))
+            texto = _("%s. Vuelve a las %s") % (motivos.get(p.motivo), p._hhmm(p.vuelve_hora))
+            if p.motivo_nota:
+                texto += ' (%s)' % p.motivo_nota
+            p._anotar_cambio(texto)
+            p.sudo().write({'hora_desde': p.vuelve_hora, 'hora_hasta': False, 'postergada': p.postergada + 1,
+                            'adelantada': False, 'motivo': False, 'motivo_nota': False, 'aviso_llegada': False})
+        return {'type': 'ir.actions.act_window', 'name': _("Mi recorrido"),
+                'res_model': 'cristal.reparto.parada', 'view_mode': 'kanban,form',
+                'domain': [('recorrido_id', 'in', self.mapped('recorrido_id').ids)], 'target': 'main'}
+
+    def action_voy_ahora(self):
+        """«Voy a esta ahora»: el repartidor cambia el orden. Esta parada pasa
+        a ser la próxima y el resto se rearma desde ahí. Queda anotado."""
+        self.ensure_one()
+        if self.state != 'pendiente':
+            raise UserError(_("Esta parada ya está resuelta."))
+        if not self.recorrido_id or self.recorrido_id.state != 'en_curso':
+            raise UserError(_("Esto se usa con el recorrido en la calle."))
+        self._no_saltear_cobro()
+        if self.recorrido_id._proxima_parada() == self:
+            return True
+        self._anotar_cambio(_("El repartidor cambió el orden: fue primero acá"))
+        otras = self.recorrido_id.parada_ids.filtered(lambda x: x.adelantada and x.state == 'pendiente')
+        otras.sudo().with_context(reparto_sin_reordenar=True).write({'adelantada': False})
+        self.sudo().with_context(reparto_sin_reordenar=True).write({'adelantada': fields.Datetime.now()})
+        self.recorrido_id.sudo()._reordenar()
+        self.recorrido_id.sudo()._avisar_proxima()
+        return True
+
+    def action_tramite_listo(self):
+        for p in self:
+            if p.tipo == 'tramite':
+                p._marcar_hecha()
+        return True
+
+    # ─────────── Combustible: Flota y factura ───────────
+    def _registrar_combustible(self):
+        """La carga queda en la aplicación de vehículos (odómetro y gasto, de
+        ahí salen el consumo y el próximo service) y el ticket entra como
+        factura de proveedor en borrador al circuito de facturas que ya
+        funciona (Sergio, 18/12/2026). Nunca frena al repartidor."""
+        for p in self.filtered(lambda x: x.tipo == 'combustible' and x.state == 'hecha'):
+            try:
+                with self.env.cr.savepoint():
+                    p.sudo()._combustible_a_flota()
+            except Exception:  # noqa: BLE001
+                _logger.exception("Reparto: no se pudo anotar la carga %s en Flota", p.id)
+            try:
+                with self.env.cr.savepoint():
+                    p.sudo()._combustible_a_factura()
+            except Exception:  # noqa: BLE001
+                _logger.exception("Reparto: no se pudo armar la factura de la carga %s", p.id)
+
+    def _vehiculo_flota(self):
+        self.ensure_one()
+        if 'fleet.vehicle' not in self.env:
+            return None
+        rec = self.recorrido_id
+        camion = bool(rec) and rec.vuelta == 'camion'
+        ICP = self.env['ir.config_parameter'].sudo()
+        vid = ICP.get_param('cristal_reparto.vehiculo_camion_id' if camion else 'cristal_reparto.vehiculo_id') or ''
+        Veh = self.env['fleet.vehicle'].sudo()
+        veh = Veh.browse(int(vid)).exists() if vid.isdigit() else Veh
+        if not veh:
+            veh = Veh.search([('name', 'ilike', 'Dyna' if camion else 'Kangoo')], limit=1)
+        return veh or None
+
+    def _combustible_a_flota(self):
+        self.ensure_one()
+        veh = self._vehiculo_flota()
+        if not veh or self.flota_servicio_id:
+            return
+        Tipo = self.env['fleet.service.type'].sudo()
+        tipo = Tipo.search([('name', 'ilike', 'combustible')], limit=1) \
+            or Tipo.create({'name': 'Combustible', 'category': 'service'})
+        vals = {
+            'vehicle_id': veh.id, 'service_type_id': tipo.id, 'state': 'done',
+            'date': self.recorrido_id.fecha or fields.Date.context_today(self),
+            'amount': self.importe_combustible,
+            'description': _("%s L en %s%s") % (
+                ('%.2f' % self.litros).replace('.', ','), self.partner_id.display_name,
+                _(" · LECTURA A REVISAR") if self.lectura_a_revisar else ''),
+            'vendor_id': self.partner_id.commercial_partner_id.id,
+            'notes': _("Carga del reparto %s. Litros: %s") % (self.recorrido_id.name or '', self.litros),
+        }
+        # El odómetro solo se anota si la lectura es creíble (no baja el del vehículo).
+        if self.odometro and not self.lectura_a_revisar and self.odometro >= (veh.odometer or 0):
+            vals['odometer'] = self.odometro
+        serv = self.env['fleet.vehicle.log.services'].sudo().create(vals)
+        self.flota_servicio_id = serv.id
+
+    def _combustible_a_factura(self):
+        self.ensure_one()
+        if self.factura_id or not self.ticket_foto:
+            return
+        from odoo import SUPERUSER_ID
+        from odoo.addons.cristal_agent.models import agent_facturas_mail as fm
+        Move = self.env['account.move'].with_user(SUPERUSER_ID).with_company(fm.COMPANY_ID)
+        move = Move.create({'move_type': 'in_invoice', 'journal_id': fm.JOURNAL_ID})
+        adj = self.env['ir.attachment'].sudo().create({
+            'name': 'ticket-combustible-%s.jpg' % self.id, 'type': 'binary',
+            'datas': self.ticket_foto, 'res_model': 'account.move', 'res_id': move.id,
+            'mimetype': 'image/jpeg',
+        })
+        move.message_main_attachment_id = adj.id
+        move.message_post(body=_("Ticket de combustible del reparto %s (%s, %s L, $ %s leídos de la foto). "
+                                 "Pagado con el débito de Mercado Pago.") % (
+            self.recorrido_id.name or '', self.partner_id.display_name, self.litros, self.importe_combustible))
+        self.factura_id = move.id
 
     # ─────────── Pantalla del repartidor ───────────
     def _no_saltear_cobro(self):
@@ -680,6 +861,7 @@ class RepartoParada(models.Model):
             p.write({'litros': litros, 'importe_combustible': importe, 'odometro': km,
                      'lectura_a_revisar': bool(dudoso_t or dudoso_o)})
             p._marcar_hecha()
+            p._registrar_combustible()
         return True
 
     @api.model

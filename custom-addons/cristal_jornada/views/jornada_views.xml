@@ -202,12 +202,48 @@ action = env.ref('cristal_jornada.action_jornada_todos').read()[0]</field>
         </field>
     </record>
 
+    <!-- UNA sola aplicación (Sergio 18/12/2026): «Mi día» trae adentro el reparto.
+         La entrada «Reparto» se apaga y sus pantallas pasan a este menú. -->
     <menuitem id="menu_jornada_root" name="Mi día" sequence="44"
-              groups="group_jornada_persona" action="action_jornada_mi_dia"/>
+              groups="group_jornada_persona,cristal_reparto.group_reparto_repartidor"/>
+    <record id="menu_jornada_root" model="ir.ui.menu">
+        <field name="action" eval="False"/>
+    </record>
     <menuitem id="menu_jornada_mi_dia" name="Mi día" parent="menu_jornada_root"
-              action="action_jornada_mi_dia" sequence="1"/>
+              action="action_jornada_mi_dia" sequence="1" groups="group_jornada_persona"/>
     <menuitem id="menu_jornada_cerrar" name="Cerrar mi día" parent="menu_jornada_root"
-              action="action_jornada_cerrar" sequence="2"/>
+              action="action_jornada_cerrar" sequence="2" groups="group_jornada_persona"/>
+    <record id="cristal_reparto.menu_reparto_mis_paradas" model="ir.ui.menu">
+        <field name="parent_id" ref="menu_jornada_root"/>
+        <field name="sequence">5</field>
+    </record>
+    <record id="cristal_reparto.menu_reparto_recorridos" model="ir.ui.menu">
+        <field name="parent_id" ref="menu_jornada_root"/>
+        <field name="sequence">6</field>
+    </record>
+    <record id="cristal_reparto.menu_reparto_cobros" model="ir.ui.menu">
+        <field name="parent_id" ref="menu_jornada_root"/>
+        <field name="sequence">7</field>
+    </record>
+    <record id="cristal_reparto.menu_reparto_tramites" model="ir.ui.menu">
+        <field name="parent_id" ref="menu_jornada_root"/>
+        <field name="sequence">8</field>
+    </record>
+    <record id="cristal_reparto.menu_reparto_puntos" model="ir.ui.menu">
+        <field name="parent_id" ref="menu_jornada_root"/>
+        <field name="sequence">30</field>
+    </record>
+    <record id="cristal_reparto.menu_reparto_alertas" model="ir.ui.menu">
+        <field name="parent_id" ref="menu_jornada_root"/>
+        <field name="sequence">40</field>
+    </record>
+    <record id="cristal_reparto.menu_reparto_celulares" model="ir.ui.menu">
+        <field name="parent_id" ref="menu_jornada_root"/>
+        <field name="sequence">90</field>
+    </record>
+    <record id="cristal_reparto.menu_reparto_root" model="ir.ui.menu">
+        <field name="active" eval="False"/>
+    </record>
     <menuitem id="menu_jornada_todos" name="El día de todos" parent="menu_jornada_root"
               action="action_jornada_todos" sequence="10" groups="group_jornada_control"/>
     <menuitem id="menu_jornada_rearmar" name="Rearmar hoy" parent="menu_jornada_root"

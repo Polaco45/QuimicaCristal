@@ -206,6 +206,14 @@ class RepartoRecorrido(models.Model):
                 ult = hechas[-1].partner_id
                 if ult.partner_latitude and ult.partner_longitude:
                     desde = (ult.partner_latitude, ult.partner_longitude)
+            # «Voy a esta ahora»: la que adelantó el repartidor va primero y el
+            # resto se ordena saliendo de ahí.
+            primera = pend.filtered('adelantada').sorted('adelantada')[-1:] if rec.state == 'en_curso' else pend.browse()
+            if primera:
+                pend -= primera
+                d = primera.partner_id
+                if d.partner_latitude and d.partner_longitude:
+                    desde = (d.partner_latitude, d.partner_longitude)
             datos = [{
                 'id': p.id,
                 'lat': p.partner_id.partner_latitude,
@@ -214,6 +222,8 @@ class RepartoRecorrido(models.Model):
                 'hasta': p.hora_hasta or None,
             } for p in pend]
             orden, km = ruta.ordenar_paradas(desde, datos)
+            orden = primera.ids + list(orden)
+            pend |= primera
             n = 0
             for p in hechas:
                 n += 1
@@ -289,17 +299,37 @@ class RepartoRecorrido(models.Model):
         }
 
     def action_agregar_combustible(self):
-        """Suma una parada «Cargar combustible». La estación se elige de los
-        contactos; el orden se rearma y la parada no cuenta como desvío."""
+        """Suma una parada «Cargar combustible» en la estación habitual. El
+        orden se rearma y la parada no cuenta como desvío. Si se carga en
+        otra estación, se cambia en la misma parada (campo Estación)."""
         self.ensure_one()
         uid = self.env['ir.config_parameter'].sudo().get_param('cristal_reparto.estacion_partner_id')
         estacion = self.env['res.partner'].browse(int(uid)).exists() if uid and uid.isdigit() else False
         if not estacion:
             raise UserError(_("Falta cargar la estación de servicio habitual (parámetro cristal_reparto.estacion_partner_id)."))
-        self.env['cristal.reparto.parada'].sudo().create({
+        parada = self.env['cristal.reparto.parada'].sudo().create({
             'recorrido_id': self.id, 'tipo': 'combustible', 'partner_id': estacion.id,
         })
+        if self.state == 'en_curso' and self.env.user != self.chofer_id:
+            self._avisar_parada_en_viaje(parada)
         return True
+
+    def _avisar_parada_en_viaje(self, paradas):
+        """Deja anotado en el recorrido lo que se sumó con Adrián ya en la
+        calle y le muestra un cartel en la pantalla si la tiene abierta."""
+        nombres = {'cobro': _("pasar a cobrar"), 'combustible': _("cargar combustible"), 'entrega': _("entrega")}
+        for rec in self:
+            mias = paradas.filtered(lambda p: p.recorrido_id == rec)
+            if not mias:
+                continue
+            texto = '; '.join("%s: %s" % (nombres.get(p.tipo, p.tipo), p.partner_id.display_name) for p in mias)
+            rec.message_post(body=_("Se sumó con el recorrido en curso → %s. El orden de lo que falta se rearmó.") % texto)
+            try:
+                if rec.chofer_id.partner_id:
+                    rec.chofer_id.partner_id._bus_send('simple_notification', {
+                        'title': _("Se sumó una parada"), 'message': texto, 'sticky': True, 'type': 'warning'})
+            except Exception:  # noqa: BLE001
+                _logger.exception("Reparto: no se pudo avisar en pantalla la parada sumada en viaje")
 
     # ─────────── Rendición ───────────
     rendicion_cobrado = fields.Monetary(string="Cobrado en la calle", compute='_compute_rendicion')
@@ -432,6 +462,10 @@ class RepartoRecorrido(models.Model):
                     r.km_gps, r.km_previsto, r.litros_cargados, round(r.gasto_combustible, 2), alertas,
                     ('; diferencia de rendición $ %s' % round(r.rendicion_diferencia, 2)) if r.state == 'rendido' and abs(r.rendicion_diferencia) > 0.01 else '',
                     '; odómetro a revisar' if r.odometro_a_revisar else ''))
+            cambios = r.parada_ids.filtered('cambios')
+            if cambios:
+                partes[-1] += '; CAMBIOS EN LA CALLE: ' + ' / '.join(
+                    '%s: %s' % (p.partner_id.display_name, (p.cambios or '').replace('\n', ', ')) for p in cambios[:12])
         return 'R) REPARTO %s: ' % fecha.strftime('%d/%m') + ' | '.join(partes)
 
     @api.model
