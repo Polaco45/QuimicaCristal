@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_precios_control_gerente,control gerente,model_cristal_precios_control,sales_team.group_sale_manager,1,1,0,0
+access_precios_control_admin,control admin,model_cristal_precios_control,base.group_system,1,1,1,1
+access_precios_historial_gerente,historial gerente,model_cristal_precios_historial,sales_team.group_sale_manager,1,0,0,0
+access_precios_historial_admin,historial admin,model_cristal_precios_historial,base.group_system,1,1,1,1
