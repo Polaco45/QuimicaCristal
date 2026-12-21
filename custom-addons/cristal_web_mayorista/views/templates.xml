@@ -1,0 +1,560 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ═══════════════════════ Íconos (sprite) ═══════════════════════ -->
+    <template id="icons" name="CWM íconos">
+        <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+            <symbol id="i-wa" viewBox="0 0 24 24"><path d="M4 20l1.4-4A8 8 0 1 1 8.5 19z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></symbol>
+            <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+            <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="i-truck" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></g></symbol>
+            <symbol id="i-store" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><path d="M4 10l8-6 8 6v10H4z"/><path d="M10 20v-6h4v6"/></g></symbol>
+            <symbol id="i-repeat" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15"/><path d="M4 20v-5h5"/></g></symbol>
+            <symbol id="i-user" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></g></symbol>
+            <symbol id="i-bag" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></g></symbol>
+            <symbol id="i-bidon" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M22 10h14v7H22z"/><path d="M16 17h30l4 7v30a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4V24z"/><path d="M38 24h8v14h-8z"/></g></symbol>
+            <symbol id="i-botella" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M27 6h10v9H27z"/><path d="M24 15h16l4 10v30a3 3 0 0 1-3 3H23a3 3 0 0 1-3-3V25z"/><path d="M24 32h16v12H24z"/></g></symbol>
+            <symbol id="i-ropa" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M22 8l-12 8 5 10 6-3v33h22V23l6 3 5-10-12-8c-2 4-6 6-10 6s-8-2-10-6z"/></g></symbol>
+            <symbol id="i-rollo" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3"><ellipse cx="22" cy="32" rx="10" ry="20"/><ellipse cx="22" cy="32" rx="3" ry="6"/><path d="M22 12h22c5 0 9 9 9 20s-4 20-9 20H22"/></g></symbol>
+            <symbol id="i-aerosol" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M26 6h10v6H26z"/><path d="M22 14h18v6H22z"/><path d="M20 20h22v36a2 2 0 0 1-2 2H22a2 2 0 0 1-2-2z"/><path d="M44 8l6-2M44 12h7"/></g></symbol>
+            <symbol id="i-trio" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M6 26h16v30H6zM24 18h16v38H24zM42 26h16v30H42z"/><path d="M10 22h8M28 14h8M46 22h8"/></g></symbol>
+            <symbol id="i-balde" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M12 22h40l-5 34H17z"/><path d="M14 22c0-10 8-16 18-16s18 6 18 16"/></g></symbol>
+            <symbol id="i-escoba" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M32 4v30"/><path d="M16 34h32l4 22H12z"/><path d="M20 44v12M28 44v12M36 44v12M44 44v12"/></g></symbol>
+            <symbol id="i-pileta" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 40c5 0 5 4 10 4s5-4 10-4 5 4 10 4 5-4 10-4 5 4 10 4"/><path d="M6 52c5 0 5 4 10 4s5-4 10-4 5 4 10 4 5-4 10-4 5 4 10 4"/><path d="M20 34V10a5 5 0 0 1 10 0M40 34V10a5 5 0 0 1 10 0M20 18h20M20 28h20"/></g></symbol>
+            <symbol id="i-manos" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M26 6h12v6H26z"/><path d="M30 12v6M22 18h20l2 8v28a4 4 0 0 1-4 4H24a4 4 0 0 1-4-4V26z"/><path d="M38 12h8"/></g></symbol>
+        </svg>
+    </template>
+
+    <!-- ═══════════════════════ Estructura común ═══════════════════════ -->
+    <template id="layout" name="CWM estructura">&lt;!DOCTYPE html&gt;
+<html lang="es-AR">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+    <meta name="theme-color" content="#FFFFFF"/>
+    <title t-esc="title or 'Cristal Mayorista'"/>
+    <meta name="description" content="Química Cristal: productos de limpieza al por mayor, fabricados en Río Cuarto. Pedí fácil desde el celular."/>
+    <link rel="preconnect" href="https://fonts.googleapis.com"/>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;600;700&amp;display=swap"/>
+    <link rel="stylesheet" t-attf-href="/cristal_web_mayorista/static/src/css/web.css?v={{cwm_version}}"/>
+</head>
+<body t-att-data-page="page or ''" t-att-data-wa="cwm_wa" t-att-data-cart="json.dumps(cwm_cart)">
+    <t t-call="cristal_web_mayorista.icons"/>
+    <div class="app">
+        <header class="top">
+            <t t-if="back">
+                <a class="top-back" t-att-href="back" onclick="if (history.length &gt; 1 &amp;&amp; document.referrer.indexOf(location.host) &gt;= 0) { history.back(); return false; }">
+                    <svg class="ico"><use href="#i-back"/></svg>
+                    <span t-esc="back_label or 'Volver'"/>
+                </a>
+            </t>
+            <t t-else="">
+                <a class="logo" href="/" aria-label="Cristal Mayorista, inicio">
+                    <span class="logo-a">Cristal</span><span class="logo-b">Mayorista</span>
+                </a>
+            </t>
+            <div class="top-right">
+                <a class="top-me" t-att-href="'/mis-pedidos' if cwm_partner else '/entrar'">
+                    <svg class="ico"><use href="#i-user"/></svg>
+                    <span t-esc="'Mis pedidos' if cwm_partner else 'Entrar'"/>
+                </a>
+                <a class="btn-help" t-att-href="wa_url('Hola, estoy en la web y necesito ayuda')" target="_blank" rel="noopener">
+                    <svg class="ico"><use href="#i-wa"/></svg>Ayuda
+                </a>
+            </div>
+        </header>
+        <div class="layout">
+            <main class="main" id="main">
+                <t t-out="0"/>
+            </main>
+            <aside class="side" id="side" t-if="not hide_bar">
+                <div class="side-box" id="side-box"></div>
+            </aside>
+        </div>
+        <t t-if="not hide_bar">
+            <a class="bar" id="bar" href="/pedido" t-att-hidden="None if cwm_cart.get('count') else 'hidden'">
+                <span class="bar-hint" id="bar-hint"></span>
+                <span class="bar-btn">
+                    <span class="bar-left" id="bar-left">Mi pedido</span>
+                    <span class="bar-right" id="bar-right"><t t-esc="cwm_cart.get('total_txt')"/> ›</span>
+                </span>
+            </a>
+        </t>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+    <script t-attf-src="/cristal_web_mayorista/static/src/js/web.js?v={{cwm_version}}" defer="defer"></script>
+</body>
+</html>
+    </template>
+
+    <!-- Tarjeta de producto (grilla) -->
+    <template id="card" name="CWM tarjeta">
+        <div class="card" t-att-data-tmpl="c['id']">
+            <a class="card-link" t-attf-href="/producto/{{c['id']}}">
+                <div class="card-img"><img t-att-src="c['img']" t-att-alt="c['name']" loading="lazy"/></div>
+                <div class="card-name" t-esc="c['name']"/>
+                <div class="card-unit" t-esc="c['unit']"/>
+                <div class="card-price"><small t-if="c['from']">desde </small><t t-esc="c['price_txt']"/></div>
+                <div class="card-tier" t-if="c['tier']">Desde <t t-esc="c['tier']['qty']"/>: <t t-esc="c['tier']['txt']"/> c/u</div>
+            </a>
+            <div class="card-act">
+                <t t-if="not c['available']">
+                    <span class="nostock">Sin stock por ahora</span>
+                </t>
+                <t t-elif="c['variant_id']">
+                    <div class="adder" t-att-data-pid="c['variant_id']" t-att-data-name="c['name']">
+                        <button type="button" class="btn btn-primary btn-add" data-add="1">Agregar</button>
+                    </div>
+                </t>
+                <t t-else="">
+                    <a class="btn btn-outline" t-attf-href="/producto/{{c['id']}}">Elegir · <t t-esc="c['variants']"/> opciones</a>
+                </t>
+            </div>
+        </div>
+    </template>
+
+    <template id="offer_card" name="CWM oferta">
+        <section class="offer" t-att-data-offer="o['id']">
+            <div class="offer-img"><img t-if="o['img']" t-att-src="o['img']" t-att-alt="o['title']" loading="lazy"/></div>
+            <div class="offer-body">
+                <p class="offer-kicker"><t t-esc="kicker or 'Oferta'"/><t t-if="o['until']"> · hasta el <t t-esc="o['until']"/></t></p>
+                <p class="offer-title" t-esc="o['title']"/>
+                <p class="offer-text" t-esc="o['text']"/>
+                <p class="offer-local" t-if="o['local_only']">Solo Río Cuarto y Las Higueras.</p>
+                <div class="offer-picks" t-if="any(len(l['options']) &gt; 1 for l in o['lines'])">
+                    <t t-foreach="o['lines']" t-as="l">
+                        <div class="pick-group" t-if="len(l['options']) &gt; 1" t-att-data-line="l['id']">
+                            <p class="pick-label">Elegí <t t-esc="l['name'].split(' ')[0].lower()"/>:</p>
+                            <div class="chips">
+                                <t t-foreach="l['options']" t-as="op">
+                                    <button type="button" class="chip" t-att-data-val="op['id']"
+                                            t-att-aria-pressed="'true' if op['id'] == l['default'] else 'false'"
+                                            t-att-disabled="None if op['available'] else 'disabled'">
+                                        <svg class="ico ico-check"><use href="#i-check"/></svg><t t-esc="op['label']"/>
+                                    </button>
+                                </t>
+                            </div>
+                        </div>
+                    </t>
+                </div>
+                <div class="offer-foot">
+                    <span class="offer-price" t-esc="o['total_txt']"/>
+                    <button type="button" class="btn btn-dark" data-offer-add="1">Agregar</button>
+                </div>
+            </div>
+        </section>
+    </template>
+
+    <template id="help_box" name="CWM ayuda">
+        <section class="help">
+            <p class="help-title">¿Te trabaste? Te ayudamos.</p>
+            <a class="btn btn-wa btn-block" t-att-href="wa_url('Hola, quiero hacer un pedido')" target="_blank" rel="noopener">
+                <svg class="ico"><use href="#i-wa"/></svg>Escribinos por WhatsApp
+            </a>
+        </section>
+    </template>
+
+    <!-- ═══════════════════════ Inicio ═══════════════════════ -->
+    <template id="page_home" name="CWM inicio">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'home'"/>
+            <section class="hello">
+                <t t-if="cwm_first">
+                    <h1>Hola, <t t-esc="cwm_first"/></h1>
+                    <p class="muted">Estos son tus precios mayoristas.</p>
+                </t>
+                <t t-else="">
+                    <h1>Productos de limpieza al por mayor</h1>
+                    <p class="muted">Hechos en nuestra fábrica de Río Cuarto. Pedí fácil, sin registrarte.</p>
+                </t>
+            </section>
+            <form class="search" action="/buscar" method="get" role="search">
+                <label for="q">¿Qué estás buscando?</label>
+                <div class="search-box">
+                    <svg class="ico"><use href="#i-search"/></svg>
+                    <input id="q" name="q" type="search" placeholder="Ej: lavandina, detergente, trapo" autocomplete="off" enterkeyhint="search"/>
+                    <button type="submit" class="search-go">Buscar</button>
+                </div>
+            </form>
+
+            <section class="repeat" t-if="last_order">
+                <p class="repeat-title">Repetir mi último pedido</p>
+                <p class="repeat-sub">Del <t t-esc="last_order['date']"/> · <t t-esc="len(last_order['items'])"/> productos · <t t-esc="last_order['total_txt']"/></p>
+                <button type="button" class="btn btn-primary btn-block btn-lg" t-att-data-repeat="last_order['id']">
+                    <svg class="ico"><use href="#i-repeat"/></svg>Pedir lo mismo otra vez
+                </button>
+            </section>
+
+            <t t-if="offer">
+                <t t-call="cristal_web_mayorista.offer_card">
+                    <t t-set="o" t-value="offer"/>
+                    <t t-set="kicker" t-value="'Oferta de la semana'"/>
+                </t>
+            </t>
+
+            <section class="block">
+                <h2>Elegí por sección</h2>
+                <div class="tiles">
+                    <t t-foreach="cwm_sections" t-as="s">
+                        <a class="tile" t-attf-href="/seccion/{{s.slug}}" t-attf-style="--tint: {{s.tint or '#EEF3FB'}}">
+                            <span class="tile-ico"><svg><use t-attf-href="#i-{{s.icon}}"/></svg></span>
+                            <span class="tile-name" t-esc="s.name"/>
+                        </a>
+                    </t>
+                </div>
+            </section>
+
+            <section class="block" t-if="top">
+                <h2>Lo que más se lleva</h2>
+                <div class="grid">
+                    <t t-foreach="top" t-as="c"><t t-call="cristal_web_mayorista.card"/></t>
+                </div>
+            </section>
+
+            <section class="info">
+                <div class="info-row"><svg class="ico ico-lg"><use href="#i-truck"/></svg>
+                    <span><b>Envío gratis</b> en Río Cuarto y Las Higueras desde $65.000. Camión a los pueblos de la ruta.</span></div>
+                <div class="info-row"><svg class="ico ico-lg"><use href="#i-store"/></svg>
+                    <span><b>Retiro en el local</b>, San Martín 2350: te avisamos por WhatsApp cuando está listo. Sin mínimo.</span></div>
+                <div class="info-row"><svg class="ico ico-lg"><use href="#i-bidon"/></svg>
+                    <span><b>Bidones con recambio</b>: devolvés el vacío con tapa y no se cobra.</span></div>
+            </section>
+            <t t-call="cristal_web_mayorista.help_box"/>
+            <footer class="foot">
+                <p>Química Cristal · San Martín 2350, Río Cuarto</p>
+                <p t-if="cwm_logged"><a href="/salir">No soy yo / salir</a></p>
+            </footer>
+        </t>
+    </template>
+
+    <!-- ═══════════════════════ Buscar ═══════════════════════ -->
+    <template id="page_search" name="CWM buscar">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'search'"/>
+            <t t-set="back_label" t-value="'Inicio'"/>
+            <form class="search search-top" action="/buscar" method="get" role="search">
+                <label for="q" class="sr">Buscar</label>
+                <div class="search-box">
+                    <svg class="ico"><use href="#i-search"/></svg>
+                    <input id="q" name="q" type="search" t-att-value="q" placeholder="Ej: lavandina, detergente, trapo" autocomplete="off" enterkeyhint="search"/>
+                    <button type="submit" class="search-go">Buscar</button>
+                </div>
+            </form>
+            <t t-if="q and cards">
+                <p class="result-count"><t t-esc="len(cards)"/> resultado<t t-if="len(cards) != 1">s</t> para «<t t-esc="q"/>»</p>
+                <div class="grid"><t t-foreach="cards" t-as="c"><t t-call="cristal_web_mayorista.card"/></t></div>
+            </t>
+            <t t-elif="q">
+                <section class="empty">
+                    <p class="empty-title">No encontramos «<t t-esc="q"/>»</p>
+                    <p class="muted">Probá con otra palabra (por ejemplo «jabón» o «trapo») o mirá las secciones. También podés preguntarnos por WhatsApp.</p>
+                </section>
+                <t t-call="cristal_web_mayorista.help_box"/>
+            </t>
+            <section class="block">
+                <h2>Secciones</h2>
+                <div class="pills">
+                    <t t-foreach="cwm_sections" t-as="s"><a class="pill" t-attf-href="/seccion/{{s.slug}}" t-esc="s.name"/></t>
+                </div>
+            </section>
+        </t>
+    </template>
+
+    <!-- ═══════════════════════ Sección ═══════════════════════ -->
+    <template id="page_section" name="CWM sección">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'section'"/>
+            <t t-set="back_label" t-value="'Inicio'"/>
+            <section class="head">
+                <h1 t-esc="section.name"/>
+                <p class="muted" t-if="section.subtitle" t-esc="section.subtitle"/>
+            </section>
+            <div class="pills pills-scroll">
+                <t t-foreach="cwm_sections" t-as="s">
+                    <a t-attf-class="pill {{'pill-on' if s.id == section.id else ''}}" t-attf-href="/seccion/{{s.slug}}" t-esc="s.name"/>
+                </t>
+            </div>
+            <t t-if="section.kind == 'bidones'">
+                <p class="note">Los bidones van con <b>recambio</b>: devolvés el vacío con tapa y no se cobra. Si no tenés, el bidón nuevo tiene un costo.</p>
+            </t>
+            <div class="grid" t-if="cards"><t t-foreach="cards" t-as="c"><t t-call="cristal_web_mayorista.card"/></t></div>
+            <section class="empty" t-else=""><p class="empty-title">Por ahora no hay productos en esta sección.</p></section>
+            <t t-call="cristal_web_mayorista.help_box"/>
+        </t>
+    </template>
+
+    <!-- ═══════════════════════ Ofertas ═══════════════════════ -->
+    <template id="page_offers" name="CWM ofertas">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'offers'"/>
+            <t t-set="back_label" t-value="'Inicio'"/>
+            <section class="head">
+                <h1 t-esc="section.name"/>
+                <p class="muted" t-if="section.subtitle" t-esc="section.subtitle"/>
+            </section>
+            <t t-if="offers">
+                <t t-foreach="offers" t-as="o"><t t-call="cristal_web_mayorista.offer_card"/></t>
+            </t>
+            <section class="empty" t-else="">
+                <p class="empty-title">Esta semana no hay combos cargados.</p>
+                <p class="muted">Preguntanos por WhatsApp: siempre hay alguna promo.</p>
+            </section>
+            <t t-call="cristal_web_mayorista.help_box"/>
+        </t>
+    </template>
+
+    <!-- ═══════════════════════ Producto ═══════════════════════ -->
+    <template id="page_product" name="CWM producto">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'product'"/>
+            <t t-set="back_label" t-value="section.name if section else 'Inicio'"/>
+            <div class="pdp" t-att-data-tmpl="p['id']">
+                <div class="pdp-img"><img t-att-src="p['img']" t-att-alt="p['name']"/></div>
+                <div class="pdp-info">
+                    <h1 t-esc="p['name']"/>
+                    <p class="muted" t-if="p['description']" t-esc="p['description']"/>
+                    <div class="pdp-price">
+                        <span class="pdp-amount" id="pdp-amount" t-esc="p['variant_list'][0]['price_txt'] if p['variant_list'] else p['price_txt']"/>
+                        <span class="pdp-unit"><t t-esc="'el bidón' if p['is_bidon20'] else 'cada uno'"/></span>
+                    </div>
+                    <p class="pdp-tier" id="pdp-tier"></p>
+
+                    <section class="pdp-block" t-if="len(p['variant_list']) &gt; 1">
+                        <h2>Elegí una opción</h2>
+                        <div class="chips chips-big" id="variants">
+                            <t t-foreach="p['variant_list']" t-as="v">
+                                <button type="button" class="chip" t-att-data-pid="v['id']" t-att-data-price="v['price_txt']"
+                                        t-att-data-tier="('Llevando %s o más: %s cada uno.' % (v['tier']['qty'], v['tier']['txt'])) if v['tier'] else ''"
+                                        t-att-aria-pressed="'true' if v_first and v['available'] else 'false'"
+                                        t-att-disabled="None if v['available'] else 'disabled'">
+                                    <svg class="ico ico-check"><use href="#i-check"/></svg><t t-esc="v['label']"/><small t-if="not v['available']"> · sin stock</small>
+                                </button>
+                            </t>
+                        </div>
+                    </section>
+                    <t t-else="">
+                        <span hidden="hidden" id="variants">
+                            <t t-foreach="p['variant_list']" t-as="v">
+                                <button type="button" class="chip" t-att-data-pid="v['id']" t-att-data-price="v['price_txt']" aria-pressed="true"
+                                        t-att-data-tier="('Llevando %s o más: %s cada uno.' % (v['tier']['qty'], v['tier']['txt'])) if v['tier'] else ''"
+                                        t-att-disabled="None if v['available'] else 'disabled'"/>
+                            </t>
+                        </span>
+                    </t>
+
+                    <section class="pdp-block" t-if="any(v['available'] for v in p['variant_list'])">
+                        <h2><t t-esc="'¿Cuántos bidones?' if p['is_bidon20'] else '¿Cuántos?'"/></h2>
+                        <div class="stepper stepper-big" id="pdp-qty">
+                            <button type="button" data-step="-1" aria-label="Uno menos">−</button>
+                            <input type="number" inputmode="numeric" min="1" max="999" value="1" aria-label="Cantidad"/>
+                            <button type="button" data-step="1" aria-label="Uno más">+</button>
+                        </div>
+                        <button type="button" class="btn btn-primary btn-block btn-lg" id="pdp-add">Agregar al pedido</button>
+                        <p class="pdp-incart" id="pdp-incart" hidden="hidden"></p>
+                    </section>
+                    <section class="pdp-block" t-else="">
+                        <p class="nostock nostock-big">Sin stock por ahora.</p>
+                        <a class="btn btn-wa btn-block" t-att-href="wa_url('Hola, ¿cuándo vuelve a entrar ' + p['name'] + '?')" target="_blank" rel="noopener">
+                            <svg class="ico"><use href="#i-wa"/></svg>Avisame cuando vuelva</a>
+                    </section>
+
+                    <section class="note-box" t-if="p['is_bidon20']">
+                        <p class="note-title">Recambio de bidones</p>
+                        <p>Si nos devolvés el bidón vacío con tapa, no se cobra. Si no, el bidón nuevo sale <t t-esc="p['bidon_price']"/>.</p>
+                    </section>
+                </div>
+            </div>
+        </t>
+    </template>
+
+    <!-- ═══════════════════════ Mi pedido ═══════════════════════ -->
+    <template id="page_cart" name="CWM mi pedido">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'cart'"/>
+            <t t-set="hide_bar" t-value="True"/>
+            <t t-set="back_label" t-value="'Seguir comprando'"/>
+            <section class="head">
+                <h1>Mi pedido</h1>
+                <p class="muted">Revisá las cantidades. Podés cambiarlas acá.</p>
+            </section>
+            <div id="cart-root"></div>
+            <div class="cta" id="cart-cta" hidden="hidden">
+                <a class="btn btn-primary btn-block btn-lg" href="/confirmar">Seguir ›</a>
+            </div>
+        </t>
+    </template>
+
+    <!-- ═══════════════════════ Confirmar ═══════════════════════ -->
+    <template id="page_confirm" name="CWM confirmar">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'confirm'"/>
+            <t t-set="hide_bar" t-value="True"/>
+            <t t-set="back_label" t-value="'Mi pedido'"/>
+            <section class="head">
+                <p class="kicker">Último paso</p>
+                <h1>Confirmar pedido</h1>
+            </section>
+            <form id="confirm" class="form" novalidate="novalidate" autocomplete="on"
+                  t-att-data-verified="'1' if cwm_partner else '0'">
+                <section class="form-block">
+                    <h2>1. Tus datos</h2>
+                    <label for="f-phone">Tu celular</label>
+                    <input id="f-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="Ej: 358 412 3456" t-att-value="prefill['phone']"/>
+                    <p class="field-err" data-err="phone"></p>
+                    <p class="ok-box" id="phone-ok" hidden="hidden"><b>Te reconocimos.</b> El pedido queda a tu nombre.</p>
+                    <label for="f-name">Nombre y apellido</label>
+                    <input id="f-name" name="name" type="text" autocomplete="name" placeholder="Ej: Marta Gómez" t-att-value="prefill['name']"/>
+                    <p class="field-err" data-err="name"></p>
+                    <label for="f-email">Tu email</label>
+                    <input id="f-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="Ej: marta@gmail.com" t-att-value="prefill['email']"/>
+                    <p class="field-help">Ahí te mandamos la factura.</p>
+                    <p class="field-err" data-err="email"></p>
+                </section>
+
+                <section class="form-block">
+                    <h2>2. ¿Cómo lo recibís?</h2>
+                    <div class="options" id="mode">
+                        <button type="button" class="option" data-mode="envio" aria-pressed="true">
+                            <span class="radio"></span>
+                            <span class="option-text"><span class="option-title">Envío</span>
+                                <span class="option-line" id="mode-envio-line">A tu domicilio o con el camión de la ruta.</span></span>
+                        </button>
+                        <button type="button" class="option" data-mode="retiro" aria-pressed="false">
+                            <span class="radio"></span>
+                            <span class="option-text"><span class="option-title">Retiro en el local</span>
+                                <span class="option-line">San Martín 2350, Río Cuarto. Te avisamos por WhatsApp cuando está listo. Sin mínimo.</span>
+                                <span class="option-price">Sin costo</span></span>
+                        </button>
+                    </div>
+                    <div id="envio-fields">
+                        <label for="f-city">Localidad</label>
+                        <input id="f-city" name="city" type="text" list="towns" autocomplete="address-level2" placeholder="Ej: Río Cuarto" t-att-value="prefill['city']"/>
+                        <datalist id="towns"><t t-foreach="towns" t-as="tw"><option t-att-value="tw"/></t></datalist>
+                        <p class="field-err" data-err="city"></p>
+                        <p class="info-box" id="city-info" hidden="hidden"></p>
+                        <label for="f-street">Dirección de entrega</label>
+                        <input id="f-street" name="street" type="text" autocomplete="street-address" placeholder="Calle y número" t-att-value="prefill['street']"/>
+                        <p class="field-err" data-err="street"></p>
+                    </div>
+                </section>
+
+                <section class="form-block">
+                    <h2>3. ¿Cómo pagás?</h2>
+                    <div class="seg" id="pay">
+                        <button type="button" data-pay="efectivo" aria-pressed="false">Efectivo</button>
+                        <button type="button" data-pay="transferencia" aria-pressed="false">Transferencia</button>
+                    </div>
+                    <p class="info-box" id="pay-transf" hidden="hidden">Alias para transferir: <b>crilimp</b>. Mandanos el comprobante por WhatsApp.</p>
+                    <p class="info-box" id="pay-cash" hidden="hidden">Pagás en efectivo cuando lo recibís o al retirarlo.</p>
+                    <p class="field-err" data-err="payment"></p>
+                </section>
+
+                <section class="form-block">
+                    <label for="f-note">¿Algo más que tengamos que saber? <small class="muted">(opcional)</small></label>
+                    <textarea id="f-note" name="note" rows="2" placeholder="Ej: tocar timbre, horario"></textarea>
+                </section>
+
+                <section class="summary" id="summary"><p class="muted">Calculando el total…</p></section>
+                <p class="alert" id="place-msg" hidden="hidden"></p>
+                <div class="cta">
+                    <button type="submit" class="btn btn-primary btn-block btn-lg" id="place">Hacer el pedido</button>
+                    <p class="cta-note">Te mandamos la confirmación por WhatsApp.</p>
+                </div>
+            </form>
+        </t>
+    </template>
+
+    <!-- ═══════════════════════ Listo ═══════════════════════ -->
+    <template id="page_done" name="CWM listo">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'done'"/>
+            <t t-set="hide_bar" t-value="True"/>
+            <section class="done">
+                <div class="done-ico"><svg><use href="#i-check"/></svg></div>
+                <h1>¡Listo, <t t-esc="first or 'gracias'"/>!</h1>
+                <p class="done-sub" t-if="confirmed">Tu pedido <b t-esc="od['name']"/> quedó confirmado.</p>
+                <p class="done-sub" t-else="">Recibimos tu pedido <b t-esc="od['name']"/>. En un rato te escribimos por WhatsApp para terminar de confirmarlo.</p>
+                <p class="done-total">Total <b t-esc="od['total_txt']"/></p>
+            </section>
+            <section class="steps">
+                <h2>¿Qué pasa ahora?</h2>
+                <ol>
+                    <li>Te llega la confirmación por WhatsApp.</li>
+                    <t t-if="pickup">
+                        <li>Lo preparamos en el día y te avisamos la hora en que está listo.</li>
+                        <li>Pasás por San Martín 2350 con tus bidones vacíos con tapa.</li>
+                    </t>
+                    <t t-else="">
+                        <li>Lo preparamos y te avisamos el día de entrega.</li>
+                        <li>Lo recibís y entregás los bidones vacíos con tapa, si tenés.</li>
+                    </t>
+                </ol>
+            </section>
+            <section class="done-list">
+                <h2>Lo que pediste</h2>
+                <ul><t t-foreach="od['items']" t-as="it"><li t-esc="it"/></t></ul>
+            </section>
+            <div class="stack">
+                <a class="btn btn-primary btn-block btn-lg" href="/">Volver al inicio</a>
+                <a class="btn btn-wa btn-block" t-att-href="wa_url('Hola, hice el pedido ' + od['name'] + ' en la web')" target="_blank" rel="noopener">
+                    <svg class="ico"><use href="#i-wa"/></svg>Hablar por WhatsApp</a>
+            </div>
+        </t>
+    </template>
+
+    <!-- ═══════════════════════ Mis pedidos ═══════════════════════ -->
+    <template id="page_orders" name="CWM mis pedidos">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'orders'"/>
+            <t t-set="back_label" t-value="'Inicio'"/>
+            <section class="head">
+                <h1>Mis pedidos</h1>
+                <p class="muted">Tocá «Pedir lo mismo» y lo cargamos en tu pedido.</p>
+            </section>
+            <t t-if="orders">
+                <t t-foreach="orders" t-as="o">
+                    <section class="order">
+                        <div class="order-top">
+                            <span class="order-date" t-esc="o['date']"/>
+                            <span class="order-state" t-esc="o['state']"/>
+                        </div>
+                        <p class="order-items"><t t-esc="', '.join(o['items'][:4])"/><t t-if="len(o['items']) &gt; 4"> y <t t-esc="len(o['items']) - 4"/> más</t></p>
+                        <div class="order-foot">
+                            <span class="order-total" t-esc="o['total_txt']"/>
+                            <button type="button" class="btn btn-primary" t-att-data-repeat="o['id']">
+                                <svg class="ico"><use href="#i-repeat"/></svg>Pedir lo mismo</button>
+                        </div>
+                    </section>
+                </t>
+            </t>
+            <section class="empty" t-else="">
+                <p class="empty-title">Todavía no tenés pedidos.</p>
+                <a class="btn btn-primary btn-block" href="/">Ver productos</a>
+            </section>
+            <footer class="foot"><p><a href="/salir">No soy yo / salir</a></p></footer>
+        </t>
+    </template>
+
+    <!-- ═══════════════════════ Entrar ═══════════════════════ -->
+    <template id="page_login" name="CWM entrar">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'login'"/>
+            <t t-set="back_label" t-value="'Inicio'"/>
+            <section class="head">
+                <h1>Entrá sin contraseña</h1>
+                <p class="muted" t-if="reason == 'vencido'">Ese link ya venció. Pedinos uno nuevo, es un segundo.</p>
+                <p class="muted" t-elif="reason == 'pedidos'">Para ver tus pedidos y repetirlos, entrá con tu link personal.</p>
+                <p class="muted" t-else="">Para comprar no hace falta entrar: elegí tus productos y al final te pedimos el celular.</p>
+            </section>
+            <section class="login-box">
+                <p class="login-title">Pedí tu link personal por WhatsApp</p>
+                <p>Te lo mandamos al toque. Con ese link ves tus pedidos y repetís el último con un toque.</p>
+                <a class="btn btn-wa btn-block btn-lg" t-att-href="wa_url('Hola, quiero mi link para entrar a la web')" target="_blank" rel="noopener">
+                    <svg class="ico"><use href="#i-wa"/></svg>Pedir mi link</a>
+            </section>
+            <div class="stack"><a class="btn btn-outline btn-block" href="/">Ver productos</a></div>
+        </t>
+    </template>
+</odoo>

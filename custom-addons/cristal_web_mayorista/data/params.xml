@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Sitio donde vive la tienda nueva (16 = Cristal Mayorista). -->
+    <record id="param_website_id" model="ir.config_parameter">
+        <field name="key">cristal_web_mayorista.website_id</field>
+        <field name="value">16</field>
+    </record>
+    <!-- Número de WhatsApp de ventas mayoristas (solo dígitos, con 549). -->
+    <record id="param_whatsapp" model="ir.config_parameter">
+        <field name="key">cristal_web_mayorista.whatsapp</field>
+        <field name="value">5493586091684</field>
+    </record>
+    <!-- Categorías que nunca se muestran (Materias Primas). -->
+    <record id="param_exclude_categ" model="ir.config_parameter">
+        <field name="key">cristal_web_mayorista.exclude_categ_ids</field>
+        <field name="value">48</field>
+    </record>
+    <!-- Aviso por WhatsApp (plantilla "Novedad de pedido") al hacer el pedido. -->
+    <record id="param_aviso_whatsapp" model="ir.config_parameter">
+        <field name="key">cristal_web_mayorista.aviso_whatsapp</field>
+        <field name="value">1</field>
+    </record>
+    <!-- Claudio puede mandar el link personal de la web (apagado hasta el lanzamiento). -->
+    <record id="param_claudio_link" model="ir.config_parameter">
+        <field name="key">cristal_web_mayorista.claudio_link</field>
+        <field name="value">0</field>
+    </record>
+</odoo>

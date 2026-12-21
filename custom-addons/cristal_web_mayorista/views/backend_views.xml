@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="cwm_seccion_list" model="ir.ui.view">
+        <field name="name">cristal.web.seccion.list</field>
+        <field name="model">cristal.web.seccion</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="slug"/>
+                <field name="kind"/>
+                <field name="icon"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="cwm_seccion_form" model="ir.ui.view">
+        <field name="name">cristal.web.seccion.form</field>
+        <field name="model">cristal.web.seccion</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="slug"/>
+                            <field name="subtitle"/>
+                            <field name="kind"/>
+                        </group>
+                        <group>
+                            <field name="icon"/>
+                            <field name="tint"/>
+                            <field name="sequence"/>
+                            <field name="active"/>
+                        </group>
+                    </group>
+                    <group invisible="kind != 'categorias'">
+                        <field name="categ_ids" widget="many2many_tags"/>
+                        <field name="template_ids" widget="many2many_tags"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="cwm_seccion_action" model="ir.actions.act_window">
+        <field name="name">Secciones de la web mayorista</field>
+        <field name="res_model">cristal.web.seccion</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'active_test': False}</field>
+    </record>
+
+    <record id="cwm_carrito_list" model="ir.ui.view">
+        <field name="name">cristal.web.carrito.list</field>
+        <field name="model">cristal.web.carrito</field>
+        <field name="arch" type="xml">
+            <list create="false">
+                <field name="write_date" string="Última vez"/>
+                <field name="partner_id"/>
+                <field name="item_count"/>
+                <field name="amount"/>
+                <field name="state"/>
+                <field name="order_id"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="cwm_carrito_action" model="ir.actions.act_window">
+        <field name="name">Carritos de la web mayorista</field>
+        <field name="res_model">cristal.web.carrito</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="cwm_menu_root" name="Web Cristal Mayorista"
+              parent="website.menu_website_global_configuration" sequence="90"
+              groups="sales_team.group_sale_manager"/>
+    <menuitem id="cwm_menu_secciones" name="Secciones" parent="cwm_menu_root"
+              action="cwm_seccion_action" sequence="10"/>
+    <menuitem id="cwm_menu_carritos" name="Carritos" parent="cwm_menu_root"
+              action="cwm_carrito_action" sequence="20"/>
+
+    <record id="cwm_partner_form_link" model="ir.ui.view">
+        <field name="name">res.partner.form.cwm.link</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <div name="button_box" position="inside">
+                <button name="action_cristal_web_link" type="object" class="oe_stat_button"
+                        icon="fa-shopping-basket" groups="sales_team.group_sale_salesman">
+                    <div class="o_stat_info"><span class="o_stat_text">Link web</span></div>
+                </button>
+            </div>
+        </field>
+    </record>
+</odoo>

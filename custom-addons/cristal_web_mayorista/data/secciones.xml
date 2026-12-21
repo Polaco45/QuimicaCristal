@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="sec_bidones" model="cristal.web.seccion">
+        <field name="name">Bidones de 20 L</field><field name="slug">bidones</field>
+        <field name="subtitle">Lo que fabricamos, con recambio de bidón</field>
+        <field name="sequence">1</field><field name="kind">bidones</field>
+        <field name="icon">bidon</field><field name="tint">#E3EEFD</field>
+    </record>
+    <record id="sec_ofertas" model="cristal.web.seccion">
+        <field name="name">Combos y ofertas</field><field name="slug">ofertas</field>
+        <field name="subtitle">Promos de esta semana</field>
+        <field name="sequence">2</field><field name="kind">ofertas</field>
+        <field name="icon">trio</field><field name="tint">#FFF1DD</field>
+    </record>
+    <record id="sec_lavanderia" model="cristal.web.seccion">
+        <field name="name">Lavandería</field><field name="slug">lavanderia</field>
+        <field name="subtitle">Jabones, suavizantes y perfumes para ropa</field>
+        <field name="sequence">10</field><field name="icon">ropa</field><field name="tint">#EAF3FF</field>
+        <field name="categ_ids" eval="[(6, 0, [21])]"/>
+    </record>
+    <record id="sec_cocina" model="cristal.web.seccion">
+        <field name="name">Cocina</field><field name="slug">cocina</field>
+        <field name="subtitle">Detergentes y desengrasantes</field>
+        <field name="sequence">20</field><field name="icon">botella</field><field name="tint">#EAF7EE</field>
+        <field name="categ_ids" eval="[(6, 0, [34, 9])]"/>
+    </record>
+    <record id="sec_pisos" model="cristal.web.seccion">
+        <field name="name">Pisos y baño</field><field name="slug">pisos-y-bano</field>
+        <field name="subtitle">Limpiadores, lavandina, cloro y ceras</field>
+        <field name="sequence">30</field><field name="icon">bidon</field><field name="tint">#F1ECFB</field>
+        <field name="categ_ids" eval="[(6, 0, [16, 12, 50, 32, 11, 51])]"/>
+    </record>
+    <record id="sec_manos" model="cristal.web.seccion">
+        <field name="name">Higiene personal</field><field name="slug">higiene</field>
+        <field name="subtitle">Jabón de manos y hotelería</field>
+        <field name="sequence">40</field><field name="icon">manos</field><field name="tint">#FDEEF0</field>
+        <field name="categ_ids" eval="[(6, 0, [15, 7])]"/>
+    </record>
+    <record id="sec_aromas" model="cristal.web.seccion">
+        <field name="name">Aromas y auto</field><field name="slug">aromas</field>
+        <field name="subtitle">Aromatizantes, difusores y línea automotor</field>
+        <field name="sequence">50</field><field name="icon">aerosol</field><field name="tint">#FFF4E0</field>
+        <field name="categ_ids" eval="[(6, 0, [22, 10, 23])]"/>
+    </record>
+    <record id="sec_papel" model="cristal.web.seccion">
+        <field name="name">Papel y bolsas</field><field name="slug">papel</field>
+        <field name="subtitle">Papel higiénico, rollos de cocina y bolsas</field>
+        <field name="sequence">60</field><field name="icon">rollo</field><field name="tint">#F3F1EC</field>
+        <field name="categ_ids" eval="[(6, 0, [30, 27])]"/>
+    </record>
+    <record id="sec_accesorios" model="cristal.web.seccion">
+        <field name="name">Limpieza y accesorios</field><field name="slug">accesorios</field>
+        <field name="subtitle">Baldes, escobillones, trapos y mopas</field>
+        <field name="sequence">70</field><field name="icon">escoba</field><field name="tint">#EEF2F5</field>
+        <field name="categ_ids" eval="[(6, 0, [24, 20, 28, 31, 26, 36, 38, 8])]"/>
+    </record>
+    <record id="sec_piletas" model="cristal.web.seccion">
+        <field name="name">Piletas</field><field name="slug">piletas</field>
+        <field name="subtitle">Cloro, alguicida y clarificador</field>
+        <field name="sequence">80</field><field name="icon">pileta</field><field name="tint">#E3F6FA</field>
+        <field name="categ_ids" eval="[(6, 0, [18])]"/>
+    </record>
+</odoo>
