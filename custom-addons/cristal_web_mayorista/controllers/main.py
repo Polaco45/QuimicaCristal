@@ -77,6 +77,8 @@ class CristalWebMayorista(http.Controller):
         if partner and level == 'link':
             first = (partner.name or '').split(' ')[0].capitalize()
         sections = request.env['cristal.web.seccion'].sudo().search([])
+        if not shop._active_offers():
+            sections = sections.filtered(lambda s: s.kind != 'ofertas')
         wa = shop.whatsapp_number()
         values = {
             'json': json,
@@ -88,7 +90,7 @@ class CristalWebMayorista(http.Controller):
             'cwm_wa': shop.whatsapp_number(),
             'cwm_cart': cart_data,
             'cwm_sections': sections,
-            'cwm_version': '1.0.2',
+            'cwm_version': '1.0.3',
             'back': False,
             'title': 'Cristal Mayorista',
         }

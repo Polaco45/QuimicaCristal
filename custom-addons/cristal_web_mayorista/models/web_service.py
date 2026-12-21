@@ -240,8 +240,31 @@ class CristalWebShop(models.AbstractModel):
         if not prods and len(words) > 1:
             key = max(words, key=len)
             prods = Product.search(tdom + _word_domain(key), limit=200)
+        if not prods:
+            fixed = self._fix_words(words, tdom)
+            if fixed and fixed != words:
+                domain = list(tdom)
+                for w in fixed:
+                    domain += _word_domain(w)
+                prods = Product.search(domain, limit=200)
         tmpls = prods.mapped('product_tmpl_id')
         return tmpls.sorted(lambda t: (-(t.mayorista_priority or 0), t.name or ''))[:limit]
+
+    @api.model
+    def _fix_words(self, words, tdom):
+        """Corrige errores de tipeo con las palabras de los nombres del catálogo."""
+        import difflib
+        from odoo.addons.cristal_agent.services.tools.search_products import _norm
+        names = self.env['product.product'].sudo().search(tdom).mapped('product_tmpl_id.name')
+        vocab = sorted({w for n in names for w in _norm(n or '').split() if len(w) > 2})
+        out = []
+        for w in [_norm(x) for x in words]:
+            if w in vocab or len(w) < 4:
+                out.append(w)
+                continue
+            near = difflib.get_close_matches(w, vocab, n=1, cutoff=0.75)
+            out.append(near[0] if near else w)
+        return out
 
     @api.model
     def rank(self):
