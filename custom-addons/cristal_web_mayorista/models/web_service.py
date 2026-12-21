@@ -256,7 +256,7 @@ class CristalWebShop(models.AbstractModel):
         import difflib
         from odoo.addons.cristal_agent.services.tools.search_products import _norm
         names = self.env['product.product'].sudo().search(tdom).mapped('product_tmpl_id.name')
-        vocab = sorted({w for n in names for w in _norm(n or '').split() if len(w) > 2})
+        vocab = sorted({_norm(w) for n in names for w in (n or '').split() if len(_norm(w)) > 2})
         out = []
         for w in [_norm(x) for x in words]:
             if w in vocab or len(w) < 4:
