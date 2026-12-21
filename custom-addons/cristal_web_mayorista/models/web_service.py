@@ -23,7 +23,7 @@ _logger = logging.getLogger(__name__)
 
 MAYORISTA_PRICELIST = 'Lista Mayorista'
 PAYMENTS = {'efectivo': 'Efectivo', 'transferencia': 'Transferencia'}
-_RE_X20 = re.compile(r'\s*x\s*20\s*(?:l|lt|lts|litros?)\.?\s*', re.I)
+_RE_X20 = re.compile(r'\s*x\s*20\s*(?:litros?|lts|lt|l)\b\.?\s*', re.I)
 _RE_OFFER_PREFIX = re.compile(r'^\s*oferta\s+semanal\s+[\d/]+\s*:\s*', re.I)
 
 
@@ -243,30 +243,39 @@ class CristalWebShop(models.AbstractModel):
         return tmpls.sorted(lambda t: (-(t.mayorista_priority or 0), t.name or ''))[:limit]
 
     @api.model
-    def top_templates(self, limit=8):
-        """Lo más pedido por los mayoristas en los últimos 90 días (cache de 1 hora)."""
-        key = (self.env.cr.dbname, limit)
+    def rank(self):
+        """{template_id: $ vendido a mayoristas en 90 días} (cache de 1 hora)."""
+        key = self.env.cr.dbname
         hit = self._top_cache.get(key)
         if hit and hit[0] > time.time():
-            ids = hit[1]
-        else:
-            since = fields.Datetime.now() - timedelta(days=90)
-            Line = self.env['sale.order.line'].sudo()
-            groups = Line._read_group(
-                [('order_id.state', 'in', ('sale', 'done')),
-                 ('order_id.date_order', '>=', since),
-                 ('order_id.pricelist_id.name', '=', MAYORISTA_PRICELIST),
-                 ('product_id.product_tmpl_id.is_mayorista_catalog', '=', True)],
-                ['product_id'], ['product_uom_qty:sum'])
-            per_tmpl = {}
-            for product, qty in groups:
-                per_tmpl[product.product_tmpl_id.id] = per_tmpl.get(product.product_tmpl_id.id, 0) + (qty or 0)
-            ids = [t for t, _q in sorted(per_tmpl.items(), key=lambda x: -x[1])][:limit * 2]
-            self._top_cache[key] = (time.time() + 3600, ids)
+            return hit[1]
+        since = fields.Datetime.now() - timedelta(days=90)
+        Line = self.env['sale.order.line'].sudo()
+        groups = Line._read_group(
+            [('order_id.state', 'in', ('sale', 'done')),
+             ('order_id.date_order', '>=', since),
+             ('order_id.pricelist_id.name', '=', MAYORISTA_PRICELIST),
+             ('product_id.product_tmpl_id.is_mayorista_catalog', '=', True)],
+            ['product_id'], ['price_subtotal:sum'])
+        per_tmpl = {}
+        for product, amount in groups:
+            tid = product.product_tmpl_id.id
+            per_tmpl[tid] = per_tmpl.get(tid, 0) + (amount or 0)
+        self._top_cache[key] = (time.time() + 3600, per_tmpl)
+        return per_tmpl
+
+    @api.model
+    def by_rank(self, templates):
+        r = self.rank()
+        return templates.sorted(lambda t: (-r.get(t.id, 0), t.name or ''))
+
+    @api.model
+    def top_templates(self, limit=8):
+        """Lo más pedido por los mayoristas en los últimos 90 días."""
+        ids = [t for t, _a in sorted(self.rank().items(), key=lambda x: -x[1])][:limit * 3]
         tmpls = self.env['product.template'].sudo().search(
             self._catalog_domain() + [('id', 'in', ids)])
-        order = {tid: i for i, tid in enumerate(ids)}
-        return tmpls.sorted(lambda t: order.get(t.id, 99))[:limit]
+        return self.by_rank(tmpls)[:limit]
 
     # ───────────────────────── Ofertas ─────────────────────────
     @api.model
@@ -477,6 +486,7 @@ class CristalWebShop(models.AbstractModel):
             'missing_free': max(free_from - total, 0.0),
             'missing_free_txt': money(max(free_from - total, 0.0)),
             'ship_txt': money(ship), 'bidones': bidones,
+            'bidon_price_txt': money(self._config().bidon_price if self._config() else 3500),
         }
 
     # ───────────────────────── Entrega ─────────────────────────
@@ -803,7 +813,7 @@ class CristalWebShop(models.AbstractModel):
                 p = partner
                 if not p:
                     p = self.env['res.partner'].sudo().with_context(
-                        tracking_disable=True).create({'name': 'Vista previa web'})
+                        tracking_disable=True).create({'name': 'Vista previa web', 'email': 'vista-previa@cristalmayorista.com.ar'})
                 if city is not None and (city or '').strip() != (p.city or ''):
                     p.with_context(tracking_disable=True).write({'city': (city or '').strip()})
                 order, info = self._build(cart, p, delivery_mode, bidones_nuevos,
@@ -829,6 +839,46 @@ class CristalWebShop(models.AbstractModel):
 
     # ───────────────────────── Hacer el pedido ─────────────────────────
     @api.model
+    def _create_partner(self, name, digits, email, street, city):
+        """Alta de un mayorista nuevo desde la web: etiqueta Mayorista, Lista Mayorista
+        y equipo Cristal Mayorista (si el campo existe), como lo carga Claudio."""
+        Partner = self.env['res.partner'].sudo()
+        vals = {'name': name, 'is_company': False}
+        tag = self.env['res.partner.category'].sudo().search([('name', '=', 'Mayorista')], limit=1)
+        if tag:
+            vals['category_id'] = [(4, tag.id)]
+        pricelist = self._pricelist()
+        if pricelist:
+            vals['property_product_pricelist'] = pricelist.id
+        if 'team_id' in Partner._fields:
+            team = self.env['crm.team'].sudo().search([('name', '=', 'Cristal Mayorista')], limit=1)
+            if team:
+                vals['team_id'] = team.id
+        if 'agent_strategy_phase' in Partner._fields:
+            vals['agent_strategy_phase'] = 'phase_1_qualifying'
+        if digits:
+            vals['mobile'] = '+549' + digits
+        if email:
+            vals['email'] = email
+        if street:
+            vals['street'] = street
+        if city:
+            vals['city'] = city
+        try:
+            with self.env.cr.savepoint():
+                partner = Partner.create(vals)
+        except Exception:  # noqa: BLE001
+            _logger.exception("Web mayorista: no se pudo crear el cliente")
+            return Partner
+        if 'cristal.agent.memory' in self.env:
+            try:
+                with self.env.cr.savepoint():
+                    self.env['cristal.agent.memory'].sudo().get_or_create(partner)
+            except Exception:  # noqa: BLE001
+                _logger.exception("Web mayorista: memoria del cliente")
+        return partner
+
+    @api.model
     def _resolve_partner(self, partner, level, form):
         """Cliente del pedido: el de la sesión, el del celular o uno nuevo. Completa la
         ficha sin pisar datos buenos si la sesión no está verificada."""
@@ -846,13 +896,8 @@ class CristalWebShop(models.AbstractModel):
             partner = Auth.partner_from_phone(digits)
             level = 'phone' if partner else None
         if not partner:
-            tool = self._tool('create_partner')
-            res = tool._execute(self.env, name=name or f"Web {digits}", client_type='mayorista',
-                                mobile='+549' + digits if digits else None,
-                                email=email or None, street=street or None,
-                                city=city or None) if tool else {}
-            partner = self.env['res.partner'].sudo().browse(
-                int((res or {}).get('partner_id') or 0)).exists()
+            partner = self._create_partner(name or f"Web {digits}", digits, email,
+                                           street, city)
             if not partner:
                 raise ValueError("No pudimos registrar tus datos. Escribinos por WhatsApp.")
             created, level = True, 'link'

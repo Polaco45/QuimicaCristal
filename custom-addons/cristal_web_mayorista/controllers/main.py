@@ -88,7 +88,7 @@ class CristalWebMayorista(http.Controller):
             'cwm_wa': shop.whatsapp_number(),
             'cwm_cart': cart_data,
             'cwm_sections': sections,
-            'cwm_version': '1.0.0',
+            'cwm_version': '1.0.1',
             'back': False,
             'title': 'Cristal Mayorista',
         }
@@ -115,7 +115,7 @@ class CristalWebMayorista(http.Controller):
         self._check()
         shop = _shop()
         q = (q or '').strip()[:80]
-        cards = shop.cards(shop.search_templates(q)) if q else []
+        cards = shop.cards(shop.by_rank(shop.search_templates(q))) if q else []
         return self._render('page_search', q=q, cards=cards, back='/',
                             title=f'Buscar «{q}»' if q else 'Buscar')
 
@@ -131,7 +131,7 @@ class CristalWebMayorista(http.Controller):
             return self._render('page_offers', section=section, offers=shop.offers(),
                                 back='/', title=section.name)
         return self._render('page_section', section=section,
-                            cards=shop.cards(section.templates()), back='/',
+                            cards=shop.cards(shop.by_rank(section.templates())), back='/',
                             title=section.name)
 
     @http.route('/producto/<int:tmpl_id>', type='http', auth='public', website=True,

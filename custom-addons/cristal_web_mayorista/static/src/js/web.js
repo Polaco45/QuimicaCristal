@@ -64,7 +64,7 @@
     if (bar) {
       bar.hidden = !cart.count;
       var n = cart.count || 0;
-      $('#bar-left').textContent = 'Mi pedido · ' + n + (n === 1 ? ' producto' : ' productos');
+      $('#bar-left').textContent = 'Mi pedido (' + n + ')';
       $('#bar-right').textContent = (cart.total_txt || '$0') + ' ›';
       var hint = $('#bar-hint');
       if (cart.free_from && cart.total > 0) {
@@ -295,7 +295,7 @@
       var nv = bidNuevos();
       var n = cart.bidones;
       h += '<section class="qbox" id="bid"><p class="qbox-title">¿Tenés bidones vacíos para devolver?</p>' +
-        '<p>Tu pedido lleva ' + n + (n === 1 ? ' bidón' : ' bidones') + ' de 20 L. Los vacíos con tapa se canjean sin cargo; cada bidón nuevo tiene un costo.</p>' +
+        '<p>Tu pedido lleva ' + n + (n === 1 ? ' bidón' : ' bidones') + ' de 20 L. Los vacíos con tapa se canjean sin cargo; cada bidón nuevo sale ' + esc(cart.bidon_price_txt || '') + '.</p>' +
         '<div class="seg">' +
         '<button type="button" data-bid="all" aria-pressed="' + (nv === 0) + '">' + (n === 1 ? 'Sí, lo tengo' : 'Sí, los ' + n) + '</button>' +
         (n > 1 ? '<button type="button" data-bid="some" aria-pressed="' + (nv > 0 && nv < n) + '">Algunos</button>' : '') +

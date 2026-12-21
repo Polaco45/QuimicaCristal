@@ -281,3 +281,9 @@ p { margin: 0; }
 }
 .main:last-child { padding-right: 0; }
 @media (min-width: 1100px) { .main:last-child { padding-right: 32px; } }
+.app { overflow-x: clip; }
+@media (max-width: 639px) {
+  .top-me { display: flex; padding: 0 8px; }
+  .top-me span { display: none; }
+  .top-me .ico { width: 28px; height: 28px; }
+}
