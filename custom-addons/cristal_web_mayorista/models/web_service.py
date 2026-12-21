@@ -95,7 +95,8 @@ class CristalWebShop(models.AbstractModel):
     # ───────────────────────── Productos ─────────────────────────
     @api.model
     def clean_name(self, name):
-        name = _RE_X20.sub(' ', name or '').strip()
+        name = re.sub(r'^\s*\[[^\]]*\]\s*', '', name or '')
+        name = _RE_X20.sub(' ', name).strip()
         name = re.sub(r'\s{2,}', ' ', name)
         return name
 

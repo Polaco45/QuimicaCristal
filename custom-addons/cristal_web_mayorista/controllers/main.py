@@ -88,7 +88,7 @@ class CristalWebMayorista(http.Controller):
             'cwm_wa': shop.whatsapp_number(),
             'cwm_cart': cart_data,
             'cwm_sections': sections,
-            'cwm_version': '1.0.1',
+            'cwm_version': '1.0.2',
             'back': False,
             'title': 'Cristal Mayorista',
         }
@@ -336,7 +336,7 @@ class CristalWebMayorista(http.Controller):
                         request.env['cristal.web.auth'].sudo().session_value(p, lvl))
         if res.get('ok'):
             res['redirect'] = f"/listo/{res['order_id']}?t={res['token']}"
-            request.future_response.delete_cookie(CART_COOKIE)
+            request.future_response.set_cookie(CART_COOKIE, '', max_age=0, path='/')
         res.pop('partner_id', None)
         res.pop('level', None)
         res.pop('token', None)
