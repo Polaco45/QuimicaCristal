@@ -553,16 +553,18 @@ class CristalAgentClientDraft(models.Model):
                 return "mandó un archivo que no quedó registrado como comprobante"
         elif amounts:
             return "nombra un precio"
+        if kind == 'pedido':
+            # v1.109.7 — Joaco (21/12/2026): si algo no alcanza, lo decide él antes de
+            # mandar, aunque la respuesta sea una pregunta.
+            short = self._short_stock()
+            if short:
+                return "falta stock: " + short
         if kind == 'pedido' and not ask:
             if not self.order_id:
                 return "no se armó la cotización"
             if self.unmatched_text:
                 return "hay renglones sin identificar"
             note = (self.note or '').lower()
-            # v1.109.7 — Joaco (21/12/2026): si algo no alcanza, lo decide él antes de mandar.
-            short = self._short_stock()
-            if short:
-                return "falta stock: " + short
             for mark in ('nuevo para la cuenta', 'no reconocí', 'ojo:', 'primera vez',
                          'no pude', 'a mano', 'ya está confirmada',
                          'sin reemplazo directo', 'falta stock'):
@@ -600,6 +602,9 @@ class CristalAgentClientDraft(models.Model):
         note = (self.note or '').lower()
         if 'falta stock' in note:
             return "falta stock de algo sin reemplazo directo: lo decidís vos"
+        short = self._short_stock()
+        if short:
+            return "falta stock: " + short + " (lo decidís vos)"
         if self.unmatched_text:
             return "hay renglones sin identificar"
         if self.suggested_text:
