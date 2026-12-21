@@ -20,6 +20,15 @@ _logger = logging.getLogger(__name__)
 
 HOLD_TEXT = "Recibido! Lo reviso bien y te confirmo en un ratito."
 
+# v1.109.7 — Frases que le cuentan el stock al cliente (Joaco, 21/12/2026: no se dice).
+STOCK_TALK = re.compile(
+    r'\bstock\b|\bquedan?\s+(?:solo\s+|s[oó]lo\s+)?\d'
+    r'|\b(?:tengo|tenemos|hay)\s+(?:solo\s+|s[oó]lo\s+)?\d+\s+(?:cajas?|unidades|bidones|'
+    r'paquetes|packs?|bolsas|rollos|bobinas|pares)\b'
+    r'|\bno\s+(?:hay|tenemos|tengo|nos\s+queda)\s+(?:m[aá]s\s|stock|de\s+(?:ese|esa|esos|esas)\b)'
+    r'|\bnos\s+queda\s+(?:solo\s+|s[oó]lo\s+)?\d|reponiend|lo\s+repongo|reponer\s+stock'
+    r'|disponibilidad|sin\s+existencia|agotad|faltante', re.IGNORECASE)
+
 AUTO_RULES = (
     "\n\nMODO AUTÓNOMO (manda sobre cualquier regla anterior que diga otra cosa):\n"
     "- Tu respuesta SALE SOLA al cliente apenas la escribís: nadie la lee antes. Donde arriba "
@@ -48,10 +57,12 @@ AUTO_RULES = (
     "- «✏️ Corrijo mi mensaje anterior («…»): …» es que EDITÓ ese mensaje: vale el texto "
     "nuevo y reemplaza al viejo (si ya cargaste algo con el viejo, corregilo con dejar_en o "
     "sacar).\n"
-    "- STOCK: si de algo hay MENOS de lo que pide, nunca digas «te dejo X» como si estuviera: "
-    "decile cuántos hay y completá con el más parecido que tenga stock («quedan 2 ajedrez, te "
-    "completo con 2 repasadores toalla»), cargando las dos cosas. Si el cliente ya dijo «los "
-    "que tengas están bien», completá sin preguntar.\n"
+    "- STOCK (Joaco, 21/12, Paula de Fidesur): al cliente NUNCA le digas cuánto stock hay ni "
+    "nada del stock: ni «hay 2», «quedan», «no hay», «no tenemos», «lo estoy reponiendo» ni "
+    "«reviso la disponibilidad». Cargá lo que pide, tal cual. Si de algo no alcanza, eso lo "
+    "decide Joaco: dejalo en «nota» (qué falta, cuánto pide y la alternativa con stock si la "
+    "hay) y el sistema se lo consulta antes de mandar. Si pregunta si hay, decí que se lo "
+    "preparás y le confirmás la entrega.\n"
     "- «LOS COMUNES, SI NO, NO» = SÍ quiere los comunes (si no hay de los que pidió, que vayan "
     "los comunes). Ante una respuesta así, cargalos; nunca los saques.\n"
     "- PARA QUIÉN ES: si en la conversación dijo para qué empresa o sede es el pedido («te hago "
@@ -363,6 +374,12 @@ def check_verdict(env, config, draft, verdict, products, context):
         issues.append(('vacio', "hay que contestar y el borrador está vacío"))
     if verdict.get('responder'):
         issues += text_issues(text, context)
+        # v1.109.7 — Joaco (21/12/2026): al cliente no se le habla del stock (Paula de
+        # Fidesur: «hoy tengo 2 cajas, el resto lo estoy reponiendo»).
+        if STOCK_TALK.search(text or ''):
+            issues.append(('stock', "el mensaje le habla del stock al cliente: sacalo. Nunca "
+                                    "digas cuánto hay ni que falta o se repone; lo que no "
+                                    "alcanza va en «nota» para Joaco"))
     company = draft.client_id
     SO = env['sale.order'].sudo()
     # Un revendedor (etiqueta Mayorista) sí va al número de ventas: ahí lo atiende Claudio.
@@ -452,28 +469,10 @@ def check_verdict(env, config, draft, verdict, products, context):
                                             f"claridad y es otro producto, dejalo y preguntale "
                                             f"cuál de los dos quiere; si no, es el del historial"))
                 by_id.update({p.id: p for p, _q in alike[:5]})
-        # v1.108.3 — Sin stock no se carga igual «para respetar el historial» (Mónica de
-        # Gentile, 15/12/2026: jabón en pan Ala y franela naranja en 0). Se le pasan las
-        # alternativas con stock de la misma familia: carga la más parecida y se lo dice.
-        try:
-            have = cc.stock_by_product(env, product).get(product.id)
-        except Exception:  # noqa: BLE001
-            have = None
-        if have is not None and have < qty and getattr(product, 'is_storable', True):
-            alts = stock_alternatives(env, product, label, qty)
-            if alts:
-                rows = '; '.join(f"[{p.id}] {p.display_name[:60]} (hay {s:g})" for p, s in alts)
-                issues.append(('stock', f"[{product.id}] {product.display_name[:50]}: pide {qty:g} y "
-                                        f"hay {have:g}. Cargá el más parecido CON STOCK: {rows}; y "
-                                        f"decíselo en el mensaje en una línea («del Ala no hay, te "
-                                        f"mando el Seiseme»)"))
-                by_id.update({p.id: p for p, _s in alts})
-            elif 'stock' not in cc._norm(verdict.get('borrador') or '') and \
-                    'no hay' not in cc._norm(verdict.get('borrador') or '') and \
-                    'no tenemos' not in cc._norm(verdict.get('borrador') or ''):
-                issues.append(('stock', f"[{product.id}] {product.display_name[:50]}: pide {qty:g} "
-                                        f"y hay {have:g}, sin nada parecido con stock: decíselo "
-                                        f"en el mensaje"))
+        # v1.109.7 — Joaco (21/12/2026, Paula de Fidesur): el faltante no se le cuenta al
+        # cliente ni se cambia por otro desde acá. Se carga lo que pidió; el reemplazo
+        # directo lo hace _build_order y lo que igual no alcanza frena el envío solo
+        # (_auto_block → _short_stock) para que lo decida Joaco.
         if verdict.get('cliente_confirma'):
             continue
         if history:

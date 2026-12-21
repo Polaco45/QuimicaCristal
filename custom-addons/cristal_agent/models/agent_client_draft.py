@@ -559,12 +559,35 @@ class CristalAgentClientDraft(models.Model):
             if self.unmatched_text:
                 return "hay renglones sin identificar"
             note = (self.note or '').lower()
+            # v1.109.7 — Joaco (21/12/2026): si algo no alcanza, lo decide él antes de mandar.
+            short = self._short_stock()
+            if short:
+                return "falta stock: " + short
             for mark in ('nuevo para la cuenta', 'no reconocí', 'ojo:', 'primera vez',
                          'no pude', 'a mano', 'ya está confirmada',
-                         'sin reemplazo directo'):
+                         'sin reemplazo directo', 'falta stock'):
                 if mark in note:
                     return f"la cotización tiene un aviso («{mark}»)"
         return ''
+
+    def _short_stock(self):
+        """v1.109.7 — Lo que la cotización pide y el stock no alcanza («Guantes Nitrilo
+        Negro: pide 40, hay 2»), o '' si alcanza todo."""
+        self.ensure_one()
+        orders = (self.order_id | self.extra_order_ids).filtered(
+            lambda o: o.state in ('draft', 'sent'))
+        lines = orders.order_line.filtered(
+            lambda l: l.product_id and not l.display_type
+            and getattr(l.product_id, 'is_storable', False) and l.product_uom_qty > 0)
+        if not lines:
+            return ''
+        need = {}
+        for line in lines:
+            need[line.product_id] = need.get(line.product_id, 0.0) + line.product_uom_qty
+        stock = cc.stock_by_product(self.env, lines.product_id)
+        out = [f"{p.display_name[:40]}: pide {q:g}, hay {stock.get(p.id, 0.0):g}"
+               for p, q in need.items() if stock.get(p.id, 0.0) < q]
+        return '; '.join(out[:3])
 
     def _confirm_block(self, config, order):
         """v1.98 — Por qué esta cotización NO se confirma sola ('' = se confirma). Reglas
@@ -2793,6 +2816,13 @@ class CristalAgentClientDraft(models.Model):
                       (got.mapped('name'), d_st.note))
                 check("stock: lo que no tiene reemplazo queda y te lo pregunta a vos",
                       blem in got and 'decidí vos' in (d_st.note or ''), d_st.note)
+                # v1.109.7 — Lo que no alcanza no sale solo y al cliente no se le habla del stock.
+                check("stock: si algo no alcanza, el borrador espera a Joaco",
+                      'blem' in d_st._short_stock().lower(), d_st._short_stock())
+                check("stock: «hoy tengo 2 cajas, el resto lo estoy reponiendo» no sale",
+                      bool(ca.STOCK_TALK.search("Hoy tengo 2 cajas, el resto lo estoy reponiendo."))
+                      and not ca.STOCK_TALK.search("Perfecto Paula, te armo la cotización de 40 "
+                                                   "cajas a $ 15.150. No hay problema."))
 
                 # 2e) v1.91 — Un bloque con el nombre de una persona no es una sede: va en el
                 # mismo pedido, debajo de un título (B58: «Fede», «para Lety»).
