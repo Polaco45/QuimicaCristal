@@ -55,6 +55,9 @@ Ninguna automatización ejecuta esto por su cuenta; como mucho propone y espera 
   «cobrar ya» (campo `x_cobrar_ya` de `account.move`). (Sergio, 2/12/2026)
 - **Los clientes excluidos a mano** con `cobranza_exclude` («Excluir de cobranza automática» en la
   ficha) **se respetan** siempre. (Sergio, 2/12/2026)
+- **Toda factura fiscal que se le manda a un cliente lleva letra, CAE y QR.** El estado de cuenta con
+  comprobantes arma cada factura con `_get_name_invoice_report()`, nunca llamando directo a
+  `account.report_invoice_document` (sale sin CAE ni QR). (Sergio, 22/12/2026, caso La Barranca)
 
 ## 4. Conciliación
 

@@ -164,8 +164,18 @@
                 <t t-call="cristal_cobranza.report_estado_cuenta_page"/>
                 <!-- Cada factura vencida embebida como página propia -->
                 <t t-foreach="snap['vencidas']" t-as="inv">
-                    <t t-call="account.report_invoice_document">
+                    <!-- Mismo criterio que account.report_invoice: cada factura sale con
+                         SU formato. Las fiscales (l10n_ar) van con letra, CAE y QR; llamar
+                         siempre al genérico las mandaba sin CAE ni QR. -->
+                    <t t-set="inv_lang" t-value="inv.partner_id.lang or o.lang or 'es_AR'"/>
+                    <t t-if="inv._get_name_invoice_report() == 'l10n_ar.report_invoice_document'"
+                       t-call="l10n_ar.report_invoice_document" t-lang="inv_lang">
                         <t t-set="o" t-value="inv"/>
+                        <t t-set="lang" t-value="inv_lang"/>
+                    </t>
+                    <t t-else="" t-call="account.report_invoice_document" t-lang="inv_lang">
+                        <t t-set="o" t-value="inv"/>
+                        <t t-set="lang" t-value="inv_lang"/>
                     </t>
                 </t>
             </t>
