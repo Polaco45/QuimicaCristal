@@ -36,6 +36,22 @@ _logger = logging.getLogger(__name__)
 COUNTRY_AR = 10
 STATE_CORDOBA = 558
 PRICELIST_LE2 = 33
+
+
+def _lista_empresa(partner):
+    """Lista a escribir en una empresa que ya existe, o None si no se toca.
+
+    Sergio, 22/12/2026: L.E 2 queda solo para grandes clientes (cada uno con su
+    canasta) y la revisión mensual del control de precios baja a L.E 1 a las
+    que no llegan al mínimo. Si la empresa ya tiene una lista de empresa
+    (L.E 1, L.E 2 o su canasta), se respeta: antes se le volvía a poner L.E 2
+    y se pisaba esa decisión. Las que vienen con lista de consumidor pasan a
+    L.E 2 como siempre.
+    """
+    actual = partner.commercial_partner_id.property_product_pricelist
+    if actual and (actual.name or '').strip().upper().startswith('L.E'):
+        return None
+    return PRICELIST_LE2
 STAGE_CALIFICADO = 14
 TEAM_VENTAS = 1
 USER_JOACO = 18
@@ -367,10 +383,11 @@ class CompleteInstitutionalQualification(AgentTool):
                 # Actualizar solo campos vacíos para no pisar datos buenos
                 update_vals = {
                     'category_id': _cat_ids(),
-                    # Pricelist L.E 2 SIEMPRE en institucional, aunque la
-                    # empresa ya tuviera otra cargada (regla del brief).
-                    'property_product_pricelist': PRICELIST_LE2,
                 }
+                # L.E 2 en institucional, salvo que ya tenga una lista de
+                # empresa definida (L.E 1 o su canasta): esa se respeta.
+                if _lista_empresa(company):
+                    update_vals['property_product_pricelist'] = PRICELIST_LE2
                 for k in ('street', 'city'):
                     if not company[k]:
                         update_vals[k] = company_vals[k]
@@ -478,8 +495,9 @@ class CompleteInstitutionalQualification(AgentTool):
                 if company:
                     update_vals = {
                         'category_id': _cat_ids(),
-                        'property_product_pricelist': PRICELIST_LE2,
                     }
+                    if _lista_empresa(company):
+                        update_vals['property_product_pricelist'] = PRICELIST_LE2
                     for k in ('street', 'city'):
                         if not company[k]:
                             update_vals[k] = company_vals[k]
@@ -549,7 +567,7 @@ class CompleteInstitutionalQualification(AgentTool):
                 # company_name vacío o igual al contact_name: realmente no hay
                 # empresa que crear (ej: monotributista que se llama igual).
                 # Usamos al partner original como is_company=True (vendedor independiente).
-                original.write({
+                original_vals = {
                     'name': contact_name,
                     'function': rol,
                     'street': street,
@@ -557,9 +575,11 @@ class CompleteInstitutionalQualification(AgentTool):
                     'email': email,
                     'state_id': original.state_id.id or STATE_CORDOBA,
                     'country_id': original.country_id.id or COUNTRY_AR,
-                    'property_product_pricelist': PRICELIST_LE2,
                     'category_id': _cat_ids(),
-                })
+                }
+                if _lista_empresa(original):
+                    original_vals['property_product_pricelist'] = PRICELIST_LE2
+                original.write(original_vals)
                 partner_for_lead = original
                 contact = original
                 company = None

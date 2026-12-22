@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Página pública donde el cliente firma el retiro desde su celular (link del QR o de WhatsApp). -->
+    <template id="retiro_sign_page" name="Cristal: firma de retiro">
+        &lt;!DOCTYPE html&gt;
+        <html lang="es">
+        <head>
+            <meta charset="utf-8"/>
+            <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
+            <meta name="robots" content="noindex, nofollow"/>
+            <title>Firmá tu retiro — Química Cristal</title>
+            <style>
+                * { box-sizing: border-box; }
+                body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: #f2f5f8; color: #1d2733; }
+                .wrap { max-width: 520px; margin: 0 auto; padding: 16px; }
+                .card { background: #fff; border-radius: 14px; padding: 18px; box-shadow: 0 1px 4px rgba(0,0,0,.08); margin-bottom: 14px; }
+                .logo { text-align: center; margin: 6px 0 14px; }
+                .logo img { max-height: 54px; max-width: 70%; }
+                h1 { font-size: 22px; margin: 0 0 4px; }
+                .muted { color: #66707c; font-size: 14px; }
+                table { width: 100%; border-collapse: collapse; font-size: 15px; margin-top: 10px; }
+                td { padding: 6px 0; border-bottom: 1px solid #eef1f4; vertical-align: top; }
+                td.q { width: 44px; color: #66707c; }
+                td.t { text-align: right; white-space: nowrap; padding-left: 8px; }
+                .total { display: flex; justify-content: space-between; font-weight: 700; font-size: 19px; margin-top: 10px; }
+                .who { font-size: 16px; line-height: 1.5; }
+                .decl { font-size: 15px; line-height: 1.45; background: #f7f9fb; border-radius: 10px; padding: 12px; margin: 0 0 12px; }
+                .pad { position: relative; border: 2px dashed #b9c3cf; border-radius: 12px; background: #fff; height: 220px; touch-action: none; }
+                .pad canvas { width: 100%; height: 100%; display: block; border-radius: 12px; }
+                .pad .hint { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; color: #a3adb8; pointer-events: none; font-size: 15px; }
+                .pad .line { position: absolute; left: 24px; right: 24px; bottom: 30px; border-bottom: 1px solid #d3dae2; pointer-events: none; }
+                .btns { display: flex; gap: 10px; margin-top: 12px; }
+                button { font-size: 17px; border: 0; border-radius: 10px; padding: 14px 16px; cursor: pointer; }
+                .clear { background: #e7ecf1; color: #34414f; flex: 0 0 auto; }
+                .ok { background: #0b7a3e; color: #fff; flex: 1; font-weight: 700; }
+                .ok[disabled] { background: #9cc7ae; }
+                .err { color: #b3261e; font-size: 15px; margin-top: 10px; min-height: 1em; }
+                .done { text-align: center; padding: 30px 18px; }
+                .done .tick { font-size: 64px; color: #0b7a3e; line-height: 1; }
+                .done a { display: inline-block; margin-top: 14px; color: #0b5cad; }
+            </style>
+        </head>
+        <body>
+        <div class="wrap">
+            <div class="logo"><img t-attf-src="/logo?company={{ company.id }}" alt="Química Cristal"/></div>
+
+            <t t-if="status == 'invalid'">
+                <div class="card done"><h1>Link no válido</h1>
+                    <p class="muted">Este link no existe o fue anulado. Pedile uno nuevo a la caja.</p></div>
+            </t>
+            <t t-elif="status == 'expired'">
+                <div class="card done"><h1>El link venció</h1>
+                    <p class="muted">Pedile uno nuevo a la caja de Química Cristal.</p></div>
+            </t>
+            <t t-elif="status == 'signed'">
+                <div class="card done"><div class="tick">✓</div>
+                    <h1>Retiro firmado</h1>
+                    <p class="muted">Firmado por <t t-out="rec.person_name"/>. ¡Gracias!</p>
+                    <a t-attf-href="/retiro/{{ token }}/comprobante">Ver comprobante</a></div>
+            </t>
+            <t t-else="">
+                <div id="form">
+                    <div class="card">
+                        <h1>Firmá tu retiro</h1>
+                        <div class="muted">Química Cristal — retiro a cuenta corriente</div>
+                        <table>
+                            <t t-foreach="lines" t-as="l">
+                                <tr>
+                                    <td class="q"><t t-out="('%g' % l.get('qty', 0))"/> ×</td>
+                                    <td><t t-out="l.get('name')"/></td>
+                                    <td class="t" t-out="l.get('total_str') or ''"/>
+                                </tr>
+                            </t>
+                        </table>
+                        <div class="total"><span>Total</span><span t-out="amount"/></div>
+                    </div>
+                    <div class="card">
+                        <div class="who">
+                            <div><b>Cuenta corriente de:</b> <t t-out="empresa"/></div>
+                            <div><b>Retira:</b> <t t-out="rec.person_name"/></div>
+                            <div t-if="rec.person_dni"><b>DNI:</b> <t t-out="rec.person_dni"/></div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <p class="decl">Yo, <b t-out="rec.person_name"/><t t-if="rec.person_dni">, DNI <b t-out="rec.person_dni"/></t>,
+                            confirmo que retiro la mercadería detallada por <b t-out="amount"/>, a cargo de la cuenta corriente de
+                            <b t-out="empresa"/></p>
+                        <div class="pad" id="pad">
+                            <canvas id="canvas"></canvas>
+                            <div class="line"></div>
+                            <div class="hint" id="hint">Firmá acá con el dedo</div>
+                        </div>
+                        <div class="btns">
+                            <button type="button" class="clear" id="clear">Borrar</button>
+                            <button type="button" class="ok" id="ok" disabled="disabled">Confirmar retiro</button>
+                        </div>
+                        <div class="err" id="err"></div>
+                    </div>
+                </div>
+                <div id="done" class="card done" style="display:none">
+                    <div class="tick">✓</div>
+                    <h1>¡Gracias, <t t-out="(rec.person_name or '').split(' ')[0]"/>!</h1>
+                    <p class="muted">Tu retiro quedó registrado. Ya podés cerrar esta página.</p>
+                    <a t-attf-href="/retiro/{{ token }}/comprobante">Ver comprobante</a>
+                </div>
+                <div id="cfg" t-att-data-token="token" t-att-data-channel="channel" style="display:none"></div>
+                <script src="/cristal_pos_retiro/static/src/public/firma.js"></script>
+            </t>
+        </div>
+        </body>
+        </html>
+    </template>
+</odoo>

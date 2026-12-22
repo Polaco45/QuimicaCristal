@@ -561,6 +561,12 @@ class CristalPrecios(models.AbstractModel):
             self._revisar(productos, motivo='piso', ctx=ctx, notas=notas)
         self._volcar_notas(lista, notas)
         cuenta['derivadas'] = self._controlar_derivadas(controles)
+        try:
+            with self.env.cr.savepoint():
+                cuenta['empresas'] = self.env['cristal.precios.empresas']._repaso()
+        except Exception as e:  # noqa: BLE001 — las listas de empresa no frenan el repaso de precios
+            _logger.exception("Control de precios: error en las listas de empresa: %s", e)
+            cuenta['empresas'] = {'ok': False, 'motivo': str(e)}
         # Renglones de productos que ya no se venden: fuera de la pantalla.
         self.env['cristal.precios.control'].sudo().search(
             [('product_id', 'not in', productos.ids)]).unlink()

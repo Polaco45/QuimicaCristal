@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <!-- Pantalla del cliente: mientras se espera la firma del retiro, el QR tapa la lista de productos. -->
+    <t t-name="cristal_pos_retiro.CustomerDisplay" t-inherit="point_of_sale.CustomerDisplay" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('o_customer_display')]" position="inside">
+            <div t-if="order.cristalRetiro" class="cristal-retiro-overlay">
+                <t t-if="order.cristalRetiro.state === 'signed'">
+                    <div class="cristal-retiro-tick">✓</div>
+                    <div class="cristal-retiro-title">¡Gracias, <t t-esc="(order.cristalRetiro.name || '').split(' ')[0]"/>!</div>
+                    <div class="cristal-retiro-sub">Tu retiro quedó registrado.</div>
+                </t>
+                <t t-else="">
+                    <div class="cristal-retiro-title">Firmá tu retiro</div>
+                    <div class="cristal-retiro-sub">Escaneá el código con la cámara de tu celular</div>
+                    <img class="cristal-retiro-qr" t-att-src="order.cristalRetiro.qr" alt="QR"/>
+                    <div class="cristal-retiro-info">
+                        <div><t t-esc="order.cristalRetiro.empresa"/></div>
+                        <div>Total <b t-esc="order.cristalRetiro.amount"/> a cuenta corriente</div>
+                        <div class="cristal-retiro-who">Retira: <t t-esc="order.cristalRetiro.name"/></div>
+                    </div>
+                </t>
+            </div>
+        </xpath>
+    </t>
+</templates>

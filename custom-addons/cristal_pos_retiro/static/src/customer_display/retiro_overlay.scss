@@ -1,0 +1,57 @@
+.o_customer_display {
+    position: relative;
+}
+
+.cristal-retiro-overlay {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    padding: 2rem;
+    background: #ffffff;
+    text-align: center;
+    color: #1d2733;
+
+    .cristal-retiro-title {
+        font-size: 3rem;
+        font-weight: 700;
+        line-height: 1.1;
+    }
+
+    .cristal-retiro-sub {
+        font-size: 1.6rem;
+        color: #55606c;
+    }
+
+    .cristal-retiro-qr {
+        width: 48vh;
+        max-width: 420px;
+        height: 48vh;
+        max-height: 420px;
+        margin: 0.8rem 0;
+        image-rendering: pixelated;
+    }
+
+    .cristal-retiro-info {
+        font-size: 1.5rem;
+        line-height: 1.4;
+    }
+
+    .cristal-retiro-who {
+        color: #55606c;
+        font-size: 1.3rem;
+    }
+
+    .cristal-retiro-tick {
+        font-size: 7rem;
+        line-height: 1;
+        color: #0b7a3e;
+    }
+}

@@ -1224,7 +1224,9 @@ def client_context(env, draft, with_catalog=False):
                      "cuántos pedidos del último año · stock):")
         # v1.108 — El precio es el de hoy: con el de la última compra se le pasaban al cliente
         # precios viejos cuando pedía la lista.
-        own_list = orders[:1].pricelist_id or company.property_product_pricelist
+        # Precio de la lista que la cuenta tiene HOY (Sergio 22/12/2026): con la del último
+        # pedido se cotizaba con una lista que ya no es la suya (ej. pasó de L.E 2 a L.E 1).
+        own_list = company.property_product_pricelist or orders[:1].pricelist_id
         for product, _last_price, qty, date in products:
             try:
                 now_price = _money(own_list._get_product_price(product, 1.0))
@@ -1237,7 +1239,7 @@ def client_context(env, draft, with_catalog=False):
                 + _alt_note(product, qty))
     candidates = extra.filtered(lambda p: p.id not in _JERGA_IDS)
     if candidates:
-        pricelist = orders[:1].pricelist_id or company.property_product_pricelist
+        pricelist = company.property_product_pricelist or orders[:1].pricelist_id
         lines.append("")
         lines.append("CANDIDATOS DEL CATÁLOGO (la cuenta NUNCA los compró; sirven solo si pide "
                      "algo que no está en su historial · id · producto · precio de su lista · "
@@ -1657,7 +1659,7 @@ def tool_context(env, draft):
         last = env['sale.order'].sudo().search(
             [('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done'))],
             order='date_order desc', limit=1)
-        pricelist = last.pricelist_id or company.property_product_pricelist
+        pricelist = company.property_product_pricelist or last.pricelist_id
     return {'company': company, 'scope': scope, 'pricelist': pricelist,
             'found': env['product.product'].sudo().browse(), 'calls': 0}
 
@@ -2167,8 +2169,9 @@ def push_candidates(env, config, draft, bought):
     for product in found:
         price = product.lst_price
         try:
-            if last.pricelist_id:
-                price = last.pricelist_id._get_product_price(product, 1.0)
+            own_list = company.property_product_pricelist or last.pricelist_id
+            if own_list:
+                price = own_list._get_product_price(product, 1.0)
         except Exception:  # noqa: BLE001
             pass
         lines.append(f"[{product.id}] {product.display_name[:70]} · {_money(price)} · "

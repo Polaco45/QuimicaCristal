@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_retiro_list" model="ir.ui.view">
+        <field name="name">cristal.pos.retiro.list</field>
+        <field name="model">cristal.pos.retiro</field>
+        <field name="arch" type="xml">
+            <list decoration-warning="state == 'pending'" decoration-muted="state == 'cancel'">
+                <field name="create_date" string="Fecha"/>
+                <field name="commercial_partner_id"/>
+                <field name="person_name"/>
+                <field name="person_dni" optional="show"/>
+                <field name="person_phone" optional="hide"/>
+                <field name="amount" sum="Total"/>
+                <field name="pos_order_id" optional="show"/>
+                <field name="invoice_id" optional="show"/>
+                <field name="user_id" optional="hide"/>
+                <field name="sign_channel" optional="hide"/>
+                <field name="attached" optional="hide"/>
+                <field name="state" widget="badge" decoration-success="state == 'signed'" decoration-warning="state == 'pending'"/>
+                <field name="currency_id" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_retiro_form" model="ir.ui.view">
+        <field name="name">cristal.pos.retiro.form</field>
+        <field name="model">cristal.pos.retiro</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_open_whatsapp" type="object" string="Reenviar link por WhatsApp" class="btn-primary"
+                            invisible="state != 'pending' or not person_phone"/>
+                    <button name="action_open_sign_page" type="object" string="Abrir página de firma"
+                            invisible="state != 'pending'"/>
+                    <button name="action_print" type="object" string="Imprimir comprobante"/>
+                    <button name="action_cancel" type="object" string="Anular" invisible="state != 'pending'"
+                            confirm="¿Anular este retiro? El link deja de funcionar." groups="point_of_sale.group_pos_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="pending,signed"/>
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="name" readonly="1"/></h1></div>
+                    <group>
+                        <group string="Quién retiró">
+                            <field name="person_name" readonly="state == 'signed'"/>
+                            <field name="person_dni" readonly="state == 'signed'"/>
+                            <field name="person_phone"/>
+                        </group>
+                        <group string="Venta">
+                            <field name="partner_id" readonly="1"/>
+                            <field name="commercial_partner_id"/>
+                            <field name="pos_order_id" readonly="1"/>
+                            <field name="invoice_id"/>
+                            <field name="amount" readonly="1"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="user_id" readonly="1"/>
+                            <field name="config_id" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Firma">
+                        <group>
+                            <field name="signature" widget="image" readonly="1" nolabel="1" colspan="2"
+                                   options="{'size': [360, 150]}" invisible="not signature"/>
+                        </group>
+                        <group>
+                            <field name="signed_at" readonly="1"/>
+                            <field name="sign_channel" readonly="1"/>
+                            <field name="signed_ip" readonly="1" groups="point_of_sale.group_pos_manager"/>
+                            <field name="signed_user_agent" readonly="1" groups="point_of_sale.group_pos_manager"/>
+                            <field name="attached" readonly="1"/>
+                            <field name="no_wait" readonly="1"/>
+                            <field name="email_sent" readonly="1"/>
+                            <field name="expires_at" readonly="1"/>
+                        </group>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_retiro_search" model="ir.ui.view">
+        <field name="name">cristal.pos.retiro.search</field>
+        <field name="model">cristal.pos.retiro</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="commercial_partner_id"/>
+                <field name="person_name"/>
+                <field name="person_dni"/>
+                <field name="pos_order_id"/>
+                <filter name="pending" string="Pendientes de firma" domain="[('state', '=', 'pending')]"/>
+                <filter name="signed" string="Firmados" domain="[('state', '=', 'signed')]"/>
+                <separator/>
+                <filter name="no_wait" string="Se cerró sin esperar" domain="[('no_wait', '=', True)]"/>
+                <separator/>
+                <filter name="date" string="Fecha" date="create_date"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="by_partner" string="Empresa" context="{'group_by': 'commercial_partner_id'}"/>
+                    <filter name="by_state" string="Estado" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_retiros" model="ir.actions.act_window">
+        <field name="name">Retiros a cuenta corriente</field>
+        <field name="res_model">cristal.pos.retiro</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_retiro_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Todavía no hay retiros a cuenta corriente.</p>
+            <p>Se crean solos desde la caja cuando se cobra con "Cuenta de cliente".</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_retiros" name="Retiros a cuenta corriente" parent="point_of_sale.menu_point_of_sale"
+              action="action_retiros" sequence="5"
+              groups="point_of_sale.group_pos_user,point_of_sale.group_pos_manager"/>
+
+    <!-- Botón en el ticket del POS -->
+    <record id="view_pos_order_form_retiro" model="ir.ui.view">
+        <field name="name">pos.order.form.cristal.retiro</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <field name="cristal_retiro_name" invisible="1"/>
+                <button name="action_cristal_retiros" type="object" class="oe_stat_button" icon="fa-pencil-square-o"
+                        string="Retiro" invisible="not cristal_retiro_name"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
