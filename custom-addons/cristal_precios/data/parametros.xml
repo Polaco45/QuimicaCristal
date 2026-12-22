@@ -16,14 +16,15 @@
             <field name="key">cristal_precios.lista_base_id</field>
             <field name="value">19</field>
         </record>
-        <!-- Listas que salen de la base: id:descuento %:redondeo (L.C 2, L.E 2, Mayorista) -->
+        <!-- Listas con un solo descuento sobre la base y piso de 25 %: id:descuento %:redondeo
+             (L.C 2 y Mayorista). L.E 2 descuenta por categoría desde el 22/12/2026 y no entra. -->
         <record id="param_listas_derivadas" model="ir.config_parameter">
             <field name="key">cristal_precios.listas_derivadas</field>
-            <field name="value">20:10:10,33:10:10,6:20:1</field>
+            <field name="value">20:10:10,6:20:1</field>
         </record>
         <record id="param_tope_suba" model="ir.config_parameter">
             <field name="key">cristal_precios.tope_suba</field>
-            <field name="value">25</field>
+            <field name="value">10</field>
         </record>
         <!-- Fletes (Sergio, 20/10/2026): 4 % general, 2,5 % materia prima, 0 % Río Cuarto y los nombrados -->
         <record id="param_flete_general" model="ir.config_parameter">
@@ -73,6 +74,45 @@
         <record id="param_ipc" model="ir.config_parameter">
             <field name="key">cristal_precios.ipc</field>
             <field name="value">-</field>
+        </record>
+        <!-- Listas de empresa (Sergio, 22/12/2026). Nace en prueba: calcula y deja el informe. -->
+        <record id="param_modo_empresas" model="ir.config_parameter">
+            <field name="key">cristal_precios.modo_empresas</field>
+            <field name="value">prueba</field>
+        </record>
+        <record id="param_lista_empresa" model="ir.config_parameter">
+            <field name="key">cristal_precios.lista_empresa_id</field>
+            <field name="value">32</field>
+        </record>
+        <record id="param_lista_grandes" model="ir.config_parameter">
+            <field name="key">cristal_precios.lista_grandes_id</field>
+            <field name="value">33</field>
+        </record>
+        <!-- Promedio mensual con IVA para ser gran cliente, y días que se promedian -->
+        <record id="param_grandes_minimo" model="ir.config_parameter">
+            <field name="key">cristal_precios.grandes_minimo</field>
+            <field name="value">300000</field>
+        </record>
+        <record id="param_grandes_dias" model="ir.config_parameter">
+            <field name="key">cristal_precios.grandes_dias</field>
+            <field name="value">90</field>
+        </record>
+        <!-- Clientes que no se revisan: Ministerio de Salud (compra pública, se maneja aparte) -->
+        <record id="param_grandes_excluidos" model="ir.config_parameter">
+            <field name="key">cristal_precios.grandes_excluidos</field>
+            <field name="value">83339</field>
+        </record>
+        <record id="param_canasta_cobertura" model="ir.config_parameter">
+            <field name="key">cristal_precios.canasta_cobertura</field>
+            <field name="value">65</field>
+        </record>
+        <record id="param_canasta_suba" model="ir.config_parameter">
+            <field name="key">cristal_precios.canasta_suba</field>
+            <field name="value">3</field>
+        </record>
+        <record id="param_aviso_user" model="ir.config_parameter">
+            <field name="key">cristal_precios.aviso_user_id</field>
+            <field name="value">2</field>
         </record>
     </data>
 </odoo>
