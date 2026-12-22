@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_cwm_seccion_user,cwm.seccion.user,model_cristal_web_seccion,base.group_user,1,0,0,0
+access_cwm_seccion_manager,cwm.seccion.manager,model_cristal_web_seccion,sales_team.group_sale_manager,1,1,1,1
+access_cwm_carrito_manager,cwm.carrito.manager,model_cristal_web_carrito,sales_team.group_sale_manager,1,1,1,1
+access_cwm_carrito_line_manager,cwm.carrito.line.manager,model_cristal_web_carrito_line,sales_team.group_sale_manager,1,1,1,1
