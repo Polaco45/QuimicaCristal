@@ -24,6 +24,7 @@ Parámetros:
   cristal_precios.grandes_minimo       promedio mensual con IVA para ser grande (300000)
   cristal_precios.grandes_dias         días que se promedian y de gracia (90)
   cristal_precios.grandes_excluidos    ids de cliente que no se revisan (compra pública)
+  cristal_precios.grandes_tope_cambios más bajas que estas en una corrida: no se aplica ninguna (15)
   cristal_precios.canasta_cobertura    % de la compra que cubre la canasta (65)
   cristal_precios.canasta_suba         % que sube la canasta por mes (3)
   cristal_precios.aviso_user_id        usuario que recibe el aviso de la revisión
@@ -128,6 +129,21 @@ class CristalPreciosEmpresas(models.AbstractModel):
             res[p.id] = item.fixed_price if item else p.lst_price
         return res
 
+    # ───────────────────────── clientes de una lista ─────────────────────────
+    @api.model
+    def _clientes_con_lista(self, listas):
+        """Clientes (ficha principal) que tienen asignada alguna de esas listas.
+
+        No se busca por ``property_product_pricelist``: es un campo calculado y
+        el filtro devuelve a todos. Se busca por la lista cargada en la ficha y
+        se vuelve a comprobar la que realmente le queda a cada uno.
+        """
+        if not listas:
+            return self.env['res.partner']
+        clientes = self.env['res.partner'].sudo().search([
+            ('parent_id', '=', False), ('specific_property_product_pricelist', 'in', listas.ids)])
+        return clientes.filtered(lambda c: c.property_product_pricelist in listas)
+
     # ───────────────────────── ventas por cliente ─────────────────────────
     @api.model
     def _ventas(self, comerciales, dias):
@@ -180,8 +196,7 @@ class CristalPreciosEmpresas(models.AbstractModel):
             return 0
         for lista in Lista.search([('name', '=like', PREFIJO_CANASTA + '%'),
                                    ('cristal_canasta_partner_id', '=', False)]):
-            clientes = self.env['res.partner'].sudo().search(
-                [('parent_id', '=', False), ('property_product_pricelist', '=', lista.id)], limit=2)
+            clientes = self._clientes_con_lista(lista)
             if len(clientes) == 1:
                 lista.cristal_canasta_partner_id = clientes.id
         if not self._activo():
@@ -286,51 +301,55 @@ class CristalPreciosEmpresas(models.AbstractModel):
         dias = int(motor._p_num('grandes_dias', 90))
         minimo = motor._p_num('grandes_minimo', 300000)
         excluidos = set(motor._p_ids('grandes_excluidos'))
-        Partner = self.env['res.partner'].sudo()
         canastas = self._canastas()
-        con_grandes = Partner.search([('parent_id', '=', False),
-                                      ('property_product_pricelist', 'in', (grandes | canastas).ids)])
-        con_grandes = con_grandes.filtered(lambda p: p.id not in excluidos)
+        con_grandes = self._clientes_con_lista(grandes | canastas).filtered(
+            lambda p: p.id not in excluidos)
         ventas = self._ventas(con_grandes, dias)
-        bajan, canasta_nueva, esperan, siguen = [], [], [], []
+        decisiones = []
         for cliente in con_grandes:
-            desde = cliente.cristal_grande_desde
-            if not desde:
-                desde = self._primer_pedido(cliente) or hoy
-                if self._activo():
-                    cliente.cristal_grande_desde = desde
+            desde = cliente.cristal_grande_desde or self._primer_pedido(cliente) or hoy
             promedio = calculo.promedio_mensual(ventas.get(cliente.id, 0.0), dias)
-            decision = calculo.decidir_lista_empresa(promedio, minimo, (hoy - desde).days, dias)
-            fila = "%s (%s por mes)" % (cliente.name, '{:,.0f}'.format(promedio).replace(',', '.'))
+            decisiones.append((cliente, desde, promedio, calculo.decidir_lista_empresa(
+                promedio, minimo, (hoy - desde).days, dias)))
+        # Freno: si de golpe hay que bajar a muchos, algo está mal. No se toca nada y se avisa.
+        tope = int(motor._p_num('grandes_tope_cambios', 15))
+        a_bajar = len([d for d in decisiones if d[3] == 'empresa'])
+        frenado = a_bajar > tope
+        aplicar = self._activo() and not frenado
+        bajan, canasta_nueva, esperan, siguen = [], [], [], []
+        for cliente, desde, promedio, decision in decisiones:
+            if aplicar and not cliente.cristal_grande_desde:
+                cliente.cristal_grande_desde = desde
+            monto = '{:,.0f}'.format(promedio).replace(',', '.')
+            fila = "%s (%s por mes)" % (cliente.name, monto)
             if decision == 'esperar':
                 esperan.append(fila)
             elif decision == 'empresa':
                 bajan.append(fila)
-                if self._activo():
+                if aplicar:
                     anterior = cliente.property_product_pricelist.display_name
                     cliente.write({'property_product_pricelist': empresa.id, 'cristal_grande_desde': False})
                     cliente.message_post(
                         body=_("[Agente precios] Pasa de %(a)s a %(b)s: promedió %(p)s por mes en los "
                                "últimos %(d)s días, menos que el mínimo de grandes clientes.") % {
-                                   'a': anterior,
-                                   'b': empresa.display_name, 'd': dias,
-                                   'p': '{:,.0f}'.format(promedio).replace(',', '.')},
+                                   'a': anterior, 'b': empresa.display_name, 'd': dias, 'p': monto},
                         message_type='comment', subtype_xmlid='mail.mt_note')
             elif cliente.property_product_pricelist == grandes:
                 canasta_nueva.append(fila)
-                if self._activo():
+                if aplicar:
                     self._crear_canasta(cliente)
             else:
                 siguen.append(fila)
         # Empresas con la lista común que ya compran como un gran cliente: solo aviso.
-        comunes = Partner.search([('parent_id', '=', False),
-                                  ('property_product_pricelist', '=', empresa.id)])
+        comunes = self._clientes_con_lista(empresa)
         ventas_comunes = self._ventas(comunes, dias)
         suben = ["%s (%s por mes)" % (c.name, '{:,.0f}'.format(
             calculo.promedio_mensual(ventas_comunes[c.id], dias)).replace(',', '.'))
             for c in comunes
             if calculo.promedio_mensual(ventas_comunes.get(c.id, 0.0), dias) >= minimo]
-        partes = [
+        partes = [_("FRENADO: %s clientes para bajar de lista, más que el tope de %s. No se cambió "
+                    "ninguno; revisar.") % (a_bajar, tope)] if frenado else []
+        partes += [
             _("Pasan a %s: %s") % (empresa.display_name, '; '.join(bajan) or _("ninguno")),
             _("Grandes clientes con canasta nueva: %s") % ('; '.join(canasta_nueva) or _("ninguno")),
             _("En sus primeros %s días: %s") % (dias, '; '.join(esperan) or _("ninguno")),
