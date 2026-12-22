@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Email a la empresa con el comprobante del retiro firmado (el PDF va adjunto desde el código). -->
+    <record id="mail_template_retiro" model="mail.template">
+        <field name="name">Cristal: comprobante de retiro a cuenta corriente</field>
+        <field name="model_id" ref="model_cristal_pos_retiro"/>
+        <field name="subject">Comprobante de retiro {{ object.pos_order_id.name or '' }} — Química Cristal</field>
+        <field name="email_from">{{ (object.company_id.email_formatted or user.email_formatted) }}</field>
+        <field name="lang">es_AR</field>
+        <field name="auto_delete" eval="False"/>
+        <field name="body_html" type="html">
+<div style="font-family: Arial, sans-serif; font-size: 14px; color: #1d2733;">
+    <p>Hola,</p>
+    <p>Te enviamos el comprobante del retiro de mercadería a cuenta corriente de
+        <b t-out="object.commercial_partner_id.name or ''">Empresa</b>.</p>
+    <table style="border-collapse: collapse; margin: 10px 0;">
+        <tr><td style="padding: 3px 12px 3px 0; color: #66707c;">Retiró</td>
+            <td style="padding: 3px 0;"><b t-out="object.person_name or ''">Nombre</b>
+                <t t-if="object.person_dni"> — DNI <t t-out="object.person_dni">DNI</t></t></td></tr>
+        <tr><td style="padding: 3px 12px 3px 0; color: #66707c;">Fecha</td>
+            <td style="padding: 3px 0;" t-out="format_datetime(object.signed_at, tz='America/Argentina/Cordoba', dt_format='dd/MM/yyyy HH:mm')">Fecha</td></tr>
+        <tr><td style="padding: 3px 12px 3px 0; color: #66707c;">Total</td>
+            <td style="padding: 3px 0;"><b t-out="format_amount(object.amount, object.currency_id)">$ 0</b></td></tr>
+        <tr t-if="object.invoice_id"><td style="padding: 3px 12px 3px 0; color: #66707c;">Factura</td>
+            <td style="padding: 3px 0;" t-out="object.invoice_id.name or ''">Factura</td></tr>
+    </table>
+    <p>Adjuntamos el comprobante firmado con el detalle de lo que se retiró.</p>
+    <p>Si algo no coincide, respondé este email y lo revisamos.</p>
+    <p>Saludos,<br/>Química Cristal</p>
+</div>
+        </field>
+    </record>
+</odoo>
