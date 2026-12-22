@@ -91,7 +91,7 @@ class CristalWebMayorista(http.Controller):
             'cwm_cart': cart_data,
             'cwm_sections': sections,
             'cwm_logo': '/cristal_web_mayorista/static/src/img/logo.png?v=2',
-            'cwm_version': '1.0.9',
+            'cwm_version': '1.1.0',
             'back': False,
             'title': 'Cristal Mayorista',
         }
@@ -110,8 +110,10 @@ class CristalWebMayorista(http.Controller):
             orders = shop.orders_of(partner, limit=1)
             last = shop.order_dict(orders) if orders else None
         return self._render(
-            'page_home', offer=shop.weekly_offer(), top=shop.cards(shop.top_templates(8)),
-            last_order=last, title='Cristal Mayorista — productos de limpieza al por mayor')
+            'page_home', offer=shop.weekly_offer(),
+            bulk=shop.cards(shop.top_templates(8, bulk=True)),
+            top=shop.cards(shop.top_templates(4, bulk=False)),
+            last_order=last, title='Cristal Mayorista — productos de limpieza a granel, en bidones de 20 L')
 
     @http.route('/buscar', type='http', auth='public', website=True, sitemap=False)
     def buscar(self, q='', **kw):

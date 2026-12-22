@@ -289,16 +289,24 @@ class CristalWebShop(models.AbstractModel):
         return per_tmpl
 
     @api.model
-    def by_rank(self, templates):
-        r = self.rank()
-        return templates.sorted(lambda t: (-r.get(t.id, 0), t.name or ''))
+    def is_bulk(self, template):
+        """Granel: los bidones de 20 L (el foco de la web)."""
+        return bool(_RE_X20.search(template.name or ''))
 
     @api.model
-    def top_templates(self, limit=8):
-        """Lo más pedido por los mayoristas en los últimos 90 días."""
-        ids = [t for t, _a in sorted(self.rank().items(), key=lambda x: -x[1])][:limit * 3]
-        tmpls = self.env['product.template'].sudo().search(
-            self._catalog_domain() + [('id', 'in', ids)])
+    def by_rank(self, templates):
+        """Granel primero; dentro de cada grupo, lo que más se vende."""
+        r = self.rank()
+        return templates.sorted(
+            lambda t: (0 if self.is_bulk(t) else 1, -r.get(t.id, 0), t.name or ''))
+
+    @api.model
+    def top_templates(self, limit=8, bulk=None):
+        """Lo más pedido por los mayoristas en los últimos 90 días (bulk: True solo granel,
+        False sin granel, None todo)."""
+        tmpls = self.env['product.template'].sudo().search(self._catalog_domain())
+        if bulk is not None:
+            tmpls = tmpls.filtered(lambda t: self.is_bulk(t) == bulk)
         return self.by_rank(tmpls)[:limit]
 
     # ───────────────────────── Ofertas ─────────────────────────

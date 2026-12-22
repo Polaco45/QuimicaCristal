@@ -305,3 +305,5 @@ p { margin: 0; }
 @media (max-width: 459px) {
   .logo-b { display: none; }
 }
+.block .grid + .btn { margin-top: 14px; }
+.block.bulk h2 + .muted { margin: -4px 0 12px; }
