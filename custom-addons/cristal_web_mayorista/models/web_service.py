@@ -330,7 +330,10 @@ class CristalWebShop(models.AbstractModel):
                 lambda p: self._first_word(p) == self._first_word(line.product_id)))
             alts = alts.filtered(lambda p: p.active and p.sale_ok)
             lines.append({
-                'id': line.id, 'qty': line.qty or 1.0, 'price': line.price_unit,
+                'id': line.id, 'qty': line.qty or 1.0,
+                # Precio 0 en la línea = "precio de Lista Mayorista del día".
+                'price': line.price_unit if line.price_unit > 0
+                else self.price(line.product_id, line.qty or 1.0),
                 'name': self.clean_name(line.product_id.product_tmpl_id.name),
                 'default': line.product_id.id,
                 'options': [{'id': p.id, 'label': self.clean_name(p.display_name),
@@ -591,7 +594,8 @@ class CristalWebShop(models.AbstractModel):
                     pid = ch.get(ol.id) or ol.product_id.id
                     product = self.env['product.product'].sudo().browse(pid).exists() \
                         or ol.product_id
-                    fixed = ol.price_unit if (not offer.local_only or is_local) else None
+                    fixed = ol.price_unit if (ol.price_unit > 0 and (
+                        not offer.local_only or is_local)) else None
                     out.append((product, (ol.qty or 1.0) * l.qty, fixed))
                 continue
             if l.product_id and l.qty > 0:
