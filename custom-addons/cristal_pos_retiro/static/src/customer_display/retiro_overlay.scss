@@ -4,7 +4,10 @@
 
 .cristal-retiro-overlay {
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     z-index: 50;
     display: flex;
     flex-direction: column;
@@ -28,8 +31,10 @@
     }
 
     .cristal-retiro-qr {
-        width: min(48vh, 420px);
-        height: min(48vh, 420px);
+        width: 48vh;
+        max-width: 420px;
+        height: 48vh;
+        max-height: 420px;
         margin: 0.8rem 0;
         image-rendering: pixelated;
     }

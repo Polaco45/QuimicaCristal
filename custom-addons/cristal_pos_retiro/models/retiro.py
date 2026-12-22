@@ -235,7 +235,7 @@ class CristalPosRetiro(models.Model):
         self.activity_ids.unlink()
         self.message_post(body=_('Firmado por %(name)s%(dni)s.', name=self.person_name,
                                  dni=(' (DNI %s)' % self.person_dni) if self.person_dni else ''))
-        self._attach_to_invoice()
+        self._schedule_attach()
 
     def _render_pdf(self):
         self.ensure_one()
@@ -243,6 +243,13 @@ class CristalPosRetiro(models.Model):
         pdf, _fmt = self.env['ir.actions.report'].sudo().with_context(tz=tz, lang='es_AR')._render_qweb_pdf(
             'cristal_pos_retiro.action_report_retiro', self.ids)
         return pdf
+
+    @api.model
+    def _schedule_attach(self):
+        """El PDF tarda unos segundos: se arma en segundo plano para que firmar y cobrar sea instantáneo."""
+        cron = self.env.ref('cristal_pos_retiro.cron_retiros_pendientes', raise_if_not_found=False)
+        if cron:
+            cron.sudo()._trigger()
 
     def _attach_to_invoice(self):
         """Adjunta el comprobante firmado a la factura del ticket (una sola vez)."""
@@ -280,7 +287,9 @@ class CristalPosRetiro(models.Model):
             recs = self.sudo().search([('pos_order_uuid', '=', order.uuid), ('pos_order_id', '=', False)])
             if recs:
                 recs.pos_order_id = order
-            self.sudo().search([('pos_order_id', '=', order.id)])._attach_to_invoice()
+            if self.sudo().search_count([('pos_order_id', '=', order.id), ('state', '=', 'signed'),
+                                         ('attached', '=', False)]):
+                self._schedule_attach()
 
     # ------------------------------------------------------------------ cron
     @api.model
