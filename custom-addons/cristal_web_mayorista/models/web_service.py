@@ -289,16 +289,24 @@ class CristalWebShop(models.AbstractModel):
         return per_tmpl
 
     @api.model
-    def by_rank(self, templates):
-        r = self.rank()
-        return templates.sorted(lambda t: (-r.get(t.id, 0), t.name or ''))
+    def is_bulk(self, template):
+        """Granel: los bidones de 20 L (el foco de la web)."""
+        return bool(_RE_X20.search(template.name or ''))
 
     @api.model
-    def top_templates(self, limit=8):
-        """Lo más pedido por los mayoristas en los últimos 90 días."""
-        ids = [t for t, _a in sorted(self.rank().items(), key=lambda x: -x[1])][:limit * 3]
-        tmpls = self.env['product.template'].sudo().search(
-            self._catalog_domain() + [('id', 'in', ids)])
+    def by_rank(self, templates):
+        """Granel primero; dentro de cada grupo, lo que más se vende."""
+        r = self.rank()
+        return templates.sorted(
+            lambda t: (0 if self.is_bulk(t) else 1, -r.get(t.id, 0), t.name or ''))
+
+    @api.model
+    def top_templates(self, limit=8, bulk=None):
+        """Lo más pedido por los mayoristas en los últimos 90 días (bulk: True solo granel,
+        False sin granel, None todo)."""
+        tmpls = self.env['product.template'].sudo().search(self._catalog_domain())
+        if bulk is not None:
+            tmpls = tmpls.filtered(lambda t: self.is_bulk(t) == bulk)
         return self.by_rank(tmpls)[:limit]
 
     # ───────────────────────── Ofertas ─────────────────────────
@@ -330,7 +338,10 @@ class CristalWebShop(models.AbstractModel):
                 lambda p: self._first_word(p) == self._first_word(line.product_id)))
             alts = alts.filtered(lambda p: p.active and p.sale_ok)
             lines.append({
-                'id': line.id, 'qty': line.qty or 1.0, 'price': line.price_unit,
+                'id': line.id, 'qty': line.qty or 1.0,
+                # Precio 0 en la línea = "precio de Lista Mayorista del día".
+                'price': line.price_unit if line.price_unit > 0
+                else self.price(line.product_id, line.qty or 1.0),
                 'name': self.clean_name(line.product_id.product_tmpl_id.name),
                 'default': line.product_id.id,
                 'options': [{'id': p.id, 'label': self.clean_name(p.display_name),
@@ -591,7 +602,8 @@ class CristalWebShop(models.AbstractModel):
                     pid = ch.get(ol.id) or ol.product_id.id
                     product = self.env['product.product'].sudo().browse(pid).exists() \
                         or ol.product_id
-                    fixed = ol.price_unit if (not offer.local_only or is_local) else None
+                    fixed = ol.price_unit if (ol.price_unit > 0 and (
+                        not offer.local_only or is_local)) else None
                     out.append((product, (ol.qty or 1.0) * l.qty, fixed))
                 continue
             if l.product_id and l.qty > 0:

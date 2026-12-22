@@ -167,15 +167,15 @@
                     <p class="muted">Estos son tus precios mayoristas.</p>
                 </t>
                 <t t-else="">
-                    <h1>Productos de limpieza al por mayor</h1>
-                    <p class="muted">Hechos en nuestra fábrica de Río Cuarto. Pedí fácil, sin registrarte.</p>
+                    <h1>Productos de limpieza a granel</h1>
+                    <p class="muted">En bidones de 20 litros, con recambio del bidón. Pedí fácil, sin registrarte.</p>
                 </t>
             </section>
             <form class="search" action="/buscar" method="get" role="search">
                 <label for="q">¿Qué estás buscando?</label>
                 <div class="search-box">
                     <svg class="ico"><use href="#i-search"/></svg>
-                    <input id="q" name="q" type="search" placeholder="Ej: lavandina, detergente, trapo" autocomplete="off" enterkeyhint="search"/>
+                    <input id="q" name="q" type="search" placeholder="Ej: lavandina, detergente, suavizante" autocomplete="off" enterkeyhint="search"/>
                     <button type="submit" class="search-go">Buscar</button>
                 </div>
             </form>
@@ -195,6 +195,15 @@
                 </t>
             </t>
 
+            <section class="block bulk" t-if="bulk">
+                <h2>A granel: bidones de 20 L</h2>
+                <p class="muted">Lo que más se llevan los revendedores. Devolvés el bidón vacío con tapa y no se cobra.</p>
+                <div class="grid">
+                    <t t-foreach="bulk" t-as="c"><t t-call="cristal_web_mayorista.card"/></t>
+                </div>
+                <a class="btn btn-outline btn-block btn-lg" href="/seccion/bidones">Ver todos los bidones</a>
+            </section>
+
             <section class="block">
                 <h2>Elegí por sección</h2>
                 <div class="tiles">
@@ -208,7 +217,7 @@
             </section>
 
             <section class="block" t-if="top">
-                <h2>Lo que más se lleva</h2>
+                <h2>Para sumar al pedido</h2>
                 <div class="grid">
                     <t t-foreach="top" t-as="c"><t t-call="cristal_web_mayorista.card"/></t>
                 </div>
