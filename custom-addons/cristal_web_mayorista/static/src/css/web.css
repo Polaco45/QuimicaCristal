@@ -301,3 +301,7 @@ p { margin: 0; }
   .logo-img { height: 42px; }
   .logo-b { font-size: 12px; }
 }
+.logo { flex-shrink: 0; }
+@media (max-width: 459px) {
+  .logo-b { display: none; }
+}
