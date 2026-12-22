@@ -27,5 +27,7 @@
         ],
     },
     'application': False,
+    # Se instala solo en el build de Odoo.sh (point_of_sale y mail ya están instalados).
+    'auto_install': True,
     'installable': True,
 }
