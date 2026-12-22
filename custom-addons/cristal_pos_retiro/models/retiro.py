@@ -86,6 +86,7 @@ class CristalPosRetiro(models.Model):
     expires_at = fields.Datetime('Link vence', default=lambda self: fields.Datetime.now() + timedelta(days=LINK_DAYS))
     attached = fields.Boolean('Comprobante adjunto a la factura', copy=False)
     no_wait = fields.Boolean('Se cerró sin esperar la firma', copy=False)
+    email_sent = fields.Boolean('Comprobante enviado por email', copy=False)
 
     @api.depends('pos_order_id.name', 'person_name')
     def _compute_name(self):
@@ -254,29 +255,54 @@ class CristalPosRetiro(models.Model):
     def _attach_to_invoice(self):
         """Adjunta el comprobante firmado a la factura del ticket (una sola vez)."""
         for rec in self.sudo():
-            if rec.state != 'signed' or rec.attached or not rec.pos_order_id.account_move:
+            if rec.state != 'signed' or rec.attached or not rec.pos_order_id:
+                continue
+            move = rec.pos_order_id.account_move
+            # Sin factura (ticket sin facturar): el comprobante queda en el retiro mismo.
+            if not move and rec.pos_order_id.state not in ('paid', 'done'):
                 continue
             try:
                 pdf = rec._render_pdf()
             except Exception:
                 _logger.exception('cristal_pos_retiro: no se pudo generar el PDF del retiro %s', rec.id)
                 continue
-            move = rec.pos_order_id.account_move
+            target = move or rec
             fname = 'Retiro %s - %s.pdf' % (rec.pos_order_id.name or rec.id, rec.person_name or '')
             att = self.env['ir.attachment'].sudo().create({
                 'name': fname.replace('/', '-'),
                 'type': 'binary',
                 'datas': base64.b64encode(pdf),
-                'res_model': 'account.move',
-                'res_id': move.id,
+                'res_model': target._name,
+                'res_id': target.id,
                 'mimetype': 'application/pdf',
             })
-            move.message_post(
+            target.message_post(
                 body=_('Retiro a cuenta corriente firmado por %(name)s%(dni)s.', name=rec.person_name,
                        dni=(' (DNI %s)' % rec.person_dni) if rec.person_dni else ''),
                 attachment_ids=att.ids,
             )
             rec.attached = True
+            rec._send_comprobante_email(att)
+
+    def _send_comprobante_email(self, attachment):
+        """Manda el comprobante firmado por email a la empresa (y al contacto, si tiene otro email)."""
+        self.ensure_one()
+        if self.email_sent:
+            return
+        partners = (self.commercial_partner_id | self.partner_id).filtered(lambda p: p.email)
+        if not partners:
+            self.message_post(body=_('No se mandó el comprobante por email: la empresa no tiene email cargado.'))
+            self.email_sent = True
+            return
+        template = self.env.ref('cristal_pos_retiro.mail_template_retiro', raise_if_not_found=False)
+        if not template:
+            return
+        template.sudo().send_mail(self.id, force_send=False, email_values={
+            'attachment_ids': [attachment.id],
+            'recipient_ids': [(6, 0, partners.ids)],
+        })
+        self.email_sent = True
+        self.message_post(body=_('Comprobante enviado por email a %s.', ', '.join(partners.mapped('email'))))
 
     # ------------------------------------------------------------------ vínculo con el ticket
     @api.model

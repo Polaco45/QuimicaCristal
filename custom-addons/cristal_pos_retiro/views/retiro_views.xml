@@ -68,6 +68,7 @@
                             <field name="signed_user_agent" readonly="1" groups="point_of_sale.group_pos_manager"/>
                             <field name="attached" readonly="1"/>
                             <field name="no_wait" readonly="1"/>
+                            <field name="email_sent" readonly="1"/>
                             <field name="expires_at" readonly="1"/>
                         </group>
                     </group>
