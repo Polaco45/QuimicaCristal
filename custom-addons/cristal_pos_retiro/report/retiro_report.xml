@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_report_retiro" model="ir.actions.report">
+        <field name="name">Comprobante de retiro</field>
+        <field name="model">cristal.pos.retiro</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">cristal_pos_retiro.report_retiro</field>
+        <field name="report_file">cristal_pos_retiro.report_retiro</field>
+        <field name="print_report_name">'Retiro %s' % (object.pos_order_id.name or object.id)</field>
+        <field name="binding_model_id" ref="model_cristal_pos_retiro"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <template id="report_retiro">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="web.external_layout">
+                    <t t-set="lines" t-value="o._lines()"/>
+                    <div class="page" style="font-size: 13px;">
+                        <h3>Comprobante de retiro a cuenta corriente</h3>
+                        <table class="table table-sm table-borderless" style="width: 100%; margin-bottom: 12px;">
+                            <tr>
+                                <td style="width: 50%;">
+                                    <b>Cliente:</b> <span t-field="o.commercial_partner_id.name"/><br/>
+                                    <t t-if="o.commercial_partner_id.vat"><b>CUIT:</b> <span t-field="o.commercial_partner_id.vat"/><br/></t>
+                                    <b>Ticket:</b> <span t-out="o.pos_order_id.name or '-'"/><br/>
+                                    <t t-if="o.invoice_id"><b>Factura:</b> <span t-field="o.invoice_id.name"/><br/></t>
+                                </td>
+                                <td>
+                                    <b>Retiró:</b> <span t-field="o.person_name"/><br/>
+                                    <t t-if="o.person_dni"><b>DNI:</b> <span t-field="o.person_dni"/><br/></t>
+                                    <t t-if="o.person_phone"><b>Celular:</b> <span t-field="o.person_phone"/><br/></t>
+                                    <b>Cajero:</b> <span t-field="o.user_id.name"/>
+                                </td>
+                            </tr>
+                        </table>
+                        <table class="table table-sm">
+                            <thead>
+                                <tr><th style="width: 70px;">Cant.</th><th>Producto</th><th class="text-end">Importe</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="lines" t-as="l">
+                                    <td t-out="'%g' % l.get('qty', 0)"/>
+                                    <td t-out="l.get('name')"/>
+                                    <td class="text-end" t-out="l.get('total_str') or ''"/>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p class="text-end" style="font-size: 16px;"><b>Total: <span t-field="o.amount"/></b></p>
+                        <p style="margin-top: 14px;">
+                            Yo, <b t-field="o.person_name"/><t t-if="o.person_dni">, DNI <b t-field="o.person_dni"/></t>,
+                            confirmo que retiré la mercadería detallada por <b t-field="o.amount"/>, a cargo de la cuenta
+                            corriente de <b t-field="o.commercial_partner_id.name"/>.
+                        </p>
+                        <div t-if="o.signature" style="margin-top: 10px; width: 320px;">
+                            <img t-att-src="image_data_uri(o.signature)" style="max-width: 320px; max-height: 140px;"/>
+                            <div style="border-top: 1px solid #333; padding-top: 3px;">
+                                <span t-field="o.person_name"/><t t-if="o.person_dni"> — DNI <span t-field="o.person_dni"/></t>
+                            </div>
+                        </div>
+                        <div t-else="" style="margin-top: 30px; color: #b3261e;"><b>SIN FIRMAR</b></div>
+                        <p t-if="o.signed_at" class="text-muted" style="margin-top: 14px; font-size: 10px;">
+                            Firmado electrónicamente el <span t-field="o.signed_at"/>
+                            (<span t-field="o.sign_channel"/>) — IP <span t-out="o.signed_ip or '-'"/> —
+                            <span t-out="o.signed_user_agent or ''"/>
+                        </p>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

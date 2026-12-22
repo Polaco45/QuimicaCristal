@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <!-- En el ticket: quién retiró a cuenta corriente y si firmó desde el celular. -->
+    <t t-name="cristal_pos_retiro.OrderReceipt" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('before-footer')]" position="before">
+            <div t-if="props.data.cristal_retiro" class="pos-receipt-order-data mt-2" style="border-top: 1px dashed #000; padding-top: 4px;">
+                <div><b>Retiro a cuenta corriente</b></div>
+                <div>Retiró: <t t-esc="props.data.cristal_retiro.name"/></div>
+                <div t-if="props.data.cristal_retiro.dni">DNI: <t t-esc="props.data.cristal_retiro.dni"/></div>
+                <div t-if="props.data.cristal_retiro.signed">Firma digital registrada ✓</div>
+                <div t-else="">Firma pendiente (se le envió el link)</div>
+            </div>
+        </xpath>
+    </t>
+</templates>
