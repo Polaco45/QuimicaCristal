@@ -50,7 +50,7 @@
                         <p style="margin-top: 14px;">
                             Yo, <b t-field="o.person_name"/><t t-if="o.person_dni">, DNI <b t-field="o.person_dni"/></t>,
                             confirmo que retiré la mercadería detallada por <b t-field="o.amount"/>, a cargo de la cuenta
-                            corriente de <b t-field="o.commercial_partner_id.name"/>.
+                            corriente de <b t-field="o.commercial_partner_id.name"/>
                         </p>
                         <div t-if="o.signature" style="margin-top: 10px; width: 320px;">
                             <img t-att-src="image_data_uri(o.signature)" style="max-width: 320px; max-height: 140px;"/>

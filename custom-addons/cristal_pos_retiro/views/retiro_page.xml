@@ -84,7 +84,7 @@
                     <div class="card">
                         <p class="decl">Yo, <b t-out="rec.person_name"/><t t-if="rec.person_dni">, DNI <b t-out="rec.person_dni"/></t>,
                             confirmo que retiro la mercadería detallada por <b t-out="amount"/>, a cargo de la cuenta corriente de
-                            <b t-out="empresa"/>.</p>
+                            <b t-out="empresa"/></p>
                         <div class="pad" id="pad">
                             <canvas id="canvas"></canvas>
                             <div class="line"></div>

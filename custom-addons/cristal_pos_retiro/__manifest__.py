@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Cristal — Retiro a cuenta corriente con firma',
-    'version': '18.0.1.0.0',
+    'version': '18.0.1.0.1',
     'summary': 'En la caja, cuando se cobra a "Cuenta de cliente", pide quién retira '
                '(nombre, DNI y celular) y muestra un QR en la pantalla del cliente para '
                'que firme el retiro desde su celular. La firma queda guardada en la venta '
