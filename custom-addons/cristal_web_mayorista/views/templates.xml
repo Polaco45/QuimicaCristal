@@ -103,6 +103,8 @@
             <div class="card-act">
                 <t t-if="not c['available']">
                     <span class="nostock">Sin stock por ahora</span>
+                    <a class="btn btn-outline btn-alt" t-if="c.get('alt')" t-attf-href="/producto/{{c['alt']['id']}}">
+                        Llevá <t t-esc="c['alt']['name']"/> ›</a>
                 </t>
                 <t t-elif="c['variant_id']">
                     <div class="adder" t-att-data-pid="c['variant_id']" t-att-data-name="c['name']">
@@ -366,6 +368,12 @@
                     </section>
                     <section class="pdp-block" t-else="">
                         <p class="nostock nostock-big">Sin stock por ahora.</p>
+                        <t t-if="p.get('alts')">
+                            <h2>En lugar de este, te ofrecemos</h2>
+                            <div class="grid alts">
+                                <t t-foreach="p['alts']" t-as="c"><t t-call="cristal_web_mayorista.card"/></t>
+                            </div>
+                        </t>
                         <a class="btn btn-wa btn-block" t-att-href="wa_url('Hola, ¿cuándo vuelve a entrar ' + p['name'] + '?')" target="_blank" rel="noopener">
                             <svg class="ico"><use href="#i-wa"/></svg>Avisame cuando vuelva</a>
                     </section>
