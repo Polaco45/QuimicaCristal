@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="cristal_pos_retiro.RetiroDialog">
+        <Dialog title="'Retiro a cuenta corriente'" size="'md'">
+            <div class="cristal-retiro-dialog">
+                <div class="mb-3">
+                    <div class="fs-5 fw-bold" t-esc="partnerName"/>
+                    <div class="text-muted">Total a cuenta corriente: <b t-esc="amountStr"/></div>
+                </div>
+
+                <!-- 1) quién retira -->
+                <t t-if="state.step === 'form'">
+                    <div t-if="state.suggestions.length" class="mb-3">
+                        <div class="small text-muted mb-1">Ya retiraron para esta empresa:</div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <t t-foreach="state.suggestions" t-as="s" t-key="s_index">
+                                <button type="button" class="btn btn-outline-secondary" t-on-click="() => this.pick(s)">
+                                    <t t-esc="s.name"/>
+                                    <span t-if="s.dni" class="small text-muted"> · <t t-esc="s.dni"/></span>
+                                </button>
+                            </t>
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label mb-1">Nombre y apellido de quien retira</label>
+                        <input type="text" class="form-control form-control-lg" t-model="state.name" t-ref="name"
+                               placeholder="Ej. Juan Pérez"/>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-5">
+                            <label class="form-label mb-1">DNI</label>
+                            <input type="text" inputmode="numeric" class="form-control form-control-lg" t-model="state.dni"
+                                   placeholder="Ej. 30123456"/>
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label mb-1">Celular</label>
+                            <input type="tel" class="form-control form-control-lg" t-model="state.phone"
+                                   placeholder="Ej. 358 4123456"/>
+                        </div>
+                    </div>
+                    <div class="small text-muted">Al tocar <b>Enviar</b>, en la pantalla del cliente aparece un QR para que firme desde su celular.</div>
+                </t>
+
+                <!-- 2) esperando la firma -->
+                <t t-elif="state.step === 'qr'">
+                    <div class="text-center">
+                        <div class="fs-5 mb-2">Esperando la firma de <b t-esc="state.retiro.person_name"/>…</div>
+                        <img t-if="state.retiro.qr" t-att-src="state.retiro.qr" alt="QR" style="width: 190px; height: 190px;"/>
+                        <div class="small text-muted mt-1">El QR se ve también en la pantalla del cliente.</div>
+                        <div class="d-flex justify-content-center gap-2 mt-3 flex-wrap">
+                            <button type="button" class="btn btn-success" t-att-disabled="!state.retiro.wa_link" t-on-click="openWhatsapp">
+                                <i class="fa fa-whatsapp me-1"/>Mandar link por WhatsApp
+                            </button>
+                            <button type="button" class="btn btn-secondary" t-on-click="signHere">
+                                <i class="fa fa-pencil me-1"/>No tiene celular: firmar acá
+                            </button>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- 3) firmado -->
+                <t t-else="">
+                    <div class="text-center py-3">
+                        <div class="text-success" style="font-size: 56px; line-height: 1;">✓</div>
+                        <div class="fs-4 fw-bold">Firmado</div>
+                        <div class="text-muted">Retiró <t t-esc="state.name"/>. Cerrando la venta…</div>
+                    </div>
+                </t>
+
+                <div t-if="state.error" class="alert alert-warning mt-3 mb-0" t-esc="state.error"/>
+            </div>
+
+            <t t-set-slot="footer">
+                <t t-if="state.step === 'form'">
+                    <button t-if="!state.offline" class="btn btn-primary btn-lg lh-lg" t-att-disabled="state.busy" t-on-click="send">
+                        Enviar
+                    </button>
+                    <button t-if="state.offline" class="btn btn-primary btn-lg lh-lg" t-on-click="continueWithoutWaiting">
+                        Cerrar la venta sin firma
+                    </button>
+                    <button class="btn btn-secondary btn-lg lh-lg" t-on-click="cancel">Volver</button>
+                </t>
+                <t t-elif="state.step === 'qr'">
+                    <button class="btn btn-secondary btn-lg lh-lg" t-on-click="continueWithoutWaiting">Seguir sin esperar</button>
+                    <button class="btn btn-light btn-lg lh-lg" t-on-click="() => { this.stopPolling(); this.setDisplay(null); this.state.step = 'form'; }">Corregir datos</button>
+                </t>
+                <t t-else="">
+                    <span/>
+                </t>
+            </t>
+        </Dialog>
+    </t>
+
+</templates>

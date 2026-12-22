@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="cron_retiros_pendientes" model="ir.cron">
+        <field name="name">Cristal: retiros a cuenta corriente pendientes de firma</field>
+        <field name="model_id" ref="model_cristal_pos_retiro"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_pendientes()</field>
+        <field name="interval_number">30</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+    </record>
+
+    <!-- Quién recibe la tarea cuando un retiro queda más de 24 h sin firmar (Sergio, uid 2). -->
+    <data noupdate="1">
+        <function model="ir.config_parameter" name="set_param" eval="('cristal_pos_retiro.responsable_user_id', '2')"/>
+    </data>
+</odoo>
