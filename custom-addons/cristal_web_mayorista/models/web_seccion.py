@@ -31,6 +31,12 @@ class CristalWebSeccion(models.Model):
     categ_ids = fields.Many2many('product.category', string="Categorías",
                                  help="Se incluyen también sus subcategorías.")
     template_ids = fields.Many2many('product.template', string="Productos sumados a mano")
+    seo_title = fields.Char("Título en Google",
+                            help="Vacío = se usa el texto de base. Ideal: hasta 60 letras.")
+    seo_description = fields.Char("Descripción en Google",
+                                  help="Vacío = se usa el texto de base. Ideal: hasta 155 letras.")
+    seo_text = fields.Text("Texto al pie de la sección",
+                           help="Vacío = se usa el texto de base. Cada renglón es un párrafo.")
 
     _sql_constraints = [('slug_uniq', 'unique(slug)', 'La dirección de la sección ya existe.')]
 

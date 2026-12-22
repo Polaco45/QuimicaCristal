@@ -6,6 +6,7 @@ donde el dominio no coincide, se prueba entrando a /cwm/probar (solo en bases
 neutralizadas o con un usuario interno)."""
 import json
 import logging
+import re
 from urllib.parse import quote
 
 from werkzeug.exceptions import NotFound
@@ -24,6 +25,10 @@ YEAR = 365 * 86400
 
 def _shop():
     return request.env['cristal.web.shop'].sudo()
+
+
+def _seo():
+    return request.env['cristal.web.seo'].sudo()
 
 
 def _ours():
@@ -91,7 +96,12 @@ class CristalWebMayorista(http.Controller):
             'cwm_cart': cart_data,
             'cwm_sections': sections,
             'cwm_logo': '/cristal_web_mayorista/static/src/img/logo.png?v=2',
-            'cwm_version': '1.1.0',
+            'cwm_version': '1.2.0',
+            # Sin 'seo' la página no se indexa (pedido, confirmar, buscar, entrar…).
+            'seo': None,
+            'crumbs': [],
+            'faq': [],
+            'cwm_menu': _seo().menu(),
             'back': False,
             'title': 'Cristal Mayorista',
         }
@@ -113,7 +123,7 @@ class CristalWebMayorista(http.Controller):
             'page_home', offer=shop.weekly_offer(),
             bulk=shop.cards(shop.top_templates(8, bulk=True)),
             top=shop.cards(shop.top_templates(4, bulk=False)),
-            last_order=last, title='Cristal Mayorista — productos de limpieza a granel, en bidones de 20 L')
+            last_order=last, **_seo().home())
 
     @http.route('/buscar', type='http', auth='public', website=True, sitemap=False)
     def buscar(self, q='', **kw):
@@ -134,15 +144,21 @@ class CristalWebMayorista(http.Controller):
         shop = _shop()
         if section.kind == 'ofertas':
             return self._render('page_offers', section=section, offers=shop.offers(),
-                                back='/', title=section.name)
-        return self._render('page_section', section=section,
-                            cards=shop.cards(shop.by_rank(section.templates())), back='/',
-                            title=section.name)
+                                back='/', **_seo().section(section, []))
+        cards = shop.cards(shop.by_rank(section.templates()))
+        return self._render('page_section', section=section, cards=cards, back='/',
+                            **_seo().section(section, cards))
 
-    @http.route('/producto/<int:tmpl_id>', type='http', auth='public', website=True,
+    @http.route('/producto/<string:ref>', type='http', auth='public', website=True,
                 sitemap=False)
-    def producto(self, tmpl_id, **kw):
+    def producto(self, ref, **kw):
+        """/producto/detergente-fluor-15689. Manda el número del final: si el nombre cambió
+        o es un link viejo (/producto/15689), se redirige a la dirección actual."""
         self._check()
+        match = re.search(r'(?:^|-)(\d{1,9})$', ref)
+        if not match:
+            raise NotFound()
+        tmpl_id = int(match.group(1))
         shop = _shop()
         tmpl = request.env['product.template'].sudo().search(
             shop._catalog_domain() + [('id', '=', tmpl_id)], limit=1)
@@ -151,11 +167,41 @@ class CristalWebMayorista(http.Controller):
         detail = shop.detail(tmpl)
         if not detail:
             raise NotFound()
-        section = request.env['cristal.web.seccion'].sudo().search([]).filtered(
-            lambda s: s.kind != 'ofertas' and tmpl in s.templates())[:1]
-        return self._render('page_product', p=detail, section=section,
+        path = _seo().product_path(tmpl)
+        if request.httprequest.path != path:
+            query = request.httprequest.query_string.decode('utf-8', 'ignore')
+            return request.redirect(path + ('?' + query if query else ''), code=301)
+        sections = request.env['cristal.web.seccion'].sudo().search([]).filtered(
+            lambda s: s.kind != 'ofertas' and tmpl in s.templates())
+        section = sections[:1]
+        # Parecidos: primero los de su rubro (un detergente con los de cocina).
+        near = (sections.filtered(lambda s: s.kind == 'categorias')[:1] or section)
+        related = shop.cards(shop.by_rank(near.templates() - tmpl)[:3]) if near else []
+        return self._render('page_product', p=detail, section=section, related=related,
                             back=f'/seccion/{section.slug}' if section else '/',
-                            title=detail['name'])
+                            **_seo().product(tmpl, detail, near))
+
+    def _info_page(self, slug, **values):
+        self._check()
+        return self._render('page_' + slug.replace('-', '_'), back='/',
+                            **_seo().page(slug), **values)
+
+    @http.route('/como-comprar', type='http', auth='public', website=True, sitemap=False)
+    def como_comprar(self, **kw):
+        return self._info_page('como-comprar')
+
+    @http.route('/envios', type='http', auth='public', website=True, sitemap=False)
+    def envios(self, **kw):
+        return self._info_page('envios', routes=_seo().routes())
+
+    @http.route('/para-revender', type='http', auth='public', website=True, sitemap=False)
+    def para_revender(self, **kw):
+        self._check()
+        shop = _shop()
+        bulk = shop.cards(shop.top_templates(6, bulk=True))
+        for c in bulk:
+            c['liter'] = '$' + '{:,.0f}'.format(c['price'] / 20.0).replace(',', '.')
+        return self._info_page('para-revender', bulk=bulk)
 
     @http.route('/pedido', type='http', auth='public', website=True, sitemap=False)
     def pedido(self, **kw):
@@ -351,6 +397,23 @@ class CristalWebMayorista(http.Controller):
 class CristalWebsite(Website):
 
     @http.route()
+    def robots(self, **kwargs):
+        if _ours():
+            return request.make_response(_seo().robots(request.httprequest.host),
+                                         headers=[('Content-Type', 'text/plain; charset=utf-8')])
+        return super().robots(**kwargs)
+
+    @http.route()
+    def sitemap_xml_index(self, **kwargs):
+        if _ours():
+            content = request.env['ir.ui.view'].sudo()._render_template(
+                'cristal_web_mayorista.sitemap', {'items': _seo().sitemap()})
+            return request.make_response(
+                '<?xml version="1.0" encoding="UTF-8"?>\n' + str(content).strip(),
+                headers=[('Content-Type', 'application/xml; charset=utf-8')])
+        return super().sitemap_xml_index(**kwargs)
+
+    @http.route()
     def index(self, **kw):
         if _ours():
             return CristalWebMayorista().home()
@@ -363,7 +426,11 @@ class CristalWebsiteSale(WebsiteSale):
     def shop(self, page=0, category=None, search='', min_price=0.0, max_price=0.0, ppg=False,
              **post):
         if _ours():
-            return request.redirect(f'/buscar?q={search}' if search else '/', code=301)
+            if search:
+                return request.redirect('/buscar?q=' + quote(search), code=301)
+            # Los links viejos que ya están en Google pasan a la sección que corresponde.
+            return request.redirect(
+                _seo().old_category_path(category.sudo().name) if category else '/', code=301)
         return super().shop(page=page, category=category, search=search, min_price=min_price,
                             max_price=max_price, ppg=ppg, **post)
 
@@ -376,5 +443,7 @@ class CristalWebsiteSale(WebsiteSale):
     @http.route()
     def product(self, product, category='', search='', **kwargs):
         if _ours():
-            return request.redirect(f'/producto/{product.id}')
+            tmpl = request.env['product.template'].sudo().search(
+                _shop()._catalog_domain() + [('id', '=', product.id)], limit=1)
+            return request.redirect(_seo().product_path(tmpl) if tmpl else '/', code=301)
         return super().product(product, category=category, search=search, **kwargs)

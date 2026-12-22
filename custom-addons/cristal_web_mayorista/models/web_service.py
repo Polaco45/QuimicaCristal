@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from datetime import timedelta
 
 from markupsafe import escape
@@ -175,6 +176,7 @@ class CristalWebShop(models.AbstractModel):
             'id': tmpl.id,
             'name': self.clean_name(tmpl.name),
             'img': f'/cwm/img/{tmpl.id}',
+            'url': self.env['cristal.web.seo'].product_path(tmpl),
             'price': price,
             'price_txt': money(price),
             'from': len({round(p) for p, _v in prices}) > 1,
@@ -183,7 +185,45 @@ class CristalWebShop(models.AbstractModel):
             'variant_id': cheapest.id if len(variants) == 1 else False,
             'available': bool(avail),
             'tier': {'qty': tier[0], 'price': tier[1], 'txt': money(tier[1])} if tier else None,
+            # Sin stock: se muestra igual y se ofrece la alternativa que sí hay.
+            'alt': self._alt_dict(tmpl) if not avail else None,
         }
+
+    @api.model
+    def _alt_dict(self, tmpl):
+        alt = self.alternatives(tmpl, 1)[:1]
+        return {'id': alt.id, 'name': self.clean_name(alt.name),
+                'url': self.env['cristal.web.seo'].product_path(alt)} if alt else None
+
+    @api.model
+    def _kind_key(self, tmpl):
+        txt = unicodedata.normalize('NFKD', self.clean_name(tmpl.name).lower())
+        txt = re.sub(r'[^a-z0-9 ]', ' ', txt.encode('ascii', 'ignore').decode())
+        words = txt.split()
+        return words[0] if words else ''
+
+    @api.model
+    def alternatives(self, tmpl, limit=3):
+        """Productos parecidos CON stock para ofrecer cuando algo no hay: mismo tipo
+        (primera palabra del nombre, ej. "Suavizante") y mismo formato (granel o no);
+        si no aparece ninguno, la misma categoría. Lo más vendido primero."""
+        pool = self.env['product.template'].sudo().search(
+            self._catalog_domain() + [('id', '!=', tmpl.id)])
+        bulk, key = self.is_bulk(tmpl), self._kind_key(tmpl)
+        same = pool.filtered(lambda t: self.is_bulk(t) == bulk)
+        groups = [same.filtered(lambda t: self._kind_key(t) == key),
+                  same.filtered(lambda t: t.categ_id == tmpl.categ_id)]
+        out = self.env['product.template']
+        for group in groups:
+            for t in self.by_rank(group):
+                if len(out) >= limit:
+                    return out
+                variants = self._variants(t)
+                if any(self.available(v) and self.price(v) > 0 for v in variants):
+                    out |= t
+            if out:
+                return out
+        return out
 
     @api.model
     def cards(self, templates):
@@ -221,6 +261,7 @@ class CristalWebShop(models.AbstractModel):
         card['is_bidon20'] = self.is_bidon20(tmpl.product_variant_ids[:1])
         config = self._config()
         card['bidon_price'] = money(config.bidon_price if config else 3500)
+        card['alts'] = self.cards(self.alternatives(tmpl, 3)) if not card['available'] else []
         return card
 
     @api.model
