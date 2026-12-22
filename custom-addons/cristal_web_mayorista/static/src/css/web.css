@@ -25,8 +25,8 @@ p { margin: 0; }
 /* ── Estructura ── */
 .app { min-height: 100vh; display: flex; flex-direction: column; }
 .top { position: sticky; top: 0; z-index: 20; height: 72px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #FFF; border-bottom: 2px solid var(--line); }
-.logo { display: flex; align-items: center; gap: 8px; text-decoration: none; white-space: nowrap; }
-.logo-img { display: block; height: 46px; width: auto; }
+.logo { display: flex; align-items: center; gap: 6px; text-decoration: none; white-space: nowrap; margin-right: auto; min-width: 0; }
+.logo-img { display: block; height: 56px; width: auto; }
 .logo-a { font-size: 26px; font-weight: 700; color: var(--orange); }
 .logo-b { font-size: 17px; font-weight: 700; color: var(--ink); padding: 3px 8px; border: 2px solid var(--orange); border-radius: 8px; line-height: 1.1; }
 .top-back { display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 0 6px 0 0; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 18px; max-width: 55%; }
@@ -291,4 +291,13 @@ p { margin: 0; }
 @media (max-width: 370px) {
   .logo-img { height: 38px; }
   .logo-b { font-size: 14px; padding: 2px 6px; }
+}
+@media (max-width: 639px) {
+  .logo-img { height: 50px; }
+  .logo-b { font-size: 13px; padding: 2px 6px; border-width: 1.5px; }
+  .top-right { gap: 4px; }
+}
+@media (max-width: 370px) {
+  .logo-img { height: 42px; }
+  .logo-b { font-size: 12px; }
 }

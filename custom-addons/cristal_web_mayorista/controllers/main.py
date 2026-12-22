@@ -91,7 +91,7 @@ class CristalWebMayorista(http.Controller):
             'cwm_cart': cart_data,
             'cwm_sections': sections,
             'cwm_logo': '/web/image/website/%d/logo' % (shop._website().id or 16),
-            'cwm_version': '1.0.5',
+            'cwm_version': '1.0.6',
             'back': False,
             'title': 'Cristal Mayorista',
         }
