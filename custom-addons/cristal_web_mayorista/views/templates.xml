@@ -33,11 +33,11 @@
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
     <meta name="theme-color" content="#FFFFFF"/>
-    <title t-esc="title or 'Cristal Mayorista'"/>
-    <meta name="description" content="Química Cristal: productos de limpieza al por mayor, fabricados en Río Cuarto. Pedí fácil desde el celular."/>
-    <link rel="preconnect" href="https://fonts.googleapis.com"/>
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;600;700&amp;display=swap"/>
+    <title t-esc="seo['title'] if seo else (title or 'Cristal Mayorista')"/>
+    <t t-if="seo" t-call="cristal_web_mayorista.head_seo"/>
+    <meta t-else="" name="robots" content="noindex, follow"/>
+    <link rel="icon" href="/favicon.ico"/>
+    <link rel="preload" href="/cristal_web_mayorista/static/src/font/lexend.woff2" as="font" type="font/woff2" crossorigin="anonymous"/>
     <link rel="stylesheet" t-attf-href="/cristal_web_mayorista/static/src/css/web.css?v={{cwm_version}}"/>
 </head>
 <body t-att-data-page="page or ''" t-att-data-wa="cwm_wa" t-att-data-cart="json.dumps(cwm_cart)">
@@ -69,6 +69,7 @@
         <div class="layout">
             <main class="main" id="main">
                 <t t-out="0"/>
+                <t t-if="seo" t-call="cristal_web_mayorista.footer"/>
             </main>
             <aside class="side" id="side" t-if="not hide_bar">
                 <div class="side-box" id="side-box"></div>
@@ -90,11 +91,68 @@
 </html>
     </template>
 
+    <!-- Lo que leen Google, WhatsApp y Facebook (solo páginas que se indexan) -->
+    <template id="head_seo" name="CWM SEO">
+        <meta name="description" t-att-content="seo['description']"/>
+        <meta name="robots" content="index, follow, max-image-preview:large"/>
+        <link rel="canonical" t-att-href="seo['canonical']"/>
+        <meta property="og:type" t-att-content="seo['type']"/>
+        <meta property="og:site_name" t-att-content="seo['site']"/>
+        <meta property="og:locale" content="es_AR"/>
+        <meta property="og:title" t-att-content="seo['title']"/>
+        <meta property="og:description" t-att-content="seo['description']"/>
+        <meta property="og:url" t-att-content="seo['canonical']"/>
+        <meta property="og:image" t-att-content="seo['image']"/>
+        <t t-if="seo['image_big']">
+            <meta property="og:image:width" content="1200"/>
+            <meta property="og:image:height" content="630"/>
+        </t>
+        <meta name="twitter:card" t-att-content="'summary_large_image' if seo['image_big'] else 'summary'"/>
+        <meta t-if="seo['verify']" name="google-site-verification" t-att-content="seo['verify']"/>
+        <script t-if="seo['ld']" type="application/ld+json"><t t-out="seo['ld']"/></script>
+    </template>
+
+    <template id="crumbs" name="CWM camino">
+        <nav class="crumbs" aria-label="Dónde estás" t-if="crumbs">
+            <t t-foreach="crumbs" t-as="k"><t t-if="not k_last"><a t-att-href="k[1]" t-esc="k[0]"/> › </t><span t-else="" aria-current="page" t-esc="k[0]"/></t>
+        </nav>
+    </template>
+
+    <template id="faq_block" name="CWM preguntas">
+        <section class="block faq" t-if="faq">
+            <h2>Preguntas frecuentes</h2>
+            <details t-foreach="faq" t-as="f">
+                <summary t-esc="f['q']"/>
+                <p t-esc="f['a']"/>
+            </details>
+        </section>
+    </template>
+
+    <template id="footer" name="CWM pie">
+        <footer class="foot foot-nav">
+            <nav aria-label="Secciones">
+                <t t-foreach="cwm_sections" t-as="s"><a t-attf-href="/seccion/{{s.slug}}" t-esc="s.name"/></t>
+            </nav>
+            <nav aria-label="Información">
+                <t t-foreach="cwm_menu" t-as="m"><a t-att-href="m[1]" t-esc="m[0]"/></t>
+            </nav>
+            <p>Cristal Mayorista, de Química Cristal · San Martín 2350, Río Cuarto, Córdoba</p>
+            <p>Lunes a viernes de 8 a 13 y de 17 a 20. Sábados de 9 a 13.</p>
+            <p t-if="cwm_logged"><a href="/salir">No soy yo / salir</a></p>
+        </footer>
+    </template>
+
+    <template id="sitemap" name="CWM sitemap">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+<t t-foreach="items" t-as="i"><url><loc t-esc="i['loc']"/><lastmod t-if="i.get('lastmod')" t-esc="i['lastmod']"/><image:image t-if="i.get('image')"><image:loc t-esc="i['image']"/></image:image></url>
+</t></urlset>
+    </template>
+
     <!-- Tarjeta de producto (grilla) -->
     <template id="card" name="CWM tarjeta">
         <div class="card" t-att-data-tmpl="c['id']">
-            <a class="card-link" t-attf-href="/producto/{{c['id']}}">
-                <div class="card-img"><img t-att-src="c['img']" t-att-alt="c['name']" loading="lazy"/></div>
+            <a class="card-link" t-att-href="c['url']">
+                <div class="card-img"><img t-att-src="c['img']" t-att-alt="c['name']" width="96" height="96" t-att-loading="'lazy' if c_index &gt; 1 or page != 'section' else None"/></div>
                 <div class="card-name" t-esc="c['name']"/>
                 <div class="card-unit" t-esc="c['unit']"/>
                 <div class="card-price"><small t-if="c['from']">desde </small><t t-esc="c['price_txt']"/></div>
@@ -103,7 +161,7 @@
             <div class="card-act">
                 <t t-if="not c['available']">
                     <span class="nostock">Sin stock por ahora</span>
-                    <a class="btn btn-outline btn-alt" t-if="c.get('alt')" t-attf-href="/producto/{{c['alt']['id']}}">
+                    <a class="btn btn-outline btn-alt" t-if="c.get('alt')" t-att-href="c['alt']['url']">
                         Llevá <t t-esc="c['alt']['name']"/> ›</a>
                 </t>
                 <t t-elif="c['variant_id']">
@@ -112,7 +170,7 @@
                     </div>
                 </t>
                 <t t-else="">
-                    <a class="btn btn-outline" t-attf-href="/producto/{{c['id']}}">Elegir · <t t-esc="c['variants']"/> opciones</a>
+                    <a class="btn btn-outline" t-att-href="c['url']">Elegir · <t t-esc="c['variants']"/> opciones</a>
                 </t>
             </div>
         </div>
@@ -234,10 +292,12 @@
                     <span><b>Bidones con recambio</b>: devolvés el vacío con tapa y no se cobra.</span></div>
             </section>
             <t t-call="cristal_web_mayorista.help_box"/>
-            <footer class="foot">
-                <p>Química Cristal · San Martín 2350, Río Cuarto</p>
-                <p t-if="cwm_logged"><a href="/salir">No soy yo / salir</a></p>
-            </footer>
+            <section class="block prose">
+                <h2>Fábrica de productos de limpieza en Río Cuarto</h2>
+                <p>Somos Química Cristal. Vendemos <a href="/seccion/cocina">detergentes y desengrasantes</a>, <a href="/seccion/pisos-y-bano">lavandinas y limpiadores para pisos</a>, <a href="/seccion/lavanderia">jabón líquido y suavizante para ropa</a> por mayor, en <a href="/seccion/bidones">bidones de 20 litros</a>.</p>
+                <p>Le vendemos a revendedores, lavaderos, comercios gastronómicos y empresas. Mirá cómo comprar <a href="/para-revender">productos de limpieza para revender</a> y a qué <a href="/envios">localidades llegamos</a>.</p>
+            </section>
+            <t t-call="cristal_web_mayorista.faq_block"/>
         </t>
     </template>
 
@@ -279,6 +339,7 @@
         <t t-call="cristal_web_mayorista.layout">
             <t t-set="page" t-value="'section'"/>
             <t t-set="back_label" t-value="'Inicio'"/>
+            <t t-call="cristal_web_mayorista.crumbs"/>
             <section class="head">
                 <h1 t-esc="section.name"/>
                 <p class="muted" t-if="section.subtitle" t-esc="section.subtitle"/>
@@ -294,6 +355,11 @@
             <div class="grid" t-if="cards"><t t-foreach="cards" t-as="c"><t t-call="cristal_web_mayorista.card"/></t></div>
             <section class="empty" t-else=""><p class="empty-title">Por ahora no hay productos en esta sección.</p></section>
             <t t-call="cristal_web_mayorista.help_box"/>
+            <section class="block prose" t-if="seo_text">
+                <h2><t t-esc="section.name"/> por mayor</h2>
+                <p t-foreach="seo_text" t-as="par" t-esc="par"/>
+            </section>
+            <t t-call="cristal_web_mayorista.faq_block"/>
         </t>
     </template>
 
@@ -322,8 +388,9 @@
         <t t-call="cristal_web_mayorista.layout">
             <t t-set="page" t-value="'product'"/>
             <t t-set="back_label" t-value="section.name if section else 'Inicio'"/>
+            <t t-call="cristal_web_mayorista.crumbs"/>
             <div class="pdp" t-att-data-tmpl="p['id']">
-                <div class="pdp-img"><img t-att-src="p['img']" t-att-alt="p['name']"/></div>
+                <div class="pdp-img"><img t-att-src="p['img']" t-att-alt="alt" width="512" height="512" fetchpriority="high"/></div>
                 <div class="pdp-info">
                     <h1 t-esc="p['name']"/>
                     <p class="muted" t-if="p['description']" t-esc="p['description']"/>
@@ -382,8 +449,95 @@
                         <p class="note-title">Recambio de bidones</p>
                         <p>Si nos devolvés el bidón vacío con tapa, no se cobra. Si no, el bidón nuevo sale <t t-esc="p['bidon_price']"/>.</p>
                     </section>
+                    <section class="pdp-block prose" t-if="texts">
+                        <h2>Para qué sirve</h2>
+                        <p t-foreach="texts" t-as="par" t-esc="par"/>
+                    </section>
+                    <p class="pdp-more"><a href="/envios">Envíos y zonas</a> · <a href="/como-comprar">Cómo comprar</a></p>
                 </div>
             </div>
+            <section class="block" t-if="related">
+                <h2>También te puede servir</h2>
+                <div class="grid"><t t-foreach="related" t-as="c"><t t-call="cristal_web_mayorista.card"/></t></div>
+            </section>
+        </t>
+    </template>
+
+    <!-- ═══════════════════════ Información ═══════════════════════ -->
+    <template id="page_como_comprar" name="CWM cómo comprar">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'info'"/>
+            <t t-set="back_label" t-value="'Inicio'"/>
+            <section class="head"><h1 t-esc="h1"/>
+                <p class="muted">Pedís desde el celular en unos minutos. No hace falta registrarte.</p></section>
+            <section class="prose">
+                <h2>1. Elegí los productos</h2>
+                <p>Entrá a una sección o usá el buscador. Los precios mayoristas están a la vista. Tocá «Agregar» y poné la cantidad.</p>
+                <h2>2. Revisá tu pedido</h2>
+                <p>En «Mi pedido» ves el total y podés cambiar cantidades.</p>
+                <h2>3. Confirmá</h2>
+                <p>Dejás tu celular, nombre, email y localidad. Elegís si lo retirás o te lo llevamos, y si pagás en efectivo o por transferencia.</p>
+                <h2>4. Te avisamos por WhatsApp</h2>
+                <p>Te escribimos con el número de pedido. Si retirás, esperá el aviso de que está listo. Horario del local: <t t-esc="horario"/></p>
+            </section>
+            <a class="btn btn-primary btn-block btn-lg" href="/seccion/bidones">Ver los bidones de 20 L</a>
+            <t t-call="cristal_web_mayorista.faq_block"/>
+            <t t-call="cristal_web_mayorista.help_box"/>
+        </t>
+    </template>
+
+    <template id="page_envios" name="CWM envíos">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'info'"/>
+            <t t-set="back_label" t-value="'Inicio'"/>
+            <section class="head"><h1 t-esc="h1"/>
+                <p class="muted">Salimos desde nuestra fábrica en Río Cuarto.</p></section>
+            <section class="prose">
+                <h2>Río Cuarto y Las Higueras</h2>
+                <p>Envío a domicilio por <t t-esc="facts['envio']"/>. <b>Gratis desde <t t-esc="facts['gratis']"/></b>. Compra mínima para envío: <t t-esc="facts['piso']"/>.</p>
+                <t t-foreach="routes" t-as="r">
+                    <h2>Camión de la ruta <t t-esc="r['name']"/></h2>
+                    <p>Compra mínima <t t-esc="facts['minimo']"/>, sin contar el envío.<t t-if="r['date']"> Próxima salida: <b><t t-esc="r['date']"/></b>.</t></p>
+                    <p>Llegamos a <t t-foreach="r['towns']" t-as="w"><t t-esc="w"/><t t-if="not w_last">, </t></t>.</p>
+                </t>
+                <h2>Otras localidades</h2>
+                <p>Podés retirar en San Martín 2350, Río Cuarto, o mandar un comisionista. Son los mismos precios y sin mínimo.</p>
+                <h2>Retiro en el local</h2>
+                <p>Primero hacé el pedido y esperá nuestro aviso por WhatsApp. <t t-esc="horario"/></p>
+            </section>
+            <a class="btn btn-primary btn-block btn-lg" href="/">Empezar un pedido</a>
+            <t t-call="cristal_web_mayorista.faq_block"/>
+            <t t-call="cristal_web_mayorista.help_box"/>
+        </t>
+    </template>
+
+    <template id="page_para_revender" name="CWM para revender">
+        <t t-call="cristal_web_mayorista.layout">
+            <t t-set="page" t-value="'info'"/>
+            <t t-set="back_label" t-value="'Inicio'"/>
+            <section class="head"><h1 t-esc="h1"/>
+                <p class="muted">Comprás directo a la fábrica, en bidones de 20 litros.</p></section>
+            <section class="prose">
+                <p>Si tenés un negocio de limpieza, un almacén, un kiosco o vendés desde tu casa, acá armás todo el surtido en un solo pedido: líquidos en bidón, papel, bolsas, trapos, escobillones y aromatizantes.</p>
+                <p>Tu cliente vuelve a comprarte porque el producto le rinde igual compra tras compra. Es nuestra responsabilidad que cada tanda salga igual a la anterior.</p>
+            </section>
+            <section class="block" t-if="bulk">
+                <h2>Cuánto sale el litro</h2>
+                <p class="muted">Los bidones más pedidos, a precio de hoy.</p>
+                <table class="liters">
+                    <thead><tr><th scope="col">Producto</th><th scope="col">Bidón</th><th scope="col">El litro</th></tr></thead>
+                    <tbody><tr t-foreach="bulk" t-as="c">
+                        <td><a t-att-href="c['url']" t-esc="c['name']"/></td><td t-esc="c['price_txt']"/><td><b t-esc="c['liter']"/></td>
+                    </tr></tbody>
+                </table>
+                <a class="btn btn-primary btn-block btn-lg" href="/seccion/bidones">Ver todos los bidones</a>
+            </section>
+            <section class="block prose">
+                <h2>Para completar el surtido</h2>
+                <p><a href="/seccion/aromas">Aromatizantes y línea auto</a>, <a href="/seccion/papel">papel y bolsas</a> y <a href="/seccion/accesorios">baldes, trapos y escobillones</a>, también a precio mayorista.</p>
+            </section>
+            <t t-call="cristal_web_mayorista.faq_block"/>
+            <t t-call="cristal_web_mayorista.help_box"/>
         </t>
     </template>
 

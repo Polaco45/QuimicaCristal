@@ -176,6 +176,7 @@ class CristalWebShop(models.AbstractModel):
             'id': tmpl.id,
             'name': self.clean_name(tmpl.name),
             'img': f'/cwm/img/{tmpl.id}',
+            'url': self.env['cristal.web.seo'].product_path(tmpl),
             'price': price,
             'price_txt': money(price),
             'from': len({round(p) for p, _v in prices}) > 1,
@@ -191,7 +192,8 @@ class CristalWebShop(models.AbstractModel):
     @api.model
     def _alt_dict(self, tmpl):
         alt = self.alternatives(tmpl, 1)[:1]
-        return {'id': alt.id, 'name': self.clean_name(alt.name)} if alt else None
+        return {'id': alt.id, 'name': self.clean_name(alt.name),
+                'url': self.env['cristal.web.seo'].product_path(alt)} if alt else None
 
     @api.model
     def _kind_key(self, tmpl):

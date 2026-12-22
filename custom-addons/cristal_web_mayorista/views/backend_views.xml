@@ -39,6 +39,11 @@
                         <field name="categ_ids" widget="many2many_tags"/>
                         <field name="template_ids" widget="many2many_tags"/>
                     </group>
+                    <group string="Google">
+                        <field name="seo_title"/>
+                        <field name="seo_description"/>
+                        <field name="seo_text"/>
+                    </group>
                 </sheet>
             </form>
         </field>
@@ -77,6 +82,30 @@
               groups="sales_team.group_sale_manager"/>
     <menuitem id="cwm_menu_secciones" name="Secciones" parent="cwm_menu_root"
               action="cwm_seccion_action" sequence="10"/>
+    <record id="cwm_product_seo_list" model="ir.ui.view">
+        <field name="name">product.template.cwm.seo.list</field>
+        <field name="model">product.template</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <list editable="bottom" create="false" delete="false">
+                <field name="name" readonly="1"/>
+                <field name="cwm_texto"/>
+                <field name="cwm_seo_title"/>
+                <field name="cwm_seo_description"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="cwm_product_seo_action" model="ir.actions.act_window">
+        <field name="name">Textos de productos (web mayorista)</field>
+        <field name="res_model">product.template</field>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="cwm_product_seo_list"/>
+        <field name="domain">[('is_mayorista_catalog', '=', True), ('sale_ok', '=', True)]</field>
+    </record>
+
+    <menuitem id="cwm_menu_product_seo" name="Textos de productos" parent="cwm_menu_root"
+              action="cwm_product_seo_action" sequence="15"/>
     <menuitem id="cwm_menu_carritos" name="Carritos" parent="cwm_menu_root"
               action="cwm_carrito_action" sequence="20"/>
 
