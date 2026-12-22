@@ -65,6 +65,31 @@ class TestCalculo(unittest.TestCase):
         self.assertIsNone(calculo.leer_ipc('2,5'))
         self.assertIsNone(calculo.leer_ipc('2026-11:80'))
 
+    def test_canasta(self):
+        ventas = {1: 500, 2: 300, 3: 150, 4: 50, 5: 0}
+        self.assertEqual(calculo.armar_canasta(ventas, 65), [1, 2])       # 80 % ya cubre
+        self.assertEqual(calculo.armar_canasta(ventas, 85), [1, 2, 3])
+        self.assertEqual(calculo.armar_canasta({}, 65), [])
+
+    def test_canasta_sube_3_por_mes(self):
+        # La lista no se movió: la canasta sube 3 %.
+        self.assertEqual(calculo.precio_canasta_mes(9000, 10000, 10), (9270, 7.3))
+        # La lista subió 1,5 % (10.150): se suma solo la diferencia hasta 3 %.
+        precio, desc = calculo.precio_canasta_mes(9000, 10150, 10)
+        self.assertEqual(precio, 9270)
+        # El proveedor subió 5 %: se toma el aumento real completo y el descuento queda.
+        self.assertEqual(calculo.precio_canasta_mes(9000, 10500, 10), (9450, 10.0))
+        # Nunca pasa el precio de lista.
+        self.assertEqual(calculo.precio_canasta_mes(9900, 10000, 1), (10000, 0.0))
+        # Sin referencia (renglón nuevo): sigue a la lista con su descuento.
+        self.assertEqual(calculo.precio_canasta_mes(0, 10000, 5), (9500, 5.0))
+
+    def test_regla_300_mil(self):
+        self.assertEqual(calculo.promedio_mensual(900000, 90), 300000)
+        self.assertEqual(calculo.decidir_lista_empresa(350000, 300000, 30), 'esperar')
+        self.assertEqual(calculo.decidir_lista_empresa(350000, 300000, 120), 'grande')
+        self.assertEqual(calculo.decidir_lista_empresa(299999, 300000, 120), 'empresa')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -124,3 +124,61 @@ def leer_ipc(texto):
     if len(periodo) != 7 or periodo[4] != '-' or not (0.0 <= pct <= 50.0):
         return None
     return periodo, pct
+
+
+# ───────────────────────── listas de empresa (Sergio, 22/12/2026) ─────────────────────────
+def armar_canasta(ventas_por_producto, cobertura_pct=65.0):
+    """Productos que suman `cobertura_pct` % de lo que compra el cliente.
+
+    `ventas_por_producto` = {product_id: monto}. Devuelve los ids, del que más
+    compra al que menos, hasta cubrir ese porcentaje.
+    """
+    filas = sorted(((m, pid) for pid, m in ventas_por_producto.items() if m and m > 0),
+                   key=lambda f: (-f[0], f[1]))
+    total = sum(m for m, _pid in filas)
+    if total <= 0:
+        return []
+    canasta, acumulado = [], 0.0
+    for monto, pid in filas:
+        if acumulado >= total * cobertura_pct / 100.0:
+            break
+        canasta.append(pid)
+        acumulado += monto
+    return canasta
+
+
+def precio_canasta_mes(precio_referencia, precio_lista, descuento_pct, suba_pct=3.0, paso=10.0):
+    """Precio de canasta del mes y el descuento sobre la lista que lo da.
+
+    La canasta sube `suba_pct` % en total por mes respecto del precio que tenía
+    en la aplicación anterior (`precio_referencia`). Si la lista ya subió más
+    que eso (aumento real), se toma el aumento completo. Nunca pasa el precio
+    de lista ni baja. Devuelve (precio, descuento %).
+    """
+    if not precio_lista or precio_lista <= 0:
+        return 0.0, 0.0
+    siguiendo_lista = redondear(precio_lista * (1.0 - (descuento_pct or 0.0) / 100.0), paso)
+    objetivo = siguiendo_lista
+    if precio_referencia and precio_referencia > 0:
+        objetivo = max(siguiendo_lista, redondear(precio_referencia * (1.0 + suba_pct / 100.0), paso))
+    objetivo = min(objetivo, precio_lista)
+    descuento = max(0.0, round((1.0 - objetivo / precio_lista) * 100.0, 4))
+    return objetivo, descuento
+
+
+def promedio_mensual(total, dias=90):
+    """Promedio por mes de un total vendido en `dias` días."""
+    if not dias or dias <= 0:
+        return 0.0
+    return total / (dias / 30.0)
+
+
+def decidir_lista_empresa(promedio_mes, minimo, dias_como_grande, dias_de_gracia=90):
+    """Qué le corresponde a una empresa con lista de grandes clientes.
+
+    'esperar' durante los primeros `dias_de_gracia` días; después 'grande' si
+    promedia `minimo` o más por mes y 'empresa' (lista común) si no llega.
+    """
+    if dias_como_grande < dias_de_gracia:
+        return 'esperar'
+    return 'grande' if promedio_mes >= minimo else 'empresa'
