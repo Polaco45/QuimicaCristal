@@ -90,8 +90,8 @@ class CristalWebMayorista(http.Controller):
             'cwm_wa': shop.whatsapp_number(),
             'cwm_cart': cart_data,
             'cwm_sections': sections,
-            'cwm_logo': '/web/image/website/%d/logo' % (shop._website().id or 16),
-            'cwm_version': '1.0.6',
+            'cwm_logo': '/cristal_web_mayorista/static/src/img/logo.png?v=2',
+            'cwm_version': '1.0.7',
             'back': False,
             'title': 'Cristal Mayorista',
         }

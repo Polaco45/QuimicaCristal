@@ -52,7 +52,7 @@
             </t>
             <t t-else="">
                 <a class="logo" href="/" aria-label="Cristal Mayorista, inicio">
-                    <img class="logo-img" t-att-src="cwm_logo" alt="Química Cristal" width="132" height="48"/>
+                    <img class="logo-img" t-att-src="cwm_logo" alt="Química Cristal" width="123" height="50"/>
                     <span class="logo-b">Mayorista</span>
                 </a>
             </t>
