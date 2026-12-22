@@ -307,3 +307,5 @@ p { margin: 0; }
 }
 .block .grid + .btn { margin-top: 14px; }
 .block.bulk h2 + .muted { margin: -4px 0 12px; }
+.card-act .btn-alt { display: block; margin-top: 8px; font-size: 15px; white-space: normal; line-height: 1.25; text-align: center; }
+.pdp-block .grid.alts { margin: 8px 0 14px; }
