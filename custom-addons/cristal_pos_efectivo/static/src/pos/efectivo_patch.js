@@ -4,6 +4,7 @@ import { _t } from "@web/core/l10n/translation";
 import { patch } from "@web/core/utils/patch";
 import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment_screen";
 import { PosOrder } from "@point_of_sale/app/models/pos_order";
+import { ControlButtons } from "@point_of_sale/app/screens/product_screen/control_buttons/control_buttons";
 
 // Sergio, 23/12/2026: al público se le cobra el precio de lista con cualquier medio de pago;
 // si paga TODO en efectivo, la venta pasa sola a la lista de efectivo. Pago mixto = precio de
@@ -30,7 +31,12 @@ function listaQueCorresponde(order, metodos) {
     if (order.lines.some((line) => line.refunded_orderline_id)) {
         return null;
     }
-    const todoEfectivo = metodos.length > 0 && metodos.every((m) => m?.type === "cash");
+    // Sin pagos cargados todavía vale lo que el cajero marcó con el botón «Paga en efectivo»
+    // mientras arma la venta (el cliente ve ese precio en su pantalla).
+    if (!metodos.length) {
+        return order.uiState?.cristalPagaEfectivo ? l.efectivo : l.publico;
+    }
+    const todoEfectivo = metodos.every((m) => m?.type === "cash");
     return todoEfectivo ? l.efectivo : l.publico;
 }
 
@@ -54,9 +60,35 @@ patch(PosOrder.prototype, {
     updatePricelistAndFiscalPosition(newPartner) {
         super.updatePricelistAndFiscalPosition(...arguments);
         const l = listas(this);
-        if (l && this.pricelist_id?.id === l.efectivo.id) {
+        if (l && [l.efectivo.id, l.publico.id].includes(this.pricelist_id?.id)) {
             ajustarLista(this, metodosDe(this));
         }
+    },
+});
+
+// Botón en la pantalla de productos: el cajero pregunta cómo paga y lo marca antes de
+// cobrar, así el precio (y la pantalla del cliente) ya muestran el de efectivo.
+patch(ControlButtons.prototype, {
+    get cristalMostrarEfectivo() {
+        const order = this.currentOrder;
+        const l = listas(order);
+        return !!l && [l.publico.id, l.efectivo.id].includes(order.pricelist_id?.id);
+    },
+    get cristalEsEfectivo() {
+        const order = this.currentOrder;
+        const l = listas(order);
+        return !!l && order.pricelist_id?.id === l.efectivo.id;
+    },
+    cristalClickEfectivo() {
+        const order = this.currentOrder;
+        const l = listas(order);
+        if (!l) {
+            return;
+        }
+        const pasaAEfectivo = order.pricelist_id?.id !== l.efectivo.id;
+        order.uiState.cristalPagaEfectivo = pasaAEfectivo;
+        // Si ya había pagos cargados, mandan los pagos.
+        ajustarLista(order, metodosDe(order));
     },
 });
 
@@ -76,7 +108,11 @@ patch(PaymentScreen.prototype, {
         const order = this.currentOrder;
         // Se decide ANTES de agregar el pago, así el importe del pago sale ya con el precio
         // que corresponde.
-        const cambio = ajustarLista(order, [...metodosDe(order), paymentMethod]);
+        const metodos = [...metodosDe(order), paymentMethod];
+        if (listas(order)) {
+            order.uiState.cristalPagaEfectivo = metodos.every((m) => m?.type === "cash");
+        }
+        const cambio = ajustarLista(order, metodos);
         if (cambio) {
             this.cristalAvisar(order);
         }
