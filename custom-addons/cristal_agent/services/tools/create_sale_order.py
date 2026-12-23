@@ -1043,11 +1043,17 @@ class CreateSaleOrder(AgentTool):
                     # referido (5 %): se aplican solos cuando no hay 20 % de primera compra
                     # ni precio de promo cerrado. Joaco (03/11/2026): "avanza con todo esto".
                     pct, why = 0.0, None
-                    if partner.agent_level == 'oro':
+                    # Sergio 23/12/2026: al mayorista se le cobra la lista y nada más. Sin
+                    # nivel, referido ni frecuencia; solo vale un cupón ya entregado.
+                    benefits_off = partner._agent_auto_discounts_off()
+                    if benefits_off:
+                        pass
+                    elif partner.agent_level == 'oro':
                         pct, why = float(config.level_oro_discount or 10.0), 'nivel ORO'
                     elif partner.agent_level == 'plata':
                         pct, why = float(config.level_plata_discount or 5.0), 'nivel PLATA'
-                    credit = float(getattr(partner, 'agent_referral_credit_pct', 0.0) or 0.0)
+                    credit = 0.0 if benefits_off else float(
+                        getattr(partner, 'agent_referral_credit_pct', 0.0) or 0.0)
                     if credit > pct:
                         pct, why = credit, 'crédito por referido'
                     # Un 20 % vigente en un borrador reutilizado manda: no se pisa.

@@ -53,6 +53,11 @@ class CristalAgentRouteSelftest(models.TransientModel):
         results = []
         try:
             with self.env.cr.savepoint():
+                # Los casos de cupón, frecuencia, nivel y referido prueban esa lógica
+                # prendida; en producción está apagada (Sergio 23/12/2026). Se deshace
+                # con el resto del autotest.
+                self.env['ir.config_parameter'].sudo().set_param(
+                    'cristal_agent.descuentos_automaticos', 'si')
                 self._run_all(results)
                 raise _SelftestRollback()
         except _SelftestRollback:

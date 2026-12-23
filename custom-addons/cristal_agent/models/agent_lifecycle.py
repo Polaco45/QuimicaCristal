@@ -215,6 +215,9 @@ ACTION_SELECTION = [(k, v[0]) for k, v in ACTIONS.items()]
 RETENTION_PREFIXES = ('n_', 'k_', 'w_', 'a_reposicion', 'r_', 'd_')
 # v1.70 — beneficios de retención (Joaco: "de arranque" a todos, sin grupo de control).
 NO_HOLDOUT_PREFIXES = ('k_', 'w_')
+# Acciones que entregan un beneficio nuevo (envío sin cargo, cupón, crédito por referido).
+# Con los descuentos automáticos apagados no se planifican (Sergio 23/12/2026).
+BENEFIT_ACTION_PREFIXES = ('w_envio', 'w_cupon', 'f_referidos')
 COUPON_2ND = (10.0, 8000.0, 21)       # %, tope $, días de vigencia
 WINBACK_DAYS = (30, 40, 55)           # pregunta · envío sin cargo · cupón 10 %
 WINBACK_PERK_DAYS = 14
@@ -378,7 +381,22 @@ class ResPartnerLifecycle(models.Model):
         help="La cuenta tiene envío gratis en todos los pedidos, sin mínimo. Se marca en la "
              "empresa y vale para todas sus sedes y contactos.")
 
+    @api.model
+    def _agent_auto_discounts_off(self):
+        """Sergio, 23/12/2026: a mayoristas se les cobra la lista Mayorista y nada más. Sin
+        descuento por frecuencia, nivel ni referido, sin cupones nuevos y sin envío sin cargo
+        de recuperación; las ofertas por cantidad se lanzan aparte como promociones. Los
+        cupones ya entregados valen hasta su vencimiento. Para volver a prenderlos:
+        parámetro cristal_agent.descuentos_automaticos = si."""
+        value = self.env['ir.config_parameter'].sudo().get_param(
+            'cristal_agent.descuentos_automaticos', 'no')
+        return (value or 'no').strip().lower() not in ('si', 'sí', '1', 'true')
+
     def agent_grant_coupon(self, pct, cap, days, note):
+        if self._agent_auto_discounts_off():
+            _logger.info("Cupón %s%% no entregado (descuentos automáticos apagados): %s",
+                         pct, note)
+            return
         for p in self.sudo():
             expires = fields.Date.context_today(p) + timedelta(days=days)
             p.write({'agent_coupon_pct': pct, 'agent_coupon_cap': cap,
@@ -403,6 +421,8 @@ class ResPartnerLifecycle(models.Model):
         """v1.70 — Descuento por frecuencia: 3 % desde el 3er pedido en 60 días y 5 %
         desde el 5º; se pierde si pasan 45 días sin comprar. Devuelve (pct, motivo)."""
         self.ensure_one()
+        if self._agent_auto_discounts_off():
+            return 0.0, None
         today = today or fields.Date.context_today(self)
         dates = self._agent_purchase_dates(today - timedelta(days=60))
         if not dates or (today - max(dates)).days > 45:
@@ -434,6 +454,8 @@ class ResPartnerLifecycle(models.Model):
 
     def agent_grant_referral_credit(self, pct, note):
         """Deja (o sube a) `pct` el crédito por referido, con su motivo."""
+        if self._agent_auto_discounts_off():
+            return
         for p in self.sudo():
             if pct > (p.agent_referral_credit_pct or 0.0):
                 p.write({'agent_referral_credit_pct': pct,
@@ -989,11 +1011,15 @@ class CristalAgentNBA(models.Model):
         mode = config.lifecycle_mode or 'dry_run'
         cap = limit if limit is not None else (config.lifecycle_daily_cap or 30)
         cands = []
+        benefits_off = self.env['res.partner']._agent_auto_discounts_off()
         for p in partners:
             if p.agent_lifecycle in (False, 'lost', 'no_contact'):
                 continue
             c = self._candidate(p, stats[p.id], today, config)
             if not c:
+                continue
+            # Sergio 23/12/2026: sin acciones que regalan descuento, cupón o envío.
+            if benefits_off and c[0].startswith(BENEFIT_ACTION_PREFIXES):
                 continue
             if self._blocked_reason(p, today):
                 continue
