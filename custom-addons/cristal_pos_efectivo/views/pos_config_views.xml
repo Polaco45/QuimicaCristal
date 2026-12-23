@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="pos_config_view_form_cristal_efectivo" model="ir.ui.view">
+        <field name="name">pos.config.form.cristal.efectivo</field>
+        <field name="model">pos.config</field>
+        <field name="inherit_id" ref="point_of_sale.pos_config_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group string="Precio de lista y efectivo" name="cristal_efectivo">
+                    <field name="cristal_lista_publico_id"/>
+                    <field name="cristal_lista_efectivo_id"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>
