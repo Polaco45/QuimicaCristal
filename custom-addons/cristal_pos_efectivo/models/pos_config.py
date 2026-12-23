@@ -16,3 +16,12 @@ class PosConfig(models.Model):
     cristal_lista_efectivo_id = fields.Many2one(
         'product.pricelist', string="Lista de efectivo",
         help="Lista a la que pasa sola la venta al público cuando se cobra todo en efectivo.")
+    # Sergio, 23/12/2026 (ampliación): compra grande. En efectivo puede llevar la lista de
+    # compra grande (otro 10 %); con otro medio de pago, como mucho la lista de efectivo.
+    cristal_lista_grande_id = fields.Many2one(
+        'product.pricelist', string="Lista de compra grande",
+        help="Lista que el cajero puede aplicar a una compra grande pagada toda en efectivo.")
+    cristal_compra_grande = fields.Float(
+        string="Compra grande desde ($)",
+        help="Total de la venta a precio de lista desde el que cuenta como compra grande. "
+             "En 0 no hay compra grande.")

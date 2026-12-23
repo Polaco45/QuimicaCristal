@@ -2,13 +2,12 @@
 <templates id="template" xml:space="preserve">
     <t t-name="cristal_pos_efectivo.ControlButtons" t-inherit="point_of_sale.ControlButtons" t-inherit-mode="extension">
         <xpath expr="//SelectPartnerButton" position="after">
-            <button t-if="!props.showRemainingButtons and cristalMostrarEfectivo"
-                    class="cristal-efectivo-btn btn btn-lg flex-shrink-0"
-                    t-att-class="cristalEsEfectivo ? 'btn-success' : 'btn-light'"
-                    t-on-click="() => this.cristalClickEfectivo()">
-                <i class="fa fa-money me-1" role="img" aria-label="Efectivo" title="Efectivo"/>
-                <t t-if="cristalEsEfectivo">Efectivo: precio aplicado</t>
-                <t t-else="">Paga en efectivo</t>
+            <button t-if="!props.showRemainingButtons and cristalNivel >= 0"
+                    class="cristal-precio-btn btn btn-lg flex-shrink-0"
+                    t-att-class="cristalNivel ? 'btn-success' : 'btn-light'"
+                    t-on-click="() => this.cristalClickPrecio()">
+                <i class="fa fa-money me-1" role="img" aria-label="Precio" title="Precio"/>
+                <t t-esc="cristalEtiqueta"/>
             </button>
         </xpath>
     </t>

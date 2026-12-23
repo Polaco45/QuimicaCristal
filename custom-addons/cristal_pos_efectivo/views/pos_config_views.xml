@@ -9,6 +9,8 @@
                 <group string="Precio de lista y efectivo" name="cristal_efectivo">
                     <field name="cristal_lista_publico_id"/>
                     <field name="cristal_lista_efectivo_id"/>
+                    <field name="cristal_lista_grande_id"/>
+                    <field name="cristal_compra_grande"/>
                 </group>
             </xpath>
         </field>
