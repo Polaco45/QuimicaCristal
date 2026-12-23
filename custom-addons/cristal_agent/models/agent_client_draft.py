@@ -1246,12 +1246,16 @@ class CristalAgentClientDraft(models.Model):
             matched = matched + rows
         owner = cc.owner_user(config)
         SO = SO.with_company(last.company_id)
+        # Lista que la cuenta tiene HOY (Sergio 22/12/2026): con la del último pedido, una
+        # empresa que pasó de L.E 2 a L.E 1 seguía saliendo con el descuento de L.E 2.
+        own_list = (last.partner_id.with_company(last.company_id).property_product_pricelist
+                    or last.pricelist_id)
         vals = {
             'company_id': last.company_id.id,
             'partner_id': last.partner_id.id,
             'partner_invoice_id': last.partner_invoice_id.id,
             'partner_shipping_id': (ship_to or last.partner_shipping_id).id,
-            'pricelist_id': last.pricelist_id.id,
+            'pricelist_id': own_list.id,
             'fiscal_position_id': last.fiscal_position_id.id or False,
             'payment_term_id': last.payment_term_id.id or False,
             'team_id': last.team_id.id or False,
