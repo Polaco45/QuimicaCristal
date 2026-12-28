@@ -838,6 +838,18 @@ def stock_by_product(env, products):
             ('product_id', 'in', products.ids), ('location_id', '=', location_id)])
         for q in quants:
             out[q.product_id.id] = out.get(q.product_id.id, 0.0) + q.available_quantity
+        # v1.109.8 — Un kit (Pulverizador 1 L = envase + gatillo, Cerros 28/12) no tiene stock
+        # propio: lo que hay es lo que alcanzan sus componentes.
+        if 'mrp.bom' in env:
+            kits = env['mrp.bom'].sudo().search([
+                ('type', '=', 'phantom'), '|',
+                ('product_id', 'in', products.ids),
+                '&', ('product_id', '=', False),
+                ('product_tmpl_id', 'in', products.product_tmpl_id.ids)])
+            kit_products = products.filtered(
+                lambda p: p in kits.product_id or p.product_tmpl_id in kits.product_tmpl_id)
+            for p in kit_products.with_context(location=location_id):
+                out[p.id] = max(p.free_qty, 0.0)
         return out
     except Exception:  # noqa: BLE001 — sin stock a la vista, el pedido se arma igual
         _logger.exception("Borradores de empresas: no pude leer el stock")
