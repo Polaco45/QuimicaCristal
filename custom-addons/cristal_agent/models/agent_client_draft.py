@@ -587,9 +587,42 @@ class CristalAgentClientDraft(models.Model):
         for line in lines:
             need[line.product_id] = need.get(line.product_id, 0.0) + line.product_uom_qty
         stock = cc.stock_by_product(self.env, lines.product_id)
-        out = [f"{p.display_name[:40]}: pide {q:g}, hay {stock.get(p.id, 0.0):g}"
-               for p, q in need.items() if stock.get(p.id, 0.0) < q]
+        out = []
+        for p, q in need.items():
+            have = stock.get(p.id, 0.0)
+            if have >= q:
+                continue
+            why = self._stock_problem(p, q)
+            if why:
+                out.append(f"{p.display_name[:40]}: pide {q:g}, hay {have:g} ({why})")
         return '; '.join(out[:3])
+
+    def _stock_problem(self, product, qty):
+        """v1.109.8 — Joaco (28/12): que falte algo que entra seguido no lo frena, se carga y
+        se repone. Solo se le consulta si hace mucho que no entra (o nunca entró), si hace
+        mucho que no se vende (el precio puede estar viejo) o si hay otro en stock que lo
+        reemplaza. Devuelve el motivo o ''."""
+        days = self.env.context.get('cristal_stock_stale_days', 45)
+        now = fields.Datetime.now()
+        Move = self.env['stock.move'].sudo()
+        loc = int(self.env['ir.config_parameter'].sudo().get_param(
+            'cristal_agent.client_draft_stock_location_id') or 8)
+        last_in = Move.search([('product_id', '=', product.id), ('state', '=', 'done'),
+                               ('location_dest_id', '=', loc), ('location_id', '!=', loc)],
+                              order='date desc', limit=1)
+        if not last_in or last_in.date < now - timedelta(days=days):
+            return "hace mucho que no entra" if last_in else "nunca entró"
+        last_sale = self.env['sale.order.line'].sudo().search([
+            ('product_id', '=', product.id), ('order_id.state', 'in', ('sale', 'done'))],
+            order='id desc', limit=1)
+        if last_sale and last_sale.order_id.date_order < now - timedelta(days=180):
+            return "hace más de 6 meses que no se vende: revisá el precio"
+        # Lo de fabricación propia se hace: no se ofrece otro aunque haya.
+        own = (product.categ_id.complete_name or '').lower().startswith('fabricaci')
+        alt = [] if own else ca.stock_alternatives(self.env, product, qty=qty, limit=1)
+        if alt:
+            return f"hay {alt[0][0].display_name[:35]} en stock"
+        return ''
 
     def _confirm_block(self, config, order):
         """v1.98 — Por qué esta cotización NO se confirma sola ('' = se confirma). Reglas
@@ -2823,9 +2856,11 @@ class CristalAgentClientDraft(models.Model):
                       blem in got and 'decidí vos' in (d_st.note or ''), d_st.note)
                 # v1.109.7 — Lo que no alcanza no sale solo y al cliente no se le habla del stock.
                 check("stock: si algo no alcanza, el borrador espera a Joaco",
-                      'blem' in d_st._short_stock().lower(), d_st._short_stock())
-                # v1.109.8 — También en modo autónomo: con faltante no se confirma sola.
-                st_block = d_st._confirm_block(config, d_st.order_id)
+                      'blem' in d_st.with_context(cristal_stock_stale_days=0)._short_stock().lower(),
+                      d_st.with_context(cristal_stock_stale_days=0)._short_stock())
+                # v1.109.8 — También en modo autónomo: con faltante raro no se confirma sola.
+                st_block = d_st.with_context(cristal_stock_stale_days=0)._confirm_block(
+                    config, d_st.order_id)
                 check("stock: con faltante la cotización no se confirma sola",
                       'falta stock' in (st_block or ''), st_block)
                 check("stock: «hoy tengo 2 cajas, el resto lo estoy reponiendo» no sale",
