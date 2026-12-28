@@ -16,6 +16,7 @@ _logger = logging.getLogger(__name__)
 OVERDUE_DAYS = 30       # deuda vencida hace más de esto: el pedido no se confirma solo
 ORDER_FACTOR = 3.0      # total del pedido contra su habitual
 WAIT_HUMAN_MINUTES = 15  # si una persona venía hablando en el chat, se le da este tiempo
+HUMAN_ACTIVE_HOURS = 3   # v1.109.8 — si una persona escribió hace menos de esto, el chat es suyo
 
 
 class CristalAgentClientDraftAuto(models.Model):
@@ -230,11 +231,29 @@ class CristalAgentClientDraftAuto(models.Model):
         if order:
             self.order_id = order.id
 
+    def _human_wrote_since(self, config, since):
+        """True si una persona (no el bot ni el cliente) escribió en este chat desde «since»."""
+        self.ensure_one()
+        if not self.channel_id:
+            return False
+        bot = config.bot_partner_id.id or 2
+        msgs = self.env['mail.message'].sudo().search([
+            ('model', '=', 'discuss.channel'), ('res_id', '=', self.channel_id.id),
+            ('message_type', '=', 'whatsapp_message'),
+            ('author_id', 'not in', [bot, self.channel_id.whatsapp_partner_id.id or 0]),
+            ('date', '>=', since)])
+        return bool(msgs.filtered(lambda m: m.author_id.user_ids
+                                  and not cc.is_auto_reply(self.env, pc.plain(m.body))))
+
     def _human_is_on_it(self, config):
         """Una persona venía hablando en este chat. 'cerrar' si ya contestó, 'esperar' si hay
         que darle unos minutos, '' si el cliente quedó sin respuesta y lo atiende el sistema."""
         self.ensure_one()
         if self._answered_after_inbound(config):
+            return 'cerrar'
+        # v1.109.8 — Joaco venía hablando él con el cliente (Guille, 28/12): aunque tarde en
+        # contestar, el agente no se mete en la charla ni contesta lo que no escuchó.
+        if self._human_wrote_since(config, fields.Datetime.now() - timedelta(hours=HUMAN_ACTIVE_HOURS)):
             return 'cerrar'
         limit = fields.Datetime.now() - timedelta(minutes=WAIT_HUMAN_MINUTES)
         return 'esperar' if (self.last_inbound_at or limit) > limit else ''
@@ -245,6 +264,11 @@ class CristalAgentClientDraftAuto(models.Model):
         self.ensure_one()
         if self.direction != 'in' or not self.draft_text:
             return "no es una respuesta a un cliente"
+        # v1.109.8 — Lo que no alcanza espera a Joaco también en modo autónomo.
+        if self.kind == 'pedido':
+            short = self._short_stock()
+            if short:
+                return "falta stock: " + short
         return ''
 
     def _confirm_block(self, config, order):
@@ -255,6 +279,9 @@ class CristalAgentClientDraftAuto(models.Model):
             return "la confirmación automática está apagada"
         if order.state not in ('draft', 'sent'):
             return f"la cotización está en estado {order.state}"
+        short = self._short_stock()
+        if short:
+            return "falta stock: " + short + " (lo decidís vos)"
         if not order.order_line.filtered(
                 lambda l: not l.display_type and l.product_id.type != 'service'
                 and l.product_uom_qty > 0):
