@@ -385,8 +385,13 @@ def check_verdict(env, config, draft, verdict, products, context):
     # Un revendedor (etiqueta Mayorista) sí va al número de ventas: ahí lo atiende Claudio.
     reseller = any('mayorista' in cc._norm(t) for t in company.category_id.mapped('name')) \
         if company else False
-    if kind == 'derivar' and company and not reseller and SO.search_count(
-            [('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done'))], limit=1):
+    # v1.109.8 — También cuenta lo que compró por mostrador: Guille (28/12) tenía factura
+    # del local y el agente lo mandó al número de consumidor final.
+    if kind == 'derivar' and company and not reseller and (SO.search_count(
+            [('partner_id', 'child_of', company.id), ('state', 'in', ('sale', 'done'))], limit=1)
+            or env['account.move'].sudo().search_count(
+                [('partner_id', 'child_of', company.id), ('state', '=', 'posted'),
+                 ('move_type', '=', 'out_invoice')], limit=1)):
         issues.append(('derivar', "lo derivás a otro número y es una cuenta nuestra con pedidos: "
                                   "atendelo acá"))
     if kind != 'pedido' or not company:
