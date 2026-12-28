@@ -610,7 +610,11 @@ class CristalAgentClientDraft(models.Model):
         last_in = Move.search([('product_id', '=', product.id), ('state', '=', 'done'),
                                ('location_dest_id', '=', loc), ('location_id', '!=', loc)],
                               order='date desc', limit=1)
-        if not last_in or last_in.date < now - timedelta(days=days):
+        kit = 'mrp.bom' in self.env and self.env['mrp.bom'].sudo().search_count([
+            ('type', '=', 'phantom'), ('product_tmpl_id', '=', product.product_tmpl_id.id)])
+        if kit:
+            pass  # un kit no "entra": se arma con sus componentes
+        elif not last_in or last_in.date < now - timedelta(days=days):
             return "hace mucho que no entra" if last_in else "nunca entró"
         last_sale = self.env['sale.order.line'].sudo().search([
             ('product_id', '=', product.id), ('order_id.state', 'in', ('sale', 'done'))],
@@ -2867,6 +2871,18 @@ class CristalAgentClientDraft(models.Model):
                     config, d_st.order_id)
                 check("stock: con faltante la cotización no se confirma sola",
                       'falta stock' in (st_block or ''), st_block)
+                # v1.109.8 — Un kit (envase + gatillo) cuenta lo que alcanzan sus componentes.
+                kit_bom = env['mrp.bom'].sudo().search(
+                    [('type', '=', 'phantom'), ('product_id', '!=', False)], limit=1) \
+                    if 'mrp.bom' in env else False
+                if kit_bom:
+                    kp = kit_bom.product_id
+                    got_kit = cc.stock_by_product(env, kp).get(kp.id, 0.0)
+                    check("stock: un kit muestra lo que alcanzan sus componentes",
+                          got_kit == max(kp.with_context(location=int(
+                              env['ir.config_parameter'].sudo().get_param(
+                                  'cristal_agent.client_draft_stock_location_id') or 8)).free_qty,
+                              0.0), (kp.display_name, got_kit))
                 check("stock: «hoy tengo 2 cajas, el resto lo estoy reponiendo» no sale",
                       bool(ca.STOCK_TALK.search("Hoy tengo 2 cajas, el resto lo estoy reponiendo."))
                       and not ca.STOCK_TALK.search("Perfecto Paula, te armo la cotización de 40 "
