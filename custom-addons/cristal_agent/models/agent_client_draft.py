@@ -2824,6 +2824,10 @@ class CristalAgentClientDraft(models.Model):
                 # v1.109.7 — Lo que no alcanza no sale solo y al cliente no se le habla del stock.
                 check("stock: si algo no alcanza, el borrador espera a Joaco",
                       'blem' in d_st._short_stock().lower(), d_st._short_stock())
+                # v1.109.8 — También en modo autónomo: con faltante no se confirma sola.
+                st_block = d_st._confirm_block(config, d_st.order_id)
+                check("stock: con faltante la cotización no se confirma sola",
+                      'falta stock' in (st_block or ''), st_block)
                 check("stock: «hoy tengo 2 cajas, el resto lo estoy reponiendo» no sale",
                       bool(ca.STOCK_TALK.search("Hoy tengo 2 cajas, el resto lo estoy reponiendo."))
                       and not ca.STOCK_TALK.search("Perfecto Paula, te armo la cotización de 40 "
