@@ -111,7 +111,9 @@ class SaleOrder(models.Model):
         claves = {'cristal_forma_pago', 'cristal_pct_mixto', 'pricelist_id',
                   'payment_term_id', 'order_line'}
         if not self.env.context.get('cristal_desc_pago') and claves & set(vals):
-            self.filtered('cristal_forma_pago').with_context(
+            # también los que dejaron de tener tipo de pago: hay que sacarles el descuento
+            self.filtered(lambda o: o.cristal_forma_pago or any(
+                l.cristal_desc_pago for l in o.order_line)).with_context(
                 cristal_desc_pago=True).cristal_aplicar_desc_pago()
         return res
 

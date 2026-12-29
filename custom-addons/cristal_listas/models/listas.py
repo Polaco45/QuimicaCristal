@@ -19,6 +19,8 @@ Parámetros (ir.config_parameter):
   cristal_listas.desc_efectivo        % por pago en efectivo
   cristal_listas.desc_transferencia   % por pago por transferencia
 """
+import math
+
 from odoo import api, fields, models
 
 P = 'cristal_listas.'
@@ -107,7 +109,9 @@ class CristalListas(models.AbstractModel):
         de_lista = efectivo / (1.0 - de) + transferencia / (1.0 - dt) + otro
         if pagado <= 0 or de_lista <= 0:
             return 0.0
-        return round((1.0 - pagado / de_lista) * 100.0, 2)
+        # hacia arriba al centésimo: la factura nunca queda por encima de lo cobrado (si no,
+        # quedaría un saldo de centavos a cobrar); la diferencia queda a favor del cliente
+        return math.ceil((1.0 - pagado / de_lista) * 10000.0 - 1e-6) / 100.0
 
 
 class ProductPricelist(models.Model):
