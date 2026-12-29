@@ -240,6 +240,21 @@ class SaleOrder(models.Model):
                 efectivo=usar['e'], transferencia=usar['t'], otro=usar['o'] + sin_cubrir)
         return facturas
 
+    def _cristal_recibo_pendiente(self, desde):
+        """True si el cliente tiene un recibo provisorio de Cobranza cargado desde la
+        entrega y todavía sin validar."""
+        self.ensure_one()
+        if 'x_cobro_provisorio' not in self.env:
+            return False
+        Recibo = self.env['x_cobro_provisorio'].sudo()
+        if not {'x_partner_id', 'x_estado', 'x_fecha'} <= set(Recibo._fields):
+            return False
+        comercial = self.partner_id.commercial_partner_id or self.partner_id
+        return bool(Recibo.search_count([
+            ('x_partner_id', 'child_of', comercial.id),
+            ('x_estado', 'in', ('borrador', 'enviado')),
+            ('x_fecha', '>=', desde - timedelta(hours=12))]))
+
     @api.model
     def _cron_cristal_facturar_sin_cobro(self):
         """Red de seguridad: lo entregado de contado que quedó sin cobro cargado se factura
@@ -260,6 +275,8 @@ class SaleOrder(models.Model):
                     lambda p: p.picking_type_code == 'outgoing' and p.state == 'done')
                 if not entregas or max(entregas.mapped('date_done')) > limite:
                     continue
+                if order._cristal_recibo_pendiente(min(entregas.mapped('date_done'))):
+                    continue   # hay un recibo esperando que lo validen: la factura espera
                 with self.env.cr.savepoint():
                     facturas = order._cristal_facturar()
                     if facturas:
