@@ -197,18 +197,15 @@ class SaleOrder(models.Model):
         return self._cristal_facturar()
 
     @api.model
-    def cristal_cobro_recibido(self, partner, efectivo=0.0, transferencia=0.0, otro=0.0):
-        """Se cargó un cobro de un cliente (recibo de Cobranza): factura sus entregas de
-        contado que esperaban el cobro, con el descuento de cada parte.
-
-        El cobro se reparte entre los pedidos por orden de entrega. Lo que quede sin
-        cubrir de un pedido se factura a precio de lista (queda en cuenta, sin descuento).
-        Devuelve las facturas hechas.
-        """
+    def _cristal_repartir_cobro(self, partner, efectivo=0.0, transferencia=0.0, otro=0.0):
+        """Reparte un cobro entre las entregas de contado del cliente que esperan el cobro,
+        por orden de pedido, descontando cada parte según el tipo de pago (con L1 o L2 no
+        hay descuento). Devuelve [(pedido, {'e','t','o'} usado, falta a precio de lista,
+        lleva descuento)]. No escribe nada."""
         Listas = self.env['cristal.listas']
-        facturas = self.env['account.move']
+        reparto = []
         if not Listas.activo() or not partner:
-            return facturas
+            return reparto
         de = Listas._p_num('desc_efectivo') / 100.0
         dt = Listas._p_num('desc_transferencia') / 100.0
         comercial = partner.commercial_partner_id or partner
@@ -236,12 +233,66 @@ class SaleOrder(models.Model):
                 usar[clave] = paga
                 quedan[clave] -= paga
                 falta -= paga / (1.0 - desc)
+            reparto.append((order, usar, max(falta, 0.0) if falta > 1.0 else 0.0, lleva))
+        return reparto
+
+    def cristal_cobro_recibido(self, partner, efectivo=0.0, transferencia=0.0, otro=0.0):
+        """Se validó un cobro de un cliente (recibo de Cobranza): factura sus entregas de
+        contado que esperaban el cobro, con el descuento de cada parte.
+
+        El cobro se reparte entre los pedidos por orden. Lo que quede sin cubrir de un
+        pedido se factura a precio de lista (queda en cuenta, sin descuento). Un pedido al
+        que el cobro no le llegó sigue esperando. Devuelve las facturas hechas.
+        """
+        facturas = self.env['account.move']
+        for order, usar, sin_cubrir, _lleva in self._cristal_repartir_cobro(
+                partner, efectivo, transferencia, otro):
             if not any(usar.values()):
-                continue             # este cobro no alcanzó para este pedido: sigue esperando
-            sin_cubrir = max(falta, 0.0) if falta > 1.0 else 0.0
+                continue
             facturas |= order.cristal_facturar_con_cobro(
                 efectivo=usar['e'], transferencia=usar['t'], otro=usar['o'] + sin_cubrir)
         return facturas
+
+    def cristal_cuenta_cobro(self, partner, efectivo=0.0, transferencia=0.0, otro=0.0):
+        """Texto para el recibo del repartidor: cuánto es lo entregado de contado y cuánto
+        falta con lo ya cargado, según cómo pague el resto."""
+        Listas = self.env['cristal.listas']
+        if not Listas.activo() or not partner:
+            return False
+        reparto = self._cristal_repartir_cobro(partner, efectivo, transferencia, otro)
+        if not reparto:
+            return False
+        de = Listas._p_num('desc_efectivo') / 100.0
+        dt = Listas._p_num('desc_transferencia') / 100.0
+        moneda = reparto[0][0].currency_id
+
+        def plata(valor):
+            return ('$ {:,.0f}'.format(moneda.round(valor))).replace(',', '.')
+
+        lista = ef = tr = falta_ef = falta_tr = falta = 0.0
+        for order, _usar, sin_cubrir, lleva in reparto:
+            imp = order.cristal_importes_cobro()['lista']
+            lista += imp
+            ef += imp * (1.0 - (de if lleva else 0.0))
+            tr += imp * (1.0 - (dt if lleva else 0.0))
+            falta += sin_cubrir
+            falta_ef += sin_cubrir * (1.0 - (de if lleva else 0.0))
+            falta_tr += sin_cubrir * (1.0 - (dt if lleva else 0.0))
+        pedidos = ', '.join(o.name for o, _u, _f, _l in reparto)
+        texto = ["Entregado de contado (%s): %s a precio de lista." % (pedidos, plata(lista))]
+        if abs(ef - lista) > 0.5:
+            texto.append("Todo en efectivo: %s. Todo por transferencia: %s." % (plata(ef), plata(tr)))
+        else:
+            texto.append("Este cliente no lleva descuento por tipo de pago.")
+        if efectivo or transferencia or otro:
+            if falta <= 1.0:
+                texto.append("Con lo cargado queda pago.")
+            elif abs(falta_ef - falta) > 0.5:
+                texto.append("Con lo cargado falta: %s en efectivo o %s por transferencia."
+                             % (plata(falta_ef), plata(falta_tr)))
+            else:
+                texto.append("Con lo cargado falta: %s." % plata(falta))
+        return ' '.join(texto)
 
     def _cristal_recibo_pendiente(self, desde):
         """True si el cliente tiene un recibo provisorio de Cobranza cargado desde la

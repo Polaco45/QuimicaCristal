@@ -254,6 +254,11 @@ class CristalListasMigracion(models.AbstractModel):
                 hechos.append("%s %s %%" % (medio.name, int(dt)))
         informe.append("Caja: " + ', '.join(hechos) + "; el resto sin descuento.")
 
+        # 6 bis ── recibo provisorio del repartidor ────────────────
+        recibo = env['cristal.listas.cobro'].preparar_recibo()
+        if recibo:
+            informe.append("Recibo provisorio: " + ', '.join(recibo) + ".")
+
         # 7 ── parámetros ───────────────────────────────────────────
         param.set_param('cristal_precios.listas_derivadas', '-')
         param.set_param('cristal_precios.factor_sin_descuento', '0.8')
