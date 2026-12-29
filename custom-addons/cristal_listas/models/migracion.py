@@ -187,6 +187,9 @@ class CristalListasMigracion(models.AbstractModel):
                 'compute_price': 'formula', 'base': 'pricelist', 'base_pricelist_id': base.id,
                 'price_discount': 0.0, 'min_quantity': 0} for p in productos_20l])
             lista.write({'name': nombre, 'cristal_sin_desc_pago': True, 'active': True})
+            if 'website_id' in lista._fields:
+                # L1 y L2 no se muestran ni se eligen en las páginas web
+                lista.write({'website_id': False, 'selectable': False})
         informe.append("L1 = lista −10 %% y L2 = lista −20 %%, sin descuento por tipo de pago; "
                        "%d productos por 20 litros al mismo precio que la lista." % len(productos_20l))
 
@@ -239,6 +242,11 @@ class CristalListasMigracion(models.AbstractModel):
         archivar.write({'active': False})
         informe.append("Archivadas %d listas: %s." % (len(archivar), ', '.join(archivar.mapped('name')[:6])
                                                      + ('…' if len(archivar) > 6 else '')))
+
+        # 5 bis ── páginas web: el precio de lista vale en todas ──
+        if 'website_id' in base._fields:
+            base.write({'website_id': False, 'selectable': True})
+            informe.append("Páginas web: todas muestran el Precio de lista.")
 
         # 6 ── medios de pago de la caja ────────────────────────────
         medios = env['pos.payment.method'].sudo().search([])
