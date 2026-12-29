@@ -15,6 +15,8 @@
                     <group>
                         <group>
                             <field name="token" password="True"/>
+                            <field name="salida_sola"/>
+                            <field name="salida_sola_por" invisible="not salida_sola"/>
                             <field name="publicar_solo"/>
                             <field name="page_id"/>
                             <field name="ig_id"/>

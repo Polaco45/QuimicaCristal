@@ -33,7 +33,8 @@ class Aprendizaje(models.Model):
     _order = 'fecha desc, id desc'
 
     name = fields.Char(string="Qué hacemos / qué se prueba", required=True)
-    tipo = fields.Selection([('aprendizaje', 'Aprendizaje'), ('prueba', 'Prueba')], default='aprendizaje')
+    tipo = fields.Selection([('aprendizaje', 'Aprendizaje'), ('prueba', 'Prueba'),
+                             ('regla', 'Corrección de Joaco')], default='aprendizaje')
     fecha = fields.Date(default=fields.Date.context_today)
     medido = fields.Char(string="Qué se midió")
     confirma = fields.Char(string="Con qué se confirma")

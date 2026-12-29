@@ -1,7 +1,8 @@
 """Pieza de contenido: una publicación orgánica o un anuncio, desde la idea hasta el resultado.
 
 Regla central: un agente (MCP) puede crear, producir y corregir piezas, pero NO aprobarlas.
-"Aprobada" solo se alcanza con los botones del tablero, que usa una persona.
+"Aprobada" se alcanza con los botones del tablero, que usa una persona, o sola si una persona prendió
+"Salir sin mi aprobación" en la conexión: ahí pasa lo que tiene archivos y 8 o más del control, y no suma gasto.
 """
 import re
 import uuid
@@ -19,6 +20,7 @@ FORMATOS = [('reel', 'Reel'), ('carrusel', 'Carrusel'), ('placa', 'Placa'), ('hi
 ESTADOS = [('idea', 'Planificada'), ('produccion', 'En producción'), ('aprobar', 'Para aprobar'),
            ('cambios', 'Con cambios pedidos'), ('aprobada', 'Aprobada'), ('programada', 'Programada'),
            ('publicada', 'Publicada'), ('error', 'No se pudo publicar'), ('descartada', 'Descartada')]
+PUNTAJE_MINIMO = 8
 EDITABLES = ('idea', 'produccion', 'aprobar', 'cambios')
 CONTENIDO = {'texto', 'titulo', 'dia', 'hora', 'formato', 'canal', 'presupuesto_dia', 'en_facebook',
              'en_instagram'}
@@ -50,6 +52,9 @@ class Pieza(models.Model):
     cambio_pedido = fields.Text(string="Cambio pedido", tracking=True)
     aprobado_por = fields.Many2one('res.users', readonly=True, copy=False)
     aprobado_el = fields.Datetime(readonly=True, copy=False)
+    salio_sola = fields.Boolean(string="Salió sin revisión de una persona", readonly=True, copy=False)
+    opinion = fields.Selection([('bien', 'Me gustó'), ('mal', 'No me gustó')], string="Qué opinó Joaco",
+                               readonly=True, copy=False)
     en_instagram = fields.Boolean(string="Instagram", default=True)
     en_facebook = fields.Boolean(string="Facebook", default=True)
     presupuesto_dia = fields.Float(string="Gasto por día ($)", digits=(12, 0))
@@ -102,23 +107,52 @@ class Pieza(models.Model):
                 raise UserError(_("Una pieza no nace aprobada: la aprueba una persona en el tablero."))
             vals.pop('aprobado_por', None)
             vals.pop('aprobado_el', None)
-        return super().create(vals_list)
+            vals.pop('salio_sola', None)
+            vals.pop('opinion', None)
+        piezas = super().create(vals_list)
+        piezas._aprobar_solas()
+        return piezas
 
     def write(self, vals):
         if self.env.context.get('decision_humana'):
             return super().write(vals)
-        if 'aprobado_por' in vals or 'aprobado_el' in vals or vals.get('estado') == 'aprobada':
+        if {'aprobado_por', 'aprobado_el', 'salio_sola', 'opinion'} & set(vals) or vals.get('estado') == 'aprobada':
             raise UserError(_("Solo se aprueba con el botón del tablero."))
         # Si cambia lo que se aprobó, hay que volver a aprobarlo.
         if CONTENIDO & set(vals):
             tocadas = self.filtered(lambda p: p.estado == 'aprobada')
             if tocadas:
                 super(Pieza, tocadas.with_context(decision_humana=True)).write(
-                    {'estado': 'aprobar', 'aprobado_por': False, 'aprobado_el': False})
+                    {'estado': 'aprobar', 'aprobado_por': False, 'aprobado_el': False, 'salio_sola': False})
+            # El puntaje era de la versión anterior: el control tiene que volver a mirarla.
+            if 'puntaje' not in vals:
+                vals = dict(vals, puntaje=0)
         if vals.get('estado') == 'programada' and self.filtered(
                 lambda p: p.estado != 'programada' and not p.aprobado_por):
-            raise UserError(_("Primero la tiene que aprobar una persona en el tablero."))
-        return super().write(vals)
+            raise UserError(_("Primero tiene que estar aprobada."))
+        res = super().write(vals)
+        if {'estado', 'puntaje', 'presupuesto_dia', 'canal'} & set(vals):
+            self._aprobar_solas()
+        return res
+
+    def _aprobar_solas(self):
+        con = self.env['cristal.contenido.conexion']._get()
+        if not con.salida_sola or not con.salida_sola_por:
+            return
+        for rec in self.sudo():
+            if (rec.estado == 'aprobar' and rec.puntaje >= PUNTAJE_MINIMO and rec._archivos()
+                    and not (rec.canal == 'pauta' and rec.presupuesto_dia)):
+                rec.with_context(decision_humana=True).write({
+                    'estado': 'aprobada', 'aprobado_por': con.salida_sola_por.id, 'salio_sola': True,
+                    'aprobado_el': fields.Datetime.now(), 'cambio_pedido': False, 'error': False})
+
+    def _anotar_regla(self, texto):
+        """Lo que dice una persona queda como regla: los agentes la leen antes de planificar y de controlar."""
+        for rec in self:
+            self.env['cristal.contenido.aprendizaje'].sudo().create({
+                'tipo': 'regla', 'name': texto, 'estado': 'curso',
+                'medido': _("%(q)s, sobre «%(p)s» (%(f)s, %(d)s)", q=self.env.user.name, p=rec.name,
+                            f=dict(FORMATOS)[rec.formato], d=rec.dia.strftime('%d/%m'))})
 
     def _persona(self):
         if not self.env.user.has_group('cristal_contenidos.group_contenidos'):
@@ -131,15 +165,33 @@ class Pieza(models.Model):
                 continue
             if not rec._archivos() and not rec.anuncio_ref:
                 raise UserError(_("«%s» todavía no tiene imagen ni video.", rec.name))
-            rec.write({'estado': 'aprobada', 'aprobado_por': self.env.uid,
+            rec.write({'estado': 'aprobada', 'aprobado_por': self.env.uid, 'salio_sola': False,
                        'aprobado_el': fields.Datetime.now(), 'cambio_pedido': False, 'error': False})
         return True
 
     def accion_pedir_cambio(self, texto):
         if not (texto or '').strip():
             raise UserError(_("Escribí qué querés cambiar."))
-        self._persona().write({'estado': 'cambios', 'cambio_pedido': texto.strip(),
-                               'aprobado_por': False, 'aprobado_el': False})
+        texto = texto.strip()
+        for rec in self._persona():
+            if rec.estado == 'publicada':
+                raise UserError(_("Ya salió: decí si te gustó o no."))
+            # Si ya está programada en Meta, el equipo la saca o la corrige allá antes de que salga.
+            vals = {'cambio_pedido': texto}
+            if rec.estado != 'programada':
+                vals.update(estado='cambios', aprobado_por=False, aprobado_el=False, salio_sola=False, puntaje=0)
+            rec.write(vals)
+        self._anotar_regla(texto)
+        return True
+
+    def accion_opinar(self, opinion, texto=''):
+        if opinion not in ('bien', 'mal'):
+            raise UserError(_("Decí si te gustó o no."))
+        texto = (texto or '').strip()
+        if opinion == 'mal' and not texto:
+            raise UserError(_("Escribí qué no te gustó, así no se repite."))
+        self._persona().write({'opinion': opinion})
+        self._anotar_regla(texto or _("Le gustó: hacer más así"))
         return True
 
     def accion_descartar(self):
@@ -171,6 +223,8 @@ class Pieza(models.Model):
         previa = self.estado == 'programada' and not self.aprobado_por
         if self.estado not in EDITABLES and not previa:
             raise UserError(_("La pieza ya fue aprobada: no se le cambian los archivos."))
+        if self.puntaje and not previa:
+            self.sudo().puntaje = 0  # archivo nuevo: el control lo mira de nuevo
         Att = self.env['ir.attachment'].sudo()
         Att.search([('res_model', '=', self._name), ('res_id', '=', self.id), ('name', '=', nombre)]).unlink()
         att = Att.create({'name': nombre, 'raw': contenido, 'mimetype': mimetype, 'res_model': self._name,
