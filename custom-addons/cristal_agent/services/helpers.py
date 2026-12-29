@@ -909,3 +909,24 @@ def customer_wa_channel(env, partner, account=None):
             if channel:
                 return channel
     return Channel.browse()
+
+
+# ── Listas de precios (Sergio, 28 y 29/12/2026) ──
+def listas_nuevas(env):
+    """True si ya rige la estructura nueva: un solo precio de lista para todos, L1/L2
+    como descuento de cliente y descuento por forma de pago (módulo cristal_listas)."""
+    return 'cristal.listas' in env and env['cristal.listas'].sudo().activo()
+
+
+def lista_vigente(env, partner=None, anterior='Lista Mayorista'):
+    """Lista con la que se cotiza.
+
+    Con la estructura nueva: la de la ficha del cliente si es Precio de lista, L1 o L2;
+    si no, el Precio de lista. Ya no depende de si es mayorista, empresa o consumidor.
+    Antes de activarla: la lista de siempre, por nombre (`anterior`).
+    """
+    if listas_nuevas(env):
+        lista = env['cristal.listas'].sudo().lista_cliente(partner)
+        if lista:
+            return lista
+    return env['product.pricelist'].sudo().search([('name', '=', anterior)], limit=1)

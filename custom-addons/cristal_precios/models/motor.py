@@ -20,6 +20,8 @@ Parámetros de sistema (todos con valor por defecto en data/parametros.xml):
   cristal_precios.tope_suba            % máximo que sube solo (25)
   cristal_precios.flete_general        % de flete general (4)
   cristal_precios.flete_materia_prima  % de flete de materia prima (2,5)
+  cristal_precios.factor_sin_descuento  factor sobre el margen de los productos que ya
+                                        traen el descuento en el precio (20 litros); 1 = nada
   cristal_precios.categ_materia_prima_id / .categ_envases_id
   cristal_precios.tmpl_flete_mp        plantillas con flete de materia prima
   cristal_precios.proveedores_sin_flete  palabras del nombre, separadas por coma
@@ -106,6 +108,24 @@ class CristalPrecios(models.AbstractModel):
                 return factores[categ.id]
             categ = categ.parent_id
         return 0.0
+
+    @api.model
+    def _productos_sin_descuento_cliente(self):
+        """Productos que ya traen el descuento en el precio (los de 20 litros).
+
+        Sergio, 29/12/2026: su precio de lista sale del precio mayorista, así que en L1 y
+        L2 valen lo mismo que en la lista. Se reconocen por eso mismo: tienen un renglón
+        propio al 0 % en la lista L1 (cristal_listas.l1_id). Su margen es el de la
+        categoría por cristal_precios.factor_sin_descuento.
+        """
+        l1 = self.env['ir.config_parameter'].sudo().get_param('cristal_listas.l1_id') or ''
+        if not l1.strip().isdigit():
+            return set()
+        items = self.env['product.pricelist.item'].sudo().search([
+            ('pricelist_id', '=', int(l1)), ('applied_on', '=', '0_product_variant'),
+            ('compute_price', '=', 'formula'), ('price_discount', '=', 0),
+            ('min_quantity', '<=', 1)])
+        return set(items.mapped('product_id').ids)
 
     @api.model
     def _plantillas_con_regla_propia(self, lista):
@@ -347,12 +367,16 @@ class CristalPrecios(models.AbstractModel):
         controles = self._controles(productos)
         tope = self._p_num('tope_suba', 25.0)
         a_mano = set(self._p_ids('productos_precio_a_mano'))
+        factor_reducido = self._p_num('factor_sin_descuento', 1.0) or 1.0
+        reducidos = self._productos_sin_descuento_cliente() if factor_reducido != 1.0 else set()
         ahora = fields.Datetime.now()
         cuenta = {'revisados': 0, 'subieron': 0, 'esperan': 0, 'a_revisar': 0}
         for producto in productos:
             control = controles[producto.id]
             costo = self._costo(producto, ctx)
             factor = self._factor(producto, factores)
+            if producto.id in reducidos:
+                factor = round(factor * factor_reducido, 4)
             base = renglones.get(producto.id, (False, False))[0]
             precio = base.fixed_price if base else 0.0
             piso = calculo.precio_piso(costo['valor'], factor)

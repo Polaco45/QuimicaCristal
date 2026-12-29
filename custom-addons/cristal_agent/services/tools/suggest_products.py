@@ -79,8 +79,8 @@ class SuggestProducts(AgentTool):
         in_ids = set(in_quote.ids)
         in_templates = set(in_quote.mapped('product_tmpl_id').ids)
 
-        pricelist = env['product.pricelist'].sudo().search([('name', '=', 'Lista Mayorista')],
-                                                            limit=1)
+        from ..helpers import lista_vigente
+        pricelist = lista_vigente(env)
 
         def price_of(product):
             try:

@@ -142,8 +142,8 @@ class AddFreeSamples(AgentTool):
 
         # Productos que YA compra (para NO regalarle muestra de algo que ya lleva)
         ordered_pids = set(order.order_line.mapped('product_id').ids)
-        pricelist = env['product.pricelist'].sudo().search(
-            [('name', '=', 'Lista Mayorista')], limit=1)
+        from ..helpers import lista_vigente
+        pricelist = lista_vigente(env, order.partner_id)
 
         # Preferir muestras cuyo granel NO está en el pedido; después el resto.
         priority, fallback = [], []

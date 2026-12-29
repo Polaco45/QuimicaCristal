@@ -311,8 +311,9 @@ class SearchProducts(AgentTool):
                     not mto, not has_stock, p.name or '')
         products = products.sorted(rank)[:limit]
 
-        pricelist = env['product.pricelist'].sudo().search(
-            [('name', '=', 'Lista Mayorista')], limit=1)
+        from ..helpers import lista_vigente
+        _cliente = env['res.partner'].sudo().browse(int(partner_id)).exists() if partner_id else None
+        pricelist = lista_vigente(env, _cliente)
         if not pricelist and partner_id:
             partner = env['res.partner'].sudo().browse(int(partner_id))
             if partner.exists() and partner.property_product_pricelist:

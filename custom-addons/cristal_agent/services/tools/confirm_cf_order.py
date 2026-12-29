@@ -48,7 +48,11 @@ class ConfirmCfOrder(AgentTool):
             problems.append("la cotización es de otro cliente")
         if order.state not in ('draft', 'sent'):
             problems.append(f"la cotización está en estado {order.state}")
-        if order.pricelist_id.name != CF_PRICELIST:
+        from ..helpers import listas_nuevas
+        if listas_nuevas(env):
+            if order.pricelist_id not in env['cristal.listas'].sudo().vigentes():
+                problems.append("no está cotizada con el precio de lista vigente")
+        elif order.pricelist_id.name != CF_PRICELIST:
             problems.append("no está cotizada a precio de consumidor final")
         if 'cristal_customer_type' in partner._fields and partner.cristal_customer_type == 'negocio':
             problems.append("el cliente figura como negocio")

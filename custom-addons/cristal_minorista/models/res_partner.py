@@ -135,6 +135,10 @@ class ResPartner(models.Model):
                  'specific_property_product_pricelist',
                  'commercial_partner_id.specific_property_product_pricelist')
     def _compute_cristal_customer_type(self):
+        # Estructura nueva (29/12/2026): todos tienen el mismo precio de lista, así que la
+        # lista ya no dice qué tipo de cliente es.
+        listas_nuevas = ('cristal.listas' in self.env
+                         and self.env['cristal.listas'].sudo().activo())
         for partner in self:
             com = partner.commercial_partner_id or partner
             manual = partner.cristal_customer_type_manual or com.cristal_customer_type_manual
@@ -147,7 +151,7 @@ class ResPartner(models.Model):
             pricelist = (com.property_product_pricelist.name or '').strip().upper()
             if com.agent_level in ('bronce', 'plata', 'oro'):
                 kind = 'negocio'
-            elif pricelist and not pricelist.startswith('L.C'):
+            elif pricelist and not pricelist.startswith('L.C') and not listas_nuevas:
                 kind = 'negocio'
             elif com.cristal_wholesale_buyer or 'Mayorista' in com.category_id.mapped('name'):
                 kind = 'negocio'     # Claudio lo etiquetó mayorista o compra a precio mayorista

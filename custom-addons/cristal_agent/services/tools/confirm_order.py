@@ -71,7 +71,11 @@ class ConfirmOrder(AgentTool):
             problems.append("la cotización es de otro cliente")
         if order.state not in ('draft', 'sent'):
             problems.append(f"la cotización está en estado {order.state}")
-        if order.pricelist_id.name != MAYORISTA_PRICELIST:
+        from ..helpers import listas_nuevas
+        if listas_nuevas(env):
+            if order.pricelist_id not in env['cristal.listas'].sudo().vigentes():
+                problems.append("no está cotizada con el precio de lista vigente")
+        elif order.pricelist_id.name != MAYORISTA_PRICELIST:
             problems.append("no está cotizada con la Lista Mayorista")
         # v1.67 — Joaco (12/11/2026): "confirma todos los pedidos hasta 200k, no solo los de
         # ruta". Los de la ruta del camión también los confirma Claudio (con salida asignada).
