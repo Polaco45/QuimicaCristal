@@ -47,7 +47,7 @@ class CristalListasMigracion(models.AbstractModel):
 
     # ───────────────────────── utilidades ─────────────────────────
     @api.model
-    def _ids(self, clave):
+    def _param_ids(self, clave):
         valor = self.env['cristal.listas']._p(clave)
         return [int(x) for x in re.split(r'[,\s]+', valor) if x.strip().isdigit()]
 
@@ -60,8 +60,8 @@ class CristalListasMigracion(models.AbstractModel):
 
     @api.model
     def _productos_20l(self, items_base):
-        fijos = self._ids('migracion_20l')
-        excluir = set(self._ids('migracion_20l_excluir'))
+        fijos = self._param_ids('migracion_20l')
+        excluir = set(self._param_ids('migracion_20l_excluir'))
         productos = items_base.mapped('product_id')
         if fijos:
             return productos.filtered(lambda p: p.id in fijos and p.id not in excluir)
@@ -100,13 +100,13 @@ class CristalListasMigracion(models.AbstractModel):
         param = env['ir.config_parameter'].sudo()
 
         base, l1, l2 = Listas._lista_por('lista_id'), Listas._lista_por('l1_id'), Listas._lista_por('l2_id')
-        mayorista = Pricelist.browse(self._ids('migracion_mayorista_id')[:1]).exists()
+        mayorista = Pricelist.browse(self._param_ids('migracion_mayorista_id')[:1]).exists()
         if not (base and l1 and l2 and mayorista):
             raise UserError(_("Faltan listas: base, L1, L2 o mayorista (parámetros cristal_listas.*)."))
         recargo = Listas._p_num('migracion_recargo', 10.0) / 100.0
         canastas = Pricelist.search([('cristal_canasta_partner_id', '!=', False)]) \
             if 'cristal_canasta_partner_id' in Pricelist._fields else Pricelist
-        archivar = (Pricelist.browse(self._ids('migracion_archivar')).exists() | canastas) - base - l1 - l2
+        archivar = (Pricelist.browse(self._param_ids('migracion_archivar')).exists() | canastas) - base - l1 - l2
 
         # 1 ── respaldo ─────────────────────────────────────────────
         campos_item = ['pricelist_id', 'applied_on', 'product_id', 'product_tmpl_id', 'categ_id',
@@ -204,7 +204,7 @@ class CristalListasMigracion(models.AbstractModel):
         para_l2 = afectados.filtered(lambda p: p.specific_property_product_pricelist in canastas)
         para_l2 |= Partner.search([('id', 'child_of', para_l2.mapped('commercial_partner_id').ids),
                                    ('specific_property_product_pricelist', 'in', viejas.ids)])
-        elegidos_l1 = Partner.browse(self._ids('migracion_l1')).exists()
+        elegidos_l1 = Partner.browse(self._param_ids('migracion_l1')).exists()
         para_l1 = (Partner.search([('id', 'child_of', elegidos_l1.ids)]) if elegidos_l1 else Partner)
         para_l1 = (para_l1.filtered(lambda p: p in elegidos_l1
                                     or p.specific_property_product_pricelist) - para_l2)
