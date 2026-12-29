@@ -41,6 +41,14 @@
         <field name="key">cristal_listas.horas_espera_cobro</field>
         <field name="value">10</field>
     </record>
+    <record id="p_accion_enviar" model="ir.config_parameter">
+        <field name="key">cristal_listas.accion_enviar_recibo</field>
+        <field name="value">1845</field>
+    </record>
+    <record id="p_accion_validar" model="ir.config_parameter">
+        <field name="key">cristal_listas.accion_validar_recibo</field>
+        <field name="value">1846</field>
+    </record>
     <record id="cron_facturar_sin_cobro" model="ir.cron">
         <field name="name">Listas: facturar lo entregado de contado sin cobro cargado</field>
         <field name="model_id" ref="sale.model_sale_order"/>
