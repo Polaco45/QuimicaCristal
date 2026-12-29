@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_order_form_cristal_listas" model="ir.ui.view">
+        <field name="name">sale.order.form.cristal.listas</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='payment_term_id']" position="after">
+                <field name="cristal_forma_pago"/>
+                <field name="cristal_desc_pago" invisible="not cristal_forma_pago"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="pos_payment_method_form_cristal_listas" model="ir.ui.view">
+        <field name="name">pos.payment.method.form.cristal.listas</field>
+        <field name="model">pos.payment.method</field>
+        <field name="inherit_id" ref="point_of_sale.pos_payment_method_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='journal_id']" position="after">
+                <field name="cristal_desc_pago"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="product_pricelist_form_cristal_listas" model="ir.ui.view">
+        <field name="name">product.pricelist.form.cristal.listas</field>
+        <field name="model">product.pricelist</field>
+        <field name="inherit_id" ref="product.product_pricelist_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='company_id']" position="after">
+                <field name="cristal_sin_desc_pago"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

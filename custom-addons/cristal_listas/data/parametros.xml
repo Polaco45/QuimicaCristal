@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Llave general: con «no» el módulo no cambia nada. -->
+    <record id="p_activo" model="ir.config_parameter">
+        <field name="key">cristal_listas.activo</field>
+        <field name="value">no</field>
+    </record>
+    <record id="p_lista" model="ir.config_parameter">
+        <field name="key">cristal_listas.lista_id</field>
+        <field name="value">19</field>
+    </record>
+    <record id="p_l1" model="ir.config_parameter">
+        <field name="key">cristal_listas.l1_id</field>
+        <field name="value">20</field>
+    </record>
+    <record id="p_l2" model="ir.config_parameter">
+        <field name="key">cristal_listas.l2_id</field>
+        <field name="value">33</field>
+    </record>
+    <record id="p_efectivo" model="ir.config_parameter">
+        <field name="key">cristal_listas.desc_efectivo</field>
+        <field name="value">10</field>
+    </record>
+    <record id="p_transferencia" model="ir.config_parameter">
+        <field name="key">cristal_listas.desc_transferencia</field>
+        <field name="value">5</field>
+    </record>
+</odoo>
