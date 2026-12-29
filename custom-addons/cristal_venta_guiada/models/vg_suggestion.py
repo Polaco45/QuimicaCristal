@@ -22,6 +22,11 @@ DEFAULT_IMPULSE_CATEG = ('Distribución / Esponjas', 'Fabricación / Limpiador D
 CATEGORY_FALLBACK = False
 # Tickets juntos mínimos para que un par cuente como complemento.
 COMPLEMENT_MIN_TICKETS = 5
+# Lo que hace lo mismo no se ofrece junto, aunque el historial diga que se lleva junto:
+# (producto que lleva, sugerencia que sobra). El tratamiento mensual ya es alguicida (Joaco, 29/12/2026).
+REDUNDANT_PAIRS = (
+    (re.compile(r'tratamiento.*pileta', re.I), re.compile(r'alguicida', re.I)),
+)
 
 
 def _fmt(amount):
@@ -30,6 +35,12 @@ def _fmt(amount):
 
 def _clean_name(product):
     return re.sub(r'^\[[^\]]*\]\s*', '', product.display_name or '')
+
+
+def is_redundant(carried_names, suggested_name):
+    """True si algo de lo que lleva ya cumple la función del sugerido."""
+    return any(suggested.search(suggested_name or '') and any(carried.search(n or '') for n in carried_names)
+               for carried, suggested in REDUNDANT_PAIRS)
 
 
 class CristalVgSuggestion(models.Model):
@@ -231,7 +242,8 @@ class CristalVgSuggestion(models.Model):
             for qid, both in pair[pid].items():
                 q = info.get(qid)
                 if (not sellable(q) or q['base_fam'] == p['base_fam'] or q['categ'] == p['categ']
-                        or both < COMPLEMENT_MIN_TICKETS):
+                        or both < COMPLEMENT_MIN_TICKETS
+                        or is_redundant([p['name']], q['name'])):
                     continue
                 lift = both * total / (n[pid] * n[qid])
                 if lift < 1.5:
