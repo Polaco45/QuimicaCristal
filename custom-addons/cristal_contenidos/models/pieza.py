@@ -166,7 +166,10 @@ class Pieza(models.Model):
 
     def _agregar_archivo(self, nombre, contenido, mimetype, portada=False):
         self.ensure_one()
-        if self.estado not in EDITABLES:
+        # Lo que ya estaba programado en Meta antes del tablero (nunca se aprobó acá) sí recibe su imagen:
+        # Odoo no lo publica, solo lo muestra.
+        previa = self.estado == 'programada' and not self.aprobado_por
+        if self.estado not in EDITABLES and not previa:
             raise UserError(_("La pieza ya fue aprobada: no se le cambian los archivos."))
         Att = self.env['ir.attachment'].sudo()
         Att.search([('res_model', '=', self._name), ('res_id', '=', self.id), ('name', '=', nombre)]).unlink()
