@@ -44,10 +44,12 @@ class SaleOrder(models.Model):
                     and self.cristal_es_contado())
 
     def cristal_espera_cobro(self):
-        """True si la factura tiene que esperar a saber cómo paga: venta de contado a
-        precio de lista que todavía no tiene tipo de pago."""
+        """True si la factura tiene que esperar al cobro: toda venta de contado que todavía
+        no tiene tipo de pago, tenga la lista que tenga (Sergio, 29/12/2026: de contado se
+        factura cuando el pago se hizo efectivo; en cuenta corriente, al entregar)."""
         self.ensure_one()
-        return self.cristal_lleva_desc_pago() and not self.cristal_forma_pago
+        return bool(self.env['cristal.listas'].activo() and self.cristal_es_contado()
+                    and not self.cristal_forma_pago)
 
     @api.depends('cristal_forma_pago', 'cristal_pct_mixto', 'pricelist_id', 'payment_term_id')
     def _compute_cristal_desc_pago(self):
@@ -226,7 +228,8 @@ class SaleOrder(models.Model):
                 continue
             falta = lista            # lo que falta cubrir, a precio de lista
             usar = {'e': 0.0, 't': 0.0, 'o': 0.0}
-            for clave, desc in (('e', de), ('t', dt), ('o', 0.0)):
+            lleva = order.cristal_lleva_desc_pago()   # con L1 o L2 no hay descuento
+            for clave, desc in (('e', de if lleva else 0.0), ('t', dt if lleva else 0.0), ('o', 0.0)):
                 if falta <= 0.005 or quedan[clave] <= 0:
                     continue
                 paga = min(quedan[clave], falta * (1.0 - desc))
