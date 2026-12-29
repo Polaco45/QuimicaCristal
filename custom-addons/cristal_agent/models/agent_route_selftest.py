@@ -523,6 +523,9 @@ class CristalAgentRouteSelftest(models.TransientModel):
                 'sale_ok': True, 'taxes_id': [(6, 0, [])]})
             mayorista_pl = env['product.pricelist'].sudo().search(
                 [('name', '=', 'Lista Mayorista')], limit=1)
+            if not mayorista_pl:      # listas nuevas (29/12/2026): vale el Precio de lista
+                from ..services.helpers import lista_vigente
+                mayorista_pl = lista_vigente(env)
             env['product.pricelist.item'].sudo().create({
                 'pricelist_id': mayorista_pl.id, 'applied_on': '0_product_variant',
                 'product_id': prod.id, 'product_tmpl_id': prod.product_tmpl_id.id,
@@ -1255,7 +1258,10 @@ class CristalAgentRouteSelftest(models.TransientModel):
         # 39) Río Cuarto: precio público, sin mínimo; ruta: no se envía; retiro sí.
         def c_consumidor_final():
             lc1 = env['product.pricelist'].sudo().search([('name', '=', 'L.C 1')], limit=1)
-            assert lc1, "no existe la lista L.C 1"
+            if not lc1:               # listas nuevas (29/12/2026): vale el Precio de lista
+                from ..services.helpers import lista_vigente
+                lc1 = lista_vigente(env)
+            assert lc1, "no existe la lista L.C 1 ni el Precio de lista"
 
             def q(partner, mode=None):
                 kw = {'delivery_mode': mode} if mode else {}
@@ -1624,8 +1630,11 @@ class CristalAgentRouteSelftest(models.TransientModel):
         prod60 = env['product.product'].sudo().create({
             'name': 'ZZ Autotest Nivel', 'type': 'consu', 'list_price': 60000.0, 'is_storable': False,
             'sale_ok': True, 'taxes_id': [(6, 0, [])]})
+        from ..services.helpers import lista_vigente as _lv
+        _lista_autotest = env['product.pricelist'].sudo().search(
+            [('name', '=', 'Lista Mayorista')], limit=1) or _lv(env)
         env['product.pricelist.item'].sudo().create({
-            'pricelist_id': env['product.pricelist'].sudo().search([('name', '=', 'Lista Mayorista')], limit=1).id,
+            'pricelist_id': _lista_autotest.id,
             'applied_on': '0_product_variant', 'product_id': prod60.id,
             'product_tmpl_id': prod60.product_tmpl_id.id, 'compute_price': 'fixed', 'fixed_price': 60000.0})
 
