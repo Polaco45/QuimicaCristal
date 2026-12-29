@@ -110,6 +110,16 @@ class CreateSaleOrder(AgentTool):
                 },
             },
             "pricelist_name": {"type": "string", "description": "Default: 'Lista Mayorista'."},
+            "forma_pago": {
+                "type": "string",
+                "enum": ["efectivo", "transferencia", "otro"],
+                "description": "Cómo va a pagar el cliente. Sobre el precio de lista: "
+                               "efectivo 10% menos, transferencia 5% menos, tarjeta, cuenta "
+                               "corriente u otro medio sin descuento. Pasalo SIEMPRE que el "
+                               "cliente lo haya dicho; si no lo dijo, preguntale antes de "
+                               "cotizar. El descuento lo aplica el sistema: NO lo pases en "
+                               "discount_percent.",
+            },
             "consumidor_final": {
                 "type": "boolean",
                 "description": "true = compra para su casa (no revende): precio público "
@@ -637,7 +647,7 @@ class CreateSaleOrder(AgentTool):
     def _execute(self, env, run=None, partner_id=None, lines=None,
                  pricelist_name='Lista Mayorista', note=None,
                  discount_percent=None, bidones_nuevos=None, delivery_mode=None,
-                 consumidor_final=False, **kwargs):
+                 consumidor_final=False, forma_pago=None, **kwargs):
         if not (partner_id and lines):
             return {"error": "partner_id y lines son obligatorios"}
 
@@ -656,6 +666,13 @@ class CreateSaleOrder(AgentTool):
         if is_cf:
             pricelist_name = self.CF_PRICELIST
             discount_percent = None
+
+        # Estructura nueva de listas (Sergio, 29/12/2026): un solo precio de lista para
+        # todos; se cotiza con la lista de la ficha (Precio de lista, L1 o L2), sea
+        # mayorista, empresa o consumidor final.
+        from ..helpers import listas_nuevas, lista_vigente
+        if listas_nuevas(env):
+            pricelist_name = lista_vigente(env, partner).name
 
         # v1.38 — RETIRO EN PLANTA: sin compra mínima, sin flete ni salida de ruta
         # (Joaco: "en el local pueden ir a buscar tranquilamente sin mínimo"). Caso
@@ -1097,6 +1114,12 @@ class CreateSaleOrder(AgentTool):
 
                 # Bidones nuevos (si el cliente ya dijo cuántos le faltan).
                 self._apply_bidones(env, config, order, bidones_nuevos)
+
+                # Forma de pago: el descuento por efectivo o transferencia lo pone
+                # cristal_listas en los renglones (no pisa otro descuento del renglón).
+                if forma_pago in ('efectivo', 'transferencia', 'otro') \
+                        and 'cristal_forma_pago' in order._fields:
+                    order.cristal_forma_pago = forma_pago
 
                 # v1.108.2 — la nota interna va al historial (nota interna), no a la nota
                 # de la cotización: esa sale en el PDF que recibe el cliente.

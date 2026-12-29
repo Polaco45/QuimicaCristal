@@ -106,6 +106,10 @@ class CreatePartner(AgentTool):
         Pricelist = env['product.pricelist'].sudo()
         pricelist = Pricelist.search([('name', '=', cfg['pricelist_name'])], limit=1)
         pricelist_id = pricelist.id if pricelist else False
+        from ..helpers import listas_nuevas
+        if listas_nuevas(env):
+            # Estructura nueva: todo cliente nuevo arranca con el precio de lista.
+            pricelist_id = False
 
         # Resolver team
         team_id = False

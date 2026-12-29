@@ -64,6 +64,9 @@ def combo_products(env):
 
 
 def _cf_pricelist(env):
+    from .helpers import listas_nuevas
+    if listas_nuevas(env):
+        return env['cristal.listas'].sudo().lista()
     return env['product.pricelist'].sudo().search([('name', 'ilike', 'L.C 1')], limit=1)
 
 

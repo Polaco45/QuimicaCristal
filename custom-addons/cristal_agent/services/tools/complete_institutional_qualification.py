@@ -48,10 +48,26 @@ def _lista_empresa(partner):
     y se pisaba esa decisión. Las que vienen con lista de consumidor pasan a
     L.E 2 como siempre.
     """
+    from ..helpers import listas_nuevas
+    if listas_nuevas(partner.env):
+        # Estructura nueva (Sergio, 29/12/2026): toda empresa arranca con el precio de
+        # lista; L1 y L2 las asigna él en la ficha. El agente no escribe listas.
+        return None
     actual = partner.commercial_partner_id.property_product_pricelist
     if actual and (actual.name or '').strip().upper().startswith('L.E'):
         return None
     return PRICELIST_LE2
+
+
+def _lista_empresa_nueva(env):
+    """Lista para una empresa que se crea. Con la estructura nueva no se escribe
+    ninguna: toma sola el precio de lista."""
+    from ..helpers import listas_nuevas
+    if listas_nuevas(env):
+        return {}
+    return {'property_product_pricelist': PRICELIST_LE2}
+
+
 STAGE_CALIFICADO = 14
 TEAM_VENTAS = 1
 USER_JOACO = 18
@@ -375,7 +391,7 @@ class CompleteInstitutionalQualification(AgentTool):
                 'city': city,
                 'state_id': STATE_CORDOBA,
                 'country_id': COUNTRY_AR,
-                'property_product_pricelist': PRICELIST_LE2,
+                **_lista_empresa_nueva(env),
                 'category_id': _cat_ids(),
             }
 
@@ -488,7 +504,7 @@ class CompleteInstitutionalQualification(AgentTool):
                     'state_id': STATE_CORDOBA,
                     'country_id': COUNTRY_AR,
                     'email': email,
-                    'property_product_pricelist': PRICELIST_LE2,
+                    **_lista_empresa_nueva(env),
                     'category_id': _cat_ids(),
                 }
 

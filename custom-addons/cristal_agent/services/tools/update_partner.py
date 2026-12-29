@@ -148,7 +148,12 @@ class UpdatePartner(AgentTool):
         # partner (raíz del bug: partners consumidor final re-etiquetados mayorista
         # conservaban L.C 1, y aunque la cotización ya se fuerza a Lista Mayorista,
         # dejar la ficha bien evita que otros flujos coticen con precio CF).
-        if (kwargs.get('category_to_add') or '').strip().lower() == 'mayorista' \
+        from ..helpers import listas_nuevas
+        if listas_nuevas(env):
+            # Estructura nueva: el tipo de cliente ya no cambia la lista. L1 y L2 las
+            # asigna Sergio en la ficha; el agente no escribe listas.
+            vals.pop('property_product_pricelist', None)
+        elif (kwargs.get('category_to_add') or '').strip().lower() == 'mayorista' \
                 and 'property_product_pricelist' not in vals:
             mayorista_pl = env['product.pricelist'].sudo().search(
                 [('name', '=', 'Lista Mayorista')], limit=1)

@@ -65,6 +65,8 @@ class CristalWebShop(models.AbstractModel):
 
     @api.model
     def _pricelist(self):
+        if 'cristal.listas' in self.env and self.env['cristal.listas'].sudo().activo():
+            return self.env['cristal.listas'].sudo().lista()
         return self.env['product.pricelist'].sudo().search(
             [('name', '=', MAYORISTA_PRICELIST)], limit=1)
 
@@ -278,7 +280,9 @@ class CristalWebShop(models.AbstractModel):
         groups = Line._read_group(
             [('order_id.state', 'in', ('sale', 'done')),
              ('order_id.date_order', '>=', since),
-             ('order_id.pricelist_id.name', '=', MAYORISTA_PRICELIST),
+             (('order_id.partner_id.commercial_partner_id.category_id.name', '=', 'Mayorista')
+              if ('cristal.listas' in self.env and self.env['cristal.listas'].sudo().activo())
+              else ('order_id.pricelist_id.name', '=', MAYORISTA_PRICELIST)),
              ('product_id.product_tmpl_id.is_mayorista_catalog', '=', True)],
             ['product_id'], ['price_subtotal:sum'])
         per_tmpl = {}

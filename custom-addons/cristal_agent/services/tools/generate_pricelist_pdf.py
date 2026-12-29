@@ -122,6 +122,10 @@ class GeneratePricelistPdf(AgentTool):
             pricelist = Pricelist.browse(int(pricelist_id))
         else:
             pricelist = Pricelist.search([('name', '=', pricelist_name)], limit=1)
+            from ..helpers import listas_nuevas, lista_vigente
+            if listas_nuevas(env):
+                # Estructura nueva: la lista que se manda es el precio de lista.
+                pricelist = lista_vigente(env)
 
         if not pricelist or not pricelist.exists():
             return {

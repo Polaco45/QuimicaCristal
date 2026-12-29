@@ -36,6 +36,8 @@ ENTRY_COMBOS = {
         (6122, 'PQ0169', 20), (5651, 'PQ0311', 20)],
         "ya vende suelto, lavadero o revendedor con clientela"),
 }
+from ..helpers import lista_vigente
+
 PRICELIST = 'Lista Mayorista'
 
 
@@ -70,7 +72,7 @@ def _qty_label(product, qty):
 
 def combo_catalog_text(env):
     """Bloque para el prompt: qué trae cada combo y cuánto sale suelto."""
-    pl = env['product.pricelist'].sudo().search([('name', '=', PRICELIST)], limit=1)
+    pl = lista_vigente(env, anterior=PRICELIST)
     rows = []
     for code, (name, price, _items, who) in ENTRY_COMBOS.items():
         lines = resolve_combo(env, code)
@@ -124,7 +126,7 @@ class QuoteEntryCombo(AgentTool):
         lines = resolve_combo(env, combo)
         if not lines:
             return {"error": f"No encontré los productos del {name}: escalá a Joaco."}
-        pl = env['product.pricelist'].sudo().search([('name', '=', PRICELIST)], limit=1)
+        pl = lista_vigente(env, anterior=PRICELIST)
         loose = {}
         for p, qty in lines:
             try:

@@ -39,6 +39,10 @@ class CristalMinoristaEngine(models.AbstractModel):
     def _refresh_wholesale_buyers(self, since):
         """Marca a quien tiene pedidos confirmados con una lista que no es la de consumidor
         final (Lista Mayorista, L.E, etc.): esos clientes son negocios aunque no tengan CUIT."""
+        if 'cristal.listas' in self.env and self.env['cristal.listas'].sudo().activo():
+            # Estructura nueva: la lista ya no distingue al mayorista. Las marcas que hay
+            # se conservan; las nuevas salen de la etiqueta Mayorista.
+            return
         cf_pricelist = self.env['product.pricelist'].sudo().search([('name', '=', CF_PRICELIST)], limit=1)
         orders = self.env['sale.order'].sudo().search([
             ('state', '=', 'sale'), ('date_order', '>=', since),

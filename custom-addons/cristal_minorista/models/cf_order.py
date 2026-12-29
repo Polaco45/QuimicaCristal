@@ -39,7 +39,13 @@ class SaleOrder(models.Model):
 
     @api.depends('pricelist_id', 'partner_id.cristal_customer_type')
     def _compute_cristal_is_cf(self):
+        listas_nuevas = ('cristal.listas' in self.env
+                         and self.env['cristal.listas'].sudo().activo())
         for order in self:
+            if listas_nuevas:
+                # Un solo precio de lista para todos: manda el tipo de cliente.
+                order.cristal_is_cf = order.partner_id.cristal_customer_type == 'cf'
+                continue
             name = (order.pricelist_id.name or '').strip().upper()
             order.cristal_is_cf = name.startswith('L.C') or (
                 not name and order.partner_id.cristal_customer_type == 'cf')
