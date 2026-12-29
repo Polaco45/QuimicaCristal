@@ -195,6 +195,52 @@ class SaleOrder(models.Model):
         return self._cristal_facturar()
 
     @api.model
+    def cristal_cobro_recibido(self, partner, efectivo=0.0, transferencia=0.0, otro=0.0):
+        """Se cargó un cobro de un cliente (recibo de Cobranza): factura sus entregas de
+        contado que esperaban el cobro, con el descuento de cada parte.
+
+        El cobro se reparte entre los pedidos por orden de entrega. Lo que quede sin
+        cubrir de un pedido se factura a precio de lista (queda en cuenta, sin descuento).
+        Devuelve las facturas hechas.
+        """
+        Listas = self.env['cristal.listas']
+        facturas = self.env['account.move']
+        if not Listas.activo() or not partner:
+            return facturas
+        de = Listas._p_num('desc_efectivo') / 100.0
+        dt = Listas._p_num('desc_transferencia') / 100.0
+        comercial = partner.commercial_partner_id or partner
+        pedidos = self.sudo().search([
+            ('partner_id', 'child_of', comercial.id), ('state', '=', 'sale'),
+            ('invoice_status', '=', 'to invoice'), ('cristal_forma_pago', '=', False)],
+            order='date_order, id')
+        quedan = {'e': max(efectivo, 0.0), 't': max(transferencia, 0.0), 'o': max(otro, 0.0)}
+        for order in pedidos:
+            if not order.cristal_espera_cobro():
+                continue
+            if not order.picking_ids.filtered(
+                    lambda p: p.picking_type_code == 'outgoing' and p.state == 'done'):
+                continue
+            lista = order.cristal_importes_cobro()['lista']
+            if lista <= 0:
+                continue
+            falta = lista            # lo que falta cubrir, a precio de lista
+            usar = {'e': 0.0, 't': 0.0, 'o': 0.0}
+            for clave, desc in (('e', de), ('t', dt), ('o', 0.0)):
+                if falta <= 0.005 or quedan[clave] <= 0:
+                    continue
+                paga = min(quedan[clave], falta * (1.0 - desc))
+                usar[clave] = paga
+                quedan[clave] -= paga
+                falta -= paga / (1.0 - desc)
+            if not any(usar.values()):
+                continue             # este cobro no alcanzó para este pedido: sigue esperando
+            sin_cubrir = max(falta, 0.0) if falta > 1.0 else 0.0
+            facturas |= order.cristal_facturar_con_cobro(
+                efectivo=usar['e'], transferencia=usar['t'], otro=usar['o'] + sin_cubrir)
+        return facturas
+
+    @api.model
     def _cron_cristal_facturar_sin_cobro(self):
         """Red de seguridad: lo entregado de contado que quedó sin cobro cargado se factura
         a precio de lista, para que ninguna entrega quede sin factura."""
