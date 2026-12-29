@@ -378,6 +378,9 @@ class CristalPreciosEmpresas(models.AbstractModel):
         param = self.env['ir.config_parameter'].sudo()
         hoy = fields.Date.context_today(self)
         mes = hoy.strftime('%Y-%m')
+        if motor._p('modo_empresas', 'prueba').lower() == 'apagado':
+            # Estructura nueva de listas (29/12/2026): ya no hay canastas ni revisión mensual.
+            return {'modo_empresas': 'apagado'}
         cuenta = {'modo_empresas': 'activo' if self._activo() else 'prueba'}
         grandes = self._lista('lista_grandes_id')
         if not grandes:
