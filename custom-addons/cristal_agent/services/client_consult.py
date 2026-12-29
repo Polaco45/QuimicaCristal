@@ -313,6 +313,29 @@ def recent_invoices(env, company, limit=10):
                                 reverse=True)[:limit + 4]
 
 
+def open_invoices(env, companies):
+    """v1.109.9 — Todas las facturas publicadas con saldo de esas cuentas, de la más vieja a
+    la más nueva (para «mandame lo adeudado»)."""
+    if not companies:
+        return env['account.move'].sudo()
+    return env['account.move'].sudo().search([
+        ('partner_id', 'child_of', companies.ids), ('state', '=', 'posted'),
+        ('move_type', '=', 'out_invoice'), ('amount_residual', '>', 0)],
+        order='invoice_date, id')
+
+
+def invoices_pdf(env, invoices, label=''):
+    """v1.109.9 — Varias facturas en UN solo PDF (Joaco, 29/12/2026)."""
+    import base64
+    pdf, _ext = env['ir.actions.report'].sudo()._render_qweb_pdf(
+        'account.account_invoices', invoices.ids)
+    name = re.sub(r'[\\/:*?"<>|]', '-', f"Facturas {label}".strip()) or 'Facturas'
+    return env['ir.attachment'].sudo().create({
+        'name': f"{name}.pdf", 'type': 'binary', 'datas': base64.b64encode(pdf),
+        'res_model': 'res.partner', 'res_id': invoices[:1].commercial_partner_id.id,
+        'mimetype': 'application/pdf'})
+
+
 def account_statement(env, company, today=None):
     """El estado de cuenta REAL de la cuenta: lo que está abierto en la cuenta corriente
     (cuentas por cobrar, asientos publicados sin conciliar del todo). Incluye facturas con
@@ -1139,8 +1162,17 @@ def client_context(env, draft, with_catalog=False):
         if docs or extra:
             lines.append("FACTURAS Y COMPROBANTES EMITIDOS (id · número · fecha · total · saldo · "
                          "vencimiento · pedido): para adjuntar uno, poné su id en «facturas». "
-                         "Con la factura sale SOLO el remito firmado de la entrega cuando dice "
-                         "«con remito firmado»: si piden el remito, adjuntá esa factura.")
+                         "El remito firmado de la entrega existe cuando dice «con remito "
+                         "firmado»: sale solo si piden el remito («remito»: true).")
+            # v1.109.9 — Sergio (Sur Cordobés, 29/12/2026) pidió lo adeudado y salieron 4 de
+            # 25: la lista corta no alcanza. El total con saldo va siempre, para «adeudadas».
+            owed = open_invoices(env, company | others)
+            if owed:
+                lines.append(f"Con saldo hay {len(owed)} comprobante(s) por "
+                             f"{_money(sum(owed.mapped('amount_residual')))} en total (desde "
+                             f"{min(owed.mapped('invoice_date') or [fields.Date.today()])}): "
+                             f"para mandarlos TODOS en un solo PDF poné «facturas»: "
+                             f"[\"adeudadas\"].")
             for inv in (docs | extra):
                 state = "PAGADA" if not inv.amount_residual else (
                     f"saldo {_money(inv.amount_residual)}"
@@ -1399,10 +1431,15 @@ SYSTEM = (
     "- pago: RESOLVELO con lo que está en el contexto, no digas «ya te lo paso» si el dato "
     "está:\n"
     "  · Pide una FACTURA o comprobante: buscala en «FACTURAS Y COMPROBANTES EMITIDOS» (por "
-    "número, fecha, pedido o monto; si no aclara cuál, la última; si pide «las facturas» o "
-    "las del mes, todas las que correspondan, hasta 4) y poné sus ids en «facturas»: el "
-    "sistema adjunta los PDF. El borrador dice cuál va («Te adjunto la factura 0002-00000294 "
-    "del 1/12 por $ 202.540»). Si lo que pide todavía no está emitido (figura en «pedidos "
+    "número, fecha, pedido o monto; si no aclara cuál, la última) y poné sus ids en "
+    "«facturas»: el sistema adjunta los PDF. Si pide VARIAS, mandá TODAS las que pide, "
+    "nunca una parte ni «el resto te lo mando después» (Joaco, 29/12/2026). Si pide lo que "
+    "debe, lo adeudado, las impagas, «todas las facturas» o las de un mes, poné «facturas»: "
+    "[\"adeudadas\"] y el sistema manda TODAS las que tienen saldo en un solo PDF, aunque "
+    "no estén en la lista (el borrador dice cuántas son y el total, tal como figura en «Con "
+    "saldo hay…»). El borrador dice qué va («Te adjunto la factura 0002-00000294 "
+    "del 1/12 por $ 202.540»). El remito firmado sale SOLO si el cliente pide el remito: "
+    "entonces poné «remito»: true. Si lo que pide todavía no está emitido (figura en «pedidos "
     "que todavía no tienen factura» o no aparece), decile que todavía no está emitida y "
     "que se la mandás apenas salga, y avisalo en la nota («pide factura de S0xxxx, "
     "sin emitir»). Nunca inventes un número de factura.\n"
@@ -1491,7 +1528,8 @@ SYSTEM = (
     "máximo 40 palabras: qué pide y qué tendría que mirar o decidir\", \"items\": [{\"texto\": "
     "\"...\", \"cantidad\": 1, \"product_id\": 123, \"sede\": \"si el mensaje la nombra\"}], "
     "\"suma_al_anterior\": false, \"sugeridos\": [{\"product_id\": 123, \"cantidad\": 1, "
-    "\"motivo\": \"por qué a esta cuenta\"}], \"facturas\": [], \"comprobante\": null, "
+    "\"motivo\": \"por qué a esta cuenta\"}], \"facturas\": [], \"remito\": false, "
+    "\"comprobante\": null, "
     "\"proximo_paso\": {\"paso\": \"\", \"dias\": 0}, \"seguro\": false, \"duda\": \"\", "
     "\"entrega\": \"\"}\n"
     "entrega: \"retiro\" si el cliente dice que lo busca o lo retira él («pueden buscar "

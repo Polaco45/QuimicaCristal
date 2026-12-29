@@ -87,6 +87,9 @@ class CristalAgentClientDraft(models.Model):
         'account.move', 'cristal_client_draft_invoice_rel', 'draft_id', 'move_id',
         string="Facturas a adjuntar",
         help="Comprobantes publicados de la cuenta que salen en PDF junto con la respuesta.")
+    send_delivery_proof = fields.Boolean(
+        "Con remito firmado", default=False,
+        help="v1.109.9 — El remito firmado sale solo si el cliente lo pidió.")
     receipt_logged = fields.Boolean("Comprobante de pago registrado", default=False)
     notify_mail_message_id = fields.Many2one('mail.message', "Mensaje de consulta",
                                              ondelete='set null', index=True)
@@ -736,12 +739,23 @@ class CristalAgentClientDraft(models.Model):
         """v1.95 — Las facturas que el borrador dice que adjunta: solo comprobantes publicados
         de ESTA cuenta (un id inventado o de otro cliente se descarta)."""
         self.ensure_one()
-        ids = []
-        for raw in (verdict.get('facturas') or [])[:4]:
+        ids, all_owed = [], False
+        raw_list = verdict.get('facturas') or []
+        if isinstance(raw_list, (str, int)):
+            raw_list = [raw_list]
+        # v1.109.9 — Sin tope de 4: Sergio (Sur Cordobés, 29/12/2026) pidió lo adeudado y
+        # salieron 4 de 25. «adeudadas» = todas las que tienen saldo.
+        for raw in raw_list[:80]:
+            if isinstance(raw, str) and raw.strip().lower() in ('adeudadas', 'todas', 'impagas'):
+                all_owed = True
+                continue
             try:
                 ids.append(int(raw))
             except (TypeError, ValueError):
                 continue
+        wants = verdict.get('remito')
+        text = (self.incoming_text or '').lower()
+        self.send_delivery_proof = bool(wants is True or 'remito' in text)
         company = self.client_id
         # v1.109.5 — También las de las otras cuentas para las que pide este chat.
         allowed = company
@@ -753,6 +767,8 @@ class CristalAgentClientDraft(models.Model):
             lambda m: company and m.state == 'posted'
             and m.move_type in ('out_invoice', 'out_refund')
             and m.commercial_partner_id in allowed)
+        if all_owed and company:
+            moves |= cc.open_invoices(self.env, allowed)
         self.invoice_ids = [(6, 0, moves.ids)]
         return moves
 
@@ -1543,13 +1559,33 @@ class CristalAgentClientDraft(models.Model):
         files = self._quote_pdf_files()
         if not files:
             text = text + self._quote_link_text()
-        for inv in self.invoice_ids.sudo():
+        invs = self.invoice_ids.sudo().sorted(lambda m: (m.invoice_date or fields.Date.today(), m.id))
+        inv_files = self.env['ir.attachment']
+        if len(invs) > 1:
+            # v1.109.9 — Joaco (29/12/2026): varias facturas van en UN solo PDF.
             try:
-                files |= cc.invoice_pdf(self.env, inv)
-                files |= cc.delivery_proofs(self.env, inv)     # v1.109.5 — el remito firmado
+                inv_files = cc.invoices_pdf(self.env, invs, invs[:1].commercial_partner_id.name or '')
             except Exception:  # noqa: BLE001
-                _logger.exception("Borradores de empresas: no pude generar el PDF de %s", inv.name)
-        if self.invoice_ids and len(files) < len(self.invoice_ids):
+                _logger.exception("Borradores de empresas: no pude juntar las facturas en un PDF")
+        if not inv_files:
+            for inv in invs:
+                try:
+                    inv_files |= cc.invoice_pdf(self.env, inv)
+                except Exception:  # noqa: BLE001
+                    _logger.exception("Borradores de empresas: no pude generar el PDF de %s",
+                                      inv.name)
+            if len(inv_files) < len(invs):
+                inv_files = self.env['ir.attachment']
+        files |= inv_files
+        if invs and inv_files and self.send_delivery_proof:
+            # v1.109.5 — el remito firmado; desde 1.109.9 solo si el cliente lo pidió.
+            for inv in invs:
+                try:
+                    files |= cc.delivery_proofs(self.env, inv)
+                except Exception:  # noqa: BLE001
+                    _logger.exception("Borradores de empresas: no pude sumar el remito de %s",
+                                      inv.name)
+        if invs and not inv_files:
             self.write({'state': 'error', 'resolved_at': fields.Datetime.now(),
                         'resolution': "No pude generar el PDF de una factura: no se mandó."})
             if by_whatsapp:
@@ -2630,6 +2666,18 @@ class CristalAgentClientDraft(models.Model):
                 check("facturas: no se adjunta un comprobante que no es de la cuenta",
                       not d_sites._attach_invoices({'facturas': [999999999, 'x', None]})
                       and not d_sites.invoice_ids, d_sites.invoice_ids.ids)
+                # v1.109.9 — «adeudadas» = todas las que tienen saldo; remito solo si lo piden.
+                owed_ids = set(cc.open_invoices(env, d_sites.client_id).ids)
+                got = d_sites._attach_invoices({'facturas': ['adeudadas'], 'remito': False})
+                check("facturas: «adeudadas» trae todas las que tienen saldo, sin tope",
+                      owed_ids <= set(got.ids), (sorted(owed_ids), got.ids))
+                check("facturas: el remito no sale si el cliente no lo pidió",
+                      not d_sites.send_delivery_proof
+                      or 'remito' in (d_sites.incoming_text or '').lower(),
+                      d_sites.incoming_text)
+                d_sites._attach_invoices({'facturas': [], 'remito': True})
+                check("facturas: el remito sale si el cliente lo pide",
+                      d_sites.send_delivery_proof, d_sites.send_delivery_proof)
                 check("pagos: los datos para transferir salen del parámetro o del alias",
                       'crilimp' in cc.transfer_data(env) or bool(cc.transfer_data(env)))
                 # 2d ter) v1.96 — El monto que debe sale de la cuenta corriente, no de la factura.
