@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+<t t-name="cristal_contenidos.Mini">
+    <button class="cc-mini" t-att-class="'cc-mini e-' + p.estado" t-on-click="() => this.abrir(p.id)" t-att-title="p.name">
+        <span class="cc-mini-foto"><img t-if="p.mini" t-att-src="p.mini" loading="lazy" alt=""/><i t-else="" t-att-class="'fa ' + (p.formato == 'reel' ? 'fa-play' : p.formato == 'historia' ? 'fa-mobile' : 'fa-picture-o')"/></span>
+        <span class="cc-mini-txt"><b t-esc="p.name"/><small><t t-esc="p.hora"/> · <t t-esc="nom('formatos', p.formato)"/></small></span>
+        <span class="cc-est" t-esc="nom('estados', p.estado)"/>
+    </button>
+</t>
+
+<t t-name="cristal_contenidos.Tarjeta">
+    <article class="cc-tarjeta" t-att-class="'cc-tarjeta e-' + p.estado">
+        <div t-att-class="'cc-visor ' + ((p.formato == 'reel' or p.formato == 'historia') ? 'alto' : 'feed')">
+            <t t-if="p.media.length">
+                <video t-if="foto(p).video" t-att-src="foto(p).url" t-att-poster="p.mini || undefined" controls="1" playsinline="1" preload="none"/>
+                <img t-else="" t-att-src="foto(p).url" loading="lazy" t-att-alt="p.name"/>
+                <t t-if="p.media.length &gt; 1">
+                    <button class="cc-flecha izq" t-on-click="() => this.pasar(p, -1)" aria-label="Anterior">‹</button>
+                    <button class="cc-flecha der" t-on-click="() => this.pasar(p, 1)" aria-label="Siguiente">›</button>
+                    <span class="cc-cuenta"><t t-esc="(s.slide[p.id] || 0) + 1"/> / <t t-esc="p.media.length"/></span>
+                </t>
+            </t>
+            <img t-elif="p.mini" t-att-src="p.mini" alt=""/>
+            <p t-else="">Todavía no se produjo</p>
+        </div>
+        <div class="cc-cuerpo">
+            <p class="cc-meta"><t t-esc="nom('publicos', p.publico)"/> · <t t-esc="nom('formatos', p.formato)"/><t t-if="p.canal == 'pauta'"> · Anuncio</t></p>
+            <h3 t-esc="p.name"/>
+            <p class="cc-cuando"><i class="fa fa-clock-o"/> <t t-esc="fecha(p.dia)"/>, <t t-esc="p.hora"/><span class="cc-est" t-esc="nom('estados', p.estado)"/></p>
+            <p class="cc-gasto" t-if="p.gasto_dia">Gasta <t t-esc="plata(p.gasto_dia)"/> por día al activarse</p>
+            <p class="cc-error" t-if="p.error" t-esc="p.error"/>
+            <t t-if="s.editar and s.editar.id == p.id">
+                <textarea rows="7" t-model="s.editar.texto" aria-label="Texto"/>
+                <div class="cc-fila"><input type="date" t-model="s.editar.dia" aria-label="Día"/><input type="time" t-model="s.editar.hora" aria-label="Hora"/></div>
+                <div class="cc-fila"><button class="cc-b pri" t-on-click="() => this.guardar()">Guardar</button><button class="cc-b" t-on-click="() => (this.s.editar = null)">Cancelar</button></div>
+            </t>
+            <p t-elif="p.texto" class="cc-texto" t-esc="p.texto"/>
+            <p class="cc-pedido" t-if="p.cambio"><b>Pediste:</b> <t t-esc="p.cambio"/></p>
+            <dl class="cc-datos">
+                <t t-if="p.fuente"><dt>De dónde salió</dt><dd t-esc="p.fuente"/></t>
+                <t t-if="p.datos"><dt>Verificado</dt><dd t-esc="p.datos"/></t>
+                <t t-if="p.prueba"><dt>Qué prueba</dt><dd t-esc="p.prueba"/></t>
+                <t t-if="p.puntaje"><dt>Control</dt><dd><b><t t-esc="p.puntaje"/> / 10</b> <t t-esc="p.control"/></dd></t>
+                <t t-if="p.medido"><dt>Resultado</dt><dd><t t-esc="num(p.alcance)"/> de alcance, <t t-esc="num(p.vistas)"/> vistas, <t t-esc="p.me_gusta"/> me gusta, <t t-esc="p.guardados"/> guardados, <t t-esc="p.compartidos"/> compartidos</dd></t>
+                <t t-if="p.aprobo"><dt>Aprobó</dt><dd t-esc="p.aprobo"/></t>
+            </dl>
+            <a t-if="p.enlace" class="cc-b" t-att-href="p.enlace" target="_blank" rel="noopener">Ver en Instagram</a>
+            <t t-if="s.cambio == p.id">
+                <textarea rows="3" placeholder="Qué cambiarías" t-model="s.textoCambio" aria-label="Qué cambiarías"/>
+                <div class="cc-fila"><button class="cc-b pri" t-on-click="() => this.enviarCambio(p)">Pedir cambio</button><button class="cc-b" t-on-click="() => (this.s.cambio = null)">Cancelar</button></div>
+            </t>
+            <div class="cc-fila cc-acciones" t-elif="!s.editar and ['aprobar','cambios','error','aprobada'].includes(p.estado)">
+                <button t-if="p.estado != 'aprobada'" class="cc-b pri" t-att-disabled="s.ocupado" t-on-click="() => this.aprobar([p])">Aprobar</button>
+                <button class="cc-b" t-on-click="() => this.pedir(p)">Pedir cambio</button>
+                <button class="cc-b" t-on-click="() => this.editar(p)">Editar</button>
+                <button class="cc-b rojo" t-att-disabled="s.ocupado" t-on-click="() => this.descartar(p)">Descartar</button>
+            </div>
+        </div>
+    </article>
+</t>
+
+<t t-name="cristal_contenidos.Barras">
+    <div class="cc-barras">
+        <div t-foreach="lista" t-as="g" t-key="g.nombre"><span t-esc="g.nombre"/><div><i t-att-style="ancho(g.alcance, lista, 'alcance')"/></div><b t-esc="num(g.alcance)"/><small><t t-esc="g.n"/> piezas, <t t-esc="g.inter.toFixed(1)"/> interacciones cada una</small></div>
+        <p t-if="!lista.length" class="cc-vacio">Sin piezas medidas todavía.</p>
+    </div>
+</t>
+
+<t t-name="cristal_contenidos.Centro">
+<div class="cc">
+    <nav class="cc-nav" aria-label="Pantallas">
+        <button t-foreach="pantallas" t-as="t" t-key="t.clave" t-att-class="{on: s.pantalla == t.clave}" t-on-click="() => this.ir(t.clave)">
+            <i t-att-class="'fa ' + t.icono"/><span t-esc="t.nombre"/>
+            <em t-if="t.clave == 'aprobar' and s.base and s.base.por_aprobar" t-esc="s.base.por_aprobar"/>
+        </button>
+        <p class="cc-vivo" t-if="s.hora"><i/>En vivo, <t t-esc="s.hora"/></p>
+    </nav>
+    <main class="cc-main">
+        <p t-if="s.error" class="cc-error" t-esc="s.error"/>
+        <p t-if="!d and !s.error" class="cc-vacio">Cargando…</p>
+
+        <t t-if="d and s.pantalla == 'hoy'">
+            <section class="cc-hero">
+                <div>
+                    <h1 t-esc="fecha(s.base.hoy, true)"/>
+                    <h2>Próximos pasos</h2>
+                    <button t-foreach="d.pasos" t-as="p" t-key="p_index" t-att-class="'cc-paso ' + p.quien" t-on-click="() => this.ir(p.ir)"><span t-esc="p.quien == 'vos' ? 'Vos' : 'Equipo'"/><b t-esc="p.texto"/><i class="fa fa-angle-right"/></button>
+                    <p t-if="!d.pasos.length">Está todo al día.</p>
+                </div>
+                <div class="cc-cobertura">
+                    <p><strong t-esc="d.dias_cubiertos"/> <t t-esc="d.dias_cubiertos == 1 ? 'día cubierto' : 'días cubiertos'"/> por delante</p>
+                    <div class="cc-dias"><button t-foreach="d.cobertura" t-as="c" t-key="c.dia" t-att-class="c.completo ? 'ok' : (c.hay.reel + c.hay.feed + c.hay.historia ? 'medio' : '')" t-att-title="fecha(c.dia) + ': ' + c.hay.reel + ' reel, ' + c.hay.feed + ' feed, ' + c.hay.historia + ' historias'" t-on-click="() => this.ir('calendario')" t-esc="dia(c.dia)"/></div>
+                    <small>Lleno: 1 reel, 1 de feed y 2 historias aprobadas. A medias: faltan piezas o tu aprobación.</small>
+                </div>
+            </section>
+            <section class="cc-kpis">
+                <div><span>Conversaciones, 7 días</span><b t-esc="num(d.semana.conv)"/><small t-if="cambioPct(d.semana.conv, d.antes.conv) !== null"><t t-esc="signo(cambioPct(d.semana.conv, d.antes.conv))"/> contra la semana anterior</small></div>
+                <div><span>Cada conversación cuesta</span><b t-esc="plata(d.semana.costo)"/><small>Antes <t t-esc="plata(d.antes.costo)"/></small></div>
+                <div><span>Gasto en pauta, 7 días</span><b t-esc="plata(d.semana.gasto)"/><small>Antes <t t-esc="plata(d.antes.gasto)"/></small></div>
+                <div t-if="d.ventas"><span>Vendido a contactos nuevos de pauta</span><b t-esc="plata(d.ventas.monto)"/><small><t t-esc="d.ventas.compraron"/> compraron de <t t-esc="d.ventas.contactos"/>, en 28 días, sin IVA</small></div>
+            </section>
+            <div class="cc-dos">
+                <section><h2>Sale hoy</h2>
+                    <t t-foreach="d.salen_hoy" t-as="p" t-key="p.id" t-call="cristal_contenidos.Mini"/>
+                    <p t-if="!d.salen_hoy.length" class="cc-vacio">Hoy no hay nada cargado.</p>
+                    <h2>Después</h2>
+                    <t t-foreach="d.siguientes" t-as="p" t-key="p.id"><p class="cc-corte" t-if="p_first or d.siguientes[p_index - 1].dia != p.dia" t-esc="fecha(p.dia)"/><t t-call="cristal_contenidos.Mini"/></t>
+                    <p t-if="!d.siguientes.length" class="cc-vacio">No hay piezas para los próximos días.</p>
+                </section>
+                <section><h2>Conversaciones por día</h2>
+                    <div class="cc-graf"><div t-foreach="d.serie" t-as="x" t-key="x.dia" t-att-title="fecha(x.dia) + ': ' + x.conv + ' conversaciones, ' + plata(x.gasto)"><i t-att-style="alto(x.conv, 'conv')"/></div></div>
+                    <p class="cc-eje"><span t-esc="fecha(d.serie[0].dia)"/><span>hoy</span></p>
+                    <h2>Equipo</h2>
+                    <div class="cc-equipo"><button t-foreach="d.equipo" t-as="a" t-key="a.clave" t-att-class="'a-' + a.estado" t-on-click="() => this.ir('equipo')"><i/><b t-esc="a.nombre"/><small t-esc="a.que || 'Sin actividad'"/></button></div>
+                </section>
+            </div>
+        </t>
+
+        <t t-if="d and s.pantalla == 'aprobar'">
+            <h1>Para aprobar</h1>
+            <p class="cc-bajada">Nada sale ni gasta sin tu aprobación. Los anuncios se aprueban de a uno.</p>
+            <p t-if="!d.length" class="cc-vacio">No hay nada esperando. Lo próximo aparece acá solo.</p>
+            <section t-foreach="grupos" t-as="g" t-key="g.dia">
+                <div class="cc-tit"><h2 t-esc="fecha(g.dia, true)"/><button t-if="g.listas.length &gt; 1" class="cc-b pri" t-att-disabled="s.ocupado" t-on-click="() => this.aprobar(g.listas)">Aprobar las <t t-esc="g.listas.length"/> del día</button></div>
+                <div class="cc-grilla"><t t-foreach="g.piezas" t-as="p" t-key="p.id" t-call="cristal_contenidos.Tarjeta"/></div>
+            </section>
+        </t>
+
+        <t t-if="d and s.pantalla == 'calendario'">
+            <div class="cc-tit"><h1>Calendario</h1><div class="cc-fila">
+                <button class="cc-b" t-on-click="() => this.mover(-7)" aria-label="Semana anterior">‹</button><button class="cc-b" t-on-click="() => this.mover(0)">Hoy</button><button class="cc-b" t-on-click="() => this.mover(7)" aria-label="Semana siguiente">›</button>
+                <select t-model="s.publico" aria-label="Público"><option value="">Todos los públicos</option><option t-foreach="s.base.publicos" t-as="o" t-key="o[0]" t-att-value="o[0]" t-esc="o[1]"/></select>
+            </div></div>
+            <div class="cc-cal">
+                <div t-foreach="semanas" t-as="w" t-key="w.clave" class="cc-sem">
+                    <div t-foreach="w.dias" t-as="x" t-key="x.f" t-att-class="{hoy: x.hoy, pasado: x.pasado, vacio: !x.piezas.length}">
+                        <h4 t-esc="fecha(x.f)"/>
+                        <t t-foreach="x.piezas" t-as="p" t-key="p.id" t-call="cristal_contenidos.Mini"/>
+                    </div>
+                </div>
+            </div>
+        </t>
+
+        <t t-if="d and s.pantalla == 'pauta'">
+            <div class="cc-tit"><h1>Pauta</h1><div class="cc-fila"><button t-foreach="[7, 14, 28]" t-as="n" t-key="n" t-att-class="'cc-b' + (s.dias == n ? ' pri' : '')" t-on-click="() => this.verDias(n)"><t t-esc="n"/> días</button></div></div>
+            <p class="cc-bajada"><t t-esc="plata(d.total.gasto)"/> gastados, <t t-esc="num(d.total.conv)"/> conversaciones, <t t-esc="plata(d.total.costo)"/> cada una. <t t-if="s.base.conexion.pauta_ok">Leído de Meta el <t t-esc="s.base.conexion.pauta_ok"/>.</t></p>
+            <p t-if="s.base.conexion.pauta_error" class="cc-error" t-esc="s.base.conexion.pauta_error"/>
+            <div class="cc-ads">
+                <div t-foreach="d.filas" t-as="a" t-key="a.id" t-att-class="{activo: a.activo}">
+                    <img t-if="a.mini" t-att-src="a.mini" loading="lazy" alt=""/><span t-else="" class="cc-sinfoto"><i class="fa fa-picture-o"/></span>
+                    <div><b t-esc="a.name"/><small><t t-esc="a.campana"/> · <t t-esc="a.activo ? 'Activo' : 'En pausa'"/></small></div>
+                    <p><b t-esc="plata(a.costo)"/><small>por conversación</small></p><p><b t-esc="a.conv"/><small>conversaciones</small></p><p><b t-esc="plata(a.gasto)"/><small>gastado</small></p><p><b t-esc="a.ctr === null ? '–' : a.ctr.toFixed(1) + ' %'"/><small>tocan el anuncio</small></p>
+                </div>
+                <p t-if="!d.filas.length" class="cc-vacio">Todavía no llegaron datos de Meta.</p>
+            </div>
+            <h2 t-if="d.propuestas.length">Anuncios nuevos propuestos</h2>
+            <div class="cc-grilla"><t t-foreach="d.propuestas" t-as="p" t-key="p.id" t-call="cristal_contenidos.Tarjeta"/></div>
+        </t>
+
+        <t t-if="d and s.pantalla == 'analisis'">
+            <h1>Qué funciona</h1>
+            <p class="cc-bajada">Alcance promedio por pieza, últimos 90 días, sobre <t t-esc="d.medidas"/> medidas. Con pocas piezas es una señal, no una conclusión.</p>
+            <p t-if="s.base.conexion.organico_error" class="cc-error">Instagram: <t t-esc="s.base.conexion.organico_error"/></p>
+            <div class="cc-tres"><section><h2>Por formato</h2><t t-call="cristal_contenidos.Barras"><t t-set="lista" t-value="d.formato"/></t></section><section><h2>Por público</h2><t t-call="cristal_contenidos.Barras"><t t-set="lista" t-value="d.publico"/></t></section><section><h2>Por horario</h2><t t-call="cristal_contenidos.Barras"><t t-set="lista" t-value="d.franja"/></t></section></div>
+            <div class="cc-dos"><section><h2>Se está probando</h2>
+                <div class="cc-reg" t-foreach="d.registros.filter((r) => r.tipo == 'prueba')" t-as="r" t-key="r.id"><b t-esc="r.name"/><small t-if="r.confirma">Se confirma con: <t t-esc="r.confirma"/></small><span class="cc-est" t-esc="r.estado_txt"/></div>
+            </section><section><h2>Lo que aprendimos</h2>
+                <div class="cc-reg" t-foreach="d.registros.filter((r) => r.tipo == 'aprendizaje')" t-as="r" t-key="r.id"><b t-esc="r.name"/><small><t t-esc="r.fecha"/> · <t t-esc="r.medido"/></small></div>
+            </section></div>
+            <h2 t-if="d.mejores.length">Las mejores</h2>
+            <div class="cc-grilla"><t t-foreach="d.mejores" t-as="p" t-key="p.id" t-call="cristal_contenidos.Tarjeta"/></div>
+        </t>
+
+        <t t-if="d and s.pantalla == 'ideas'">
+            <h1>Ideas</h1>
+            <form class="cc-nueva" t-on-submit.prevent="() => this.agregarIdea()">
+                <input type="text" placeholder="Tirá una idea: la toman primero" t-model="s.idea" aria-label="Idea"/>
+                <select t-model="s.ideaPublico" aria-label="Público"><option t-foreach="s.base.publicos" t-as="o" t-key="o[0]" t-att-value="o[0]" t-esc="o[1]"/></select>
+                <button class="cc-b pri" t-att-disabled="s.ocupado">Agregar</button>
+            </form>
+            <div class="cc-idea" t-foreach="d" t-as="i" t-key="i.id" t-att-class="{usada: i.estado == 'usada'}">
+                <strong t-esc="i.origen == 'persona' ? 'Tuya' : i.puntaje"/>
+                <div><b t-esc="i.name"/><small><t t-esc="nom('publicos', i.publico)"/><t t-if="i.formato"> · <t t-esc="nom('formatos', i.formato)"/></t> · <t t-esc="i.fuente || 'Sin fuente'"/></small><small t-if="i.problema">«<t t-esc="i.problema"/>»</small></div>
+                <span t-if="i.estado == 'usada'" class="cc-est">Usada</span><button t-else="" class="cc-b" t-on-click="() => this.descartarIdea(i)">Descartar</button>
+            </div>
+            <p t-if="!d.length" class="cc-vacio">El banco se llena con la próxima búsqueda.</p>
+        </t>
+
+        <t t-if="d and s.pantalla == 'material'">
+            <h1>Tu material</h1>
+            <p class="cc-bajada">Subí fotos o videos crudos desde el celular. El equipo los edita, les pone textos y portada, y te los muestra para aprobar.</p>
+            <input class="cc-nota" type="text" placeholder="Qué querés que se haga (opcional)" t-model="s.nota" aria-label="Nota"/>
+            <label class="cc-soltar"><i class="fa fa-cloud-upload"/><b t-esc="s.subiendo || 'Elegir fotos o videos'"/><small>Hasta 90 MB cada uno</small><input type="file" accept="image/*,video/*" multiple="1" t-att-disabled="s.subiendo ? true : undefined" t-on-change="(ev) => this.subir(ev)"/></label>
+            <div class="cc-mats"><figure t-foreach="d" t-as="m" t-key="m.id"><video t-if="m.video" t-att-src="m.url" controls="1" preload="none" playsinline="1"/><img t-else="" t-att-src="m.url" loading="lazy" t-att-alt="m.name"/><figcaption><b t-esc="m.nota || m.name"/><small><t t-esc="m.fecha"/> · <t t-esc="m.estado == 'nuevo' ? 'Sin usar' : 'Usado'"/></small></figcaption></figure></div>
+        </t>
+
+        <t t-if="d and s.pantalla == 'equipo'">
+            <h1>Equipo</h1>
+            <p class="cc-bajada">Agentes de Claude, cada uno con su trabajo. El jefe reparte y nadie controla lo que hizo él mismo.</p>
+            <div class="cc-org"><div t-foreach="d.equipo" t-as="a" t-key="a.clave" t-att-class="'a-' + a.estado + (a.clave == 'jefe' ? ' jefe' : '')"><i/><b t-esc="a.nombre"/><span t-esc="a.que || 'Sin actividad todavía'"/><small t-esc="a.cuando"/></div></div>
+            <h2>Conexiones</h2>
+            <div class="cc-con">
+                <div t-att-class="s.base.conexion.pauta_error ? 'mal' : 'bien'"><b>Pauta de Meta</b><small t-esc="s.base.conexion.pauta_error || ('Última lectura: ' + (s.base.conexion.pauta_ok || 'pendiente'))"/></div>
+                <div t-att-class="s.base.conexion.organico_error ? 'mal' : 'bien'"><b>Resultados de Instagram</b><small t-esc="s.base.conexion.organico_error || ('Última lectura: ' + (s.base.conexion.organico_ok || 'pendiente'))"/></div>
+                <div t-att-class="s.base.conexion.publicar_solo and s.base.conexion.token ? 'bien' : 'mal'"><b>Publicación directa</b><small t-esc="s.base.conexion.publicar_solo and s.base.conexion.token ? 'Publica lo aprobado a su hora' : 'Apagada: lo programa el equipo en Business Suite'"/></div>
+            </div>
+            <div class="cc-fila"><button class="cc-b pri" t-att-disabled="s.ocupado" t-on-click="() => this.traerAhora()">Traer datos ahora</button><button class="cc-b" t-on-click="() => this.conexion()">Configurar conexión</button></div>
+            <h2>Historial</h2>
+            <div class="cc-reg" t-foreach="d.historial" t-as="c" t-key="c.id"><b><t t-esc="c.agente"/>: <t t-esc="c.que"/></b><small><t t-esc="c.cuando"/><t t-if="c.resultado"> · <t t-esc="c.resultado"/></t></small><span class="cc-est" t-esc="c.estado_txt"/></div>
+            <p t-if="!d.historial.length" class="cc-vacio">Todavía no hay trabajos registrados.</p>
+        </t>
+    </main>
+    <div t-if="s.ficha" class="cc-modal" t-on-click.self="() => this.cerrar()"><div role="dialog" aria-label="Pieza"><button class="cc-x" t-on-click="() => this.cerrar()" aria-label="Cerrar">×</button><t t-set="p" t-value="s.ficha"/><t t-call="cristal_contenidos.Tarjeta"/></div></div>
+</div>
+</t>
+</templates>

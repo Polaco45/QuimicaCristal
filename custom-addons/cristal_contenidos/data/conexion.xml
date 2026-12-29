@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="conexion_meta" model="cristal.contenido.conexion">
+        <field name="name">Meta (Facebook e Instagram)</field>
+        <field name="page_id">778217868889201</field>
+        <field name="ig_id">17841406692807396</field>
+    </record>
+</odoo>

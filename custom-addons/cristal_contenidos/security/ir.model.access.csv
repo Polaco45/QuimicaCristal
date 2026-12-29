@@ -1,0 +1,17 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_pieza_user,pieza usuario,model_cristal_contenido_pieza,cristal_contenidos.group_contenidos,1,1,1,1
+access_pieza_system,pieza sistema,model_cristal_contenido_pieza,base.group_system,1,1,1,1
+access_idea_user,idea usuario,model_cristal_contenido_idea,cristal_contenidos.group_contenidos,1,1,1,1
+access_idea_system,idea sistema,model_cristal_contenido_idea,base.group_system,1,1,1,1
+access_aprendizaje_user,aprendizaje usuario,model_cristal_contenido_aprendizaje,cristal_contenidos.group_contenidos,1,1,1,1
+access_aprendizaje_system,aprendizaje sistema,model_cristal_contenido_aprendizaje,base.group_system,1,1,1,1
+access_material_user,material usuario,model_cristal_contenido_material,cristal_contenidos.group_contenidos,1,1,1,1
+access_material_system,material sistema,model_cristal_contenido_material,base.group_system,1,1,1,1
+access_corrida_user,corrida usuario,model_cristal_contenido_corrida,cristal_contenidos.group_contenidos,1,1,1,1
+access_corrida_system,corrida sistema,model_cristal_contenido_corrida,base.group_system,1,1,1,1
+access_anuncio_user,anuncio usuario,model_cristal_contenido_anuncio,cristal_contenidos.group_contenidos,1,1,1,1
+access_anuncio_system,anuncio sistema,model_cristal_contenido_anuncio,base.group_system,1,1,1,1
+access_anuncio_dia_user,anuncio_dia usuario,model_cristal_contenido_anuncio_dia,cristal_contenidos.group_contenidos,1,1,1,1
+access_anuncio_dia_system,anuncio_dia sistema,model_cristal_contenido_anuncio_dia,base.group_system,1,1,1,1
+access_conexion_user,conexion usuario,model_cristal_contenido_conexion,cristal_contenidos.group_contenidos,1,1,1,1
+access_conexion_system,conexion sistema,model_cristal_contenido_conexion,base.group_system,1,1,1,1
