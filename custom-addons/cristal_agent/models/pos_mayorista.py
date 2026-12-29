@@ -58,6 +58,10 @@ class ProductProduct(models.Model):
         Product = self.sudo()
         pricelist = self.env['product.pricelist'].sudo().search(
             [('name', '=', 'Lista Mayorista')], limit=1)
+        from ..services.helpers import listas_nuevas, lista_vigente
+        if listas_nuevas(self.env) or not pricelist:
+            # Listas nuevas (29/12/2026): no hay lista Mayorista; vale el Precio de lista.
+            pricelist = lista_vigente(self.env)
         bidones = Product.search([('sale_ok', '=', True), ('name', '=ilike', '% x 20 lts%')])
         bases = Product.search([('sale_ok', '=', True), ('product_tmpl_id.name', '=ilike', 'base %'),
                                 ('product_tmpl_id.name', 'ilike', '1+80')])  # Joaco: solo las 1+80

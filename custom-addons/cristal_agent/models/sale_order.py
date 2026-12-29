@@ -607,9 +607,13 @@ class SaleOrder(models.Model):
             r'hac[eé] el pedido|s[ií],? (lo )?(quiero|confirmo))', re.IGNORECASE)
         from ..services.owner_confirm import confirm_blockers
         now = fields.Datetime.now()
+        from ..services.helpers import listas_nuevas
+        # Listas nuevas (29/12/2026): el mayorista se reconoce por la etiqueta, no por la lista.
+        es_mayorista = (('partner_id.category_id.name', '=', 'Mayorista') if listas_nuevas(self.env)
+                        else ('pricelist_id.name', '=', 'Lista Mayorista'))
         orders = self.sudo().search([
             ('state', 'in', ('draft', 'sent')), ('cristal_ok_reminder_at', '=', False),
-            ('pricelist_id.name', '=', 'Lista Mayorista'),
+            es_mayorista,
             ('create_date', '<', now - timedelta(hours=24)),
             ('create_date', '>', now - timedelta(days=14))], order='create_date desc')
         sent = 0
