@@ -123,27 +123,27 @@ class Panel(models.AbstractModel):
         P, pasos = self.env['cristal.contenido.pieza'], []
         errores = P.search_count([('estado', '=', 'error')])
         if errores:
-            pasos.append({'quien': 'vos', 'texto': _("%s no se pudieron publicar", errores), 'ir': 'calendario'})
+            pasos.append({'quien': 'vos', 'texto': _("Revisar lo que no se pudo publicar: %s", errores), 'ir': 'calendario'})
         aprobar = P.search([('estado', '=', 'aprobar')], order='dia, hora')
         if aprobar:
-            pasos.append({'quien': 'vos', 'ir': 'aprobar', 'texto': _("Aprobar %(n)s piezas. La primera sale el %(d)s a las %(h)s",
+            pasos.append({'quien': 'vos', 'ir': 'aprobar', 'texto': _("Aprobar piezas: %(n)s. La primera sale el %(d)s a las %(h)s",
                           n=len(aprobar), d=aprobar[0].dia.strftime('%d/%m'), h=aprobar[0].hora)})
         cambios = P.search_count([('estado', '=', 'cambios')])
         if cambios:
-            pasos.append({'quien': 'equipo', 'texto': _("Corregir %s piezas con cambios pedidos", cambios), 'ir': 'calendario'})
+            pasos.append({'quien': 'equipo', 'texto': _("Corregir lo que pediste cambiar: %s", cambios), 'ir': 'calendario'})
         aprobadas = P.search_count([('estado', '=', 'aprobada'), ('canal', '=', 'organico')])
         if aprobadas:
-            pasos.append({'quien': 'equipo', 'texto': _("Publicar %s piezas aprobadas, cada una a su hora", aprobadas), 'ir': 'calendario'})
+            pasos.append({'quien': 'equipo', 'texto': _("Publicar lo aprobado, cada pieza a su hora: %s", aprobadas), 'ir': 'calendario'})
         producir = len(prox.filtered(lambda p: p.estado in ('idea', 'produccion')))
         if producir:
-            pasos.append({'quien': 'equipo', 'texto': _("Producir %s piezas ya planificadas", producir), 'ir': 'calendario'})
+            pasos.append({'quien': 'equipo', 'texto': _("Producir lo planificado: %s", producir), 'ir': 'calendario'})
         flojo = next((c for c in cobertura if any(c['hay'][k] < v for k, v in META_DIA.items())), None)
         if flojo:
             pasos.append({'quien': 'equipo', 'ir': 'calendario', 'texto': _("Completar el %s: falta contenido para el ritmo diario",
                           fields.Date.to_date(flojo['dia']).strftime('%d/%m'))})
         nuevos = self.env['cristal.contenido.material'].search_count([('estado', '=', 'nuevo')])
         if nuevos:
-            pasos.append({'quien': 'equipo', 'texto': _("Editar %s fotos o videos tuyos", nuevos), 'ir': 'material'})
+            pasos.append({'quien': 'equipo', 'texto': _("Editar tu material nuevo: %s", nuevos), 'ir': 'material'})
         return pasos
 
     def _equipo(self):
@@ -194,7 +194,10 @@ class Panel(models.AbstractModel):
             g, c, i, k = sumas.get(a.id, (0, 0, 0, 0))
             filas.append({'id': a.id, 'name': a.name, 'campana': a.campana or '', 'activo': a.activo, 'mini': a.miniatura or '',
                           'gasto': g, 'conv': c, 'costo': g / c if c else None, 'ctr': 100.0 * k / i if i else None})
-        filas.sort(key=lambda f: (not f['activo'], f['costo'] is None, f['costo'] or 0))
+        # Con menos de 5 conversaciones el costo es ruido: va después y se marca.
+        for f in filas:
+            f['pocos'] = f['conv'] < 5
+        filas.sort(key=lambda f: (not f['activo'], f['pocos'], f['costo'] if not f['pocos'] else -f['gasto']))
         propuestas = s.env['cristal.contenido.pieza'].search([('canal', '=', 'pauta'), ('estado', 'in', ('aprobar', 'aprobada'))])
         return {'filas': filas, 'total': s._pauta_total(desde, s._hoy()), 'propuestas': [s._pieza(p, completa=True) for p in propuestas]}
 

@@ -70,7 +70,7 @@ export class CristalContenidos extends Component {
     nom(lista, k) { return (this.s.base[lista].find((x) => x[0] === k) || [k, k])[1]; }
     plata(n) { return n === null || n === undefined ? "–" : "$" + Math.round(n).toLocaleString("es-AR"); }
     num(n) { return Math.round(n || 0).toLocaleString("es-AR"); }
-    fecha(s, largo) { return aFecha(s).toLocaleDateString("es-AR", largo ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "short", day: "numeric", month: "numeric" }); }
+    fecha(s, largo) { return aFecha(s).toLocaleDateString("es-AR", largo ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "short", day: "numeric", month: "numeric" }).replace(/-/g, "/"); }
     dia(s) { return aFecha(s).getDate(); }
     cambioPct(a, b) { return b ? Math.round((a / b - 1) * 100) : null; }
     signo(n) { return (n > 0 ? "+" : "") + n + " %"; }

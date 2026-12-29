@@ -98,7 +98,7 @@
                 <div><span>Conversaciones, 7 días</span><b t-esc="num(d.semana.conv)"/><small t-if="cambioPct(d.semana.conv, d.antes.conv) !== null"><t t-esc="signo(cambioPct(d.semana.conv, d.antes.conv))"/> contra la semana anterior</small></div>
                 <div><span>Cada conversación cuesta</span><b t-esc="plata(d.semana.costo)"/><small>Antes <t t-esc="plata(d.antes.costo)"/></small></div>
                 <div><span>Gasto en pauta, 7 días</span><b t-esc="plata(d.semana.gasto)"/><small>Antes <t t-esc="plata(d.antes.gasto)"/></small></div>
-                <div t-if="d.ventas"><span>Vendido a contactos nuevos de pauta</span><b t-esc="plata(d.ventas.monto)"/><small><t t-esc="d.ventas.compraron"/> compraron de <t t-esc="d.ventas.contactos"/>, en 28 días, sin IVA</small></div>
+                <div t-if="d.ventas"><span>Vendido a contactos con código de campaña</span><b t-esc="plata(d.ventas.monto)"/><small><t t-esc="d.ventas.compraron"/> compraron de <t t-esc="d.ventas.contactos"/>, en 28 días, sin IVA</small></div>
             </section>
             <div class="cc-dos">
                 <section><h2>Sale hoy</h2>
@@ -150,7 +150,7 @@
                 <div t-foreach="d.filas" t-as="a" t-key="a.id" t-att-class="{activo: a.activo}">
                     <img t-if="a.mini" t-att-src="a.mini" loading="lazy" alt=""/><span t-else="" class="cc-sinfoto"><i class="fa fa-picture-o"/></span>
                     <div><b t-esc="a.name"/><small><t t-esc="a.campana"/> · <t t-esc="a.activo ? 'Activo' : 'En pausa'"/></small></div>
-                    <p><b t-esc="plata(a.costo)"/><small>por conversación</small></p><p><b t-esc="a.conv"/><small>conversaciones</small></p><p><b t-esc="plata(a.gasto)"/><small>gastado</small></p><p><b t-esc="a.ctr === null ? '–' : a.ctr.toFixed(1) + ' %'"/><small>tocan el anuncio</small></p>
+                    <p><b t-esc="plata(a.costo)"/><small t-esc="a.pocos ? 'pocos datos todavía' : 'por conversación'"/></p><p><b t-esc="a.conv"/><small>conversaciones</small></p><p><b t-esc="plata(a.gasto)"/><small>gastado</small></p><p><b t-esc="a.ctr === null ? '–' : a.ctr.toFixed(1) + ' %'"/><small>tocan el anuncio</small></p>
                 </div>
                 <p t-if="!d.filas.length" class="cc-vacio">Todavía no llegaron datos de Meta.</p>
             </div>
@@ -164,9 +164,11 @@
             <p t-if="s.base.conexion.organico_error" class="cc-error">Instagram: <t t-esc="s.base.conexion.organico_error"/></p>
             <div class="cc-tres"><section><h2>Por formato</h2><t t-call="cristal_contenidos.Barras"><t t-set="lista" t-value="d.formato"/></t></section><section><h2>Por público</h2><t t-call="cristal_contenidos.Barras"><t t-set="lista" t-value="d.publico"/></t></section><section><h2>Por horario</h2><t t-call="cristal_contenidos.Barras"><t t-set="lista" t-value="d.franja"/></t></section></div>
             <div class="cc-dos"><section><h2>Se está probando</h2>
-                <div class="cc-reg" t-foreach="d.registros.filter((r) => r.tipo == 'prueba')" t-as="r" t-key="r.id"><b t-esc="r.name"/><small t-if="r.confirma">Se confirma con: <t t-esc="r.confirma"/></small><span class="cc-est" t-esc="r.estado_txt"/></div>
+                <div class="cc-reg" t-foreach="d.registros.filter((r) =&gt; r.tipo == 'prueba')" t-as="r" t-key="r.id"><b t-esc="r.name"/><small t-if="r.confirma">Se confirma con: <t t-esc="r.confirma"/></small><span class="cc-est" t-esc="r.estado_txt"/></div>
+                <p t-if="!d.registros.some((r) =&gt; r.tipo == 'prueba')" class="cc-vacio">No hay pruebas en curso.</p>
             </section><section><h2>Lo que aprendimos</h2>
-                <div class="cc-reg" t-foreach="d.registros.filter((r) => r.tipo == 'aprendizaje')" t-as="r" t-key="r.id"><b t-esc="r.name"/><small><t t-esc="r.fecha"/> · <t t-esc="r.medido"/></small></div>
+                <div class="cc-reg" t-foreach="d.registros.filter((r) =&gt; r.tipo == 'aprendizaje')" t-as="r" t-key="r.id"><b t-esc="r.name"/><small><t t-esc="r.fecha"/> · <t t-esc="r.medido"/></small></div>
+                <p t-if="!d.registros.some((r) =&gt; r.tipo == 'aprendizaje')" class="cc-vacio">Los aprendizajes se cargan al medir cada semana.</p>
             </section></div>
             <h2 t-if="d.mejores.length">Las mejores</h2>
             <div class="cc-grilla"><t t-foreach="d.mejores" t-as="p" t-key="p.id" t-call="cristal_contenidos.Tarjeta"/></div>
