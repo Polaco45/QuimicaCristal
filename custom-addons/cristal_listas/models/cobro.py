@@ -155,7 +155,10 @@ class CristalListasCobro(models.AbstractModel):
         if not facturas:
             return facturas
         if pago:
-            renglones = (pago.sudo().move_id.line_ids | facturas.sudo().line_ids).filtered(
+            pagos = pago.sudo()
+            if 'link_payment_ids' in pagos._fields:      # recibo con varios medios (pago múltiple)
+                pagos |= pagos.link_payment_ids
+            renglones = (pagos.mapped('move_id.line_ids') | facturas.sudo().line_ids).filtered(
                 lambda l: l.account_id.account_type == 'asset_receivable' and not l.reconciled)
             for cuenta in renglones.mapped('account_id'):
                 de_cuenta = renglones.filtered(lambda l: l.account_id == cuenta)
