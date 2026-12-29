@@ -12,6 +12,8 @@ import re
 
 from odoo import api, models
 
+from .vg_suggestion import is_redundant
+
 CF_WEBSITE_ID = 1
 MAX_CART_SUGGESTIONS = 4
 
@@ -72,6 +74,7 @@ class CristalVgSuggestion(models.Model):
         website = order.website_id or self.env['website'].get_current_website()
         company = order.company_id
         cart_pids = set(order.order_line.product_id.ids)
+        carried_names = (order.order_line.product_id | product).mapped('name')
         line = order.order_line.filtered(lambda l: l.id == line_id) if line_id else \
             order.order_line.filtered(lambda l: l.product_id == product and not l.combo_item_id)[:1]
         unit = self._web_price(order, product)
@@ -140,6 +143,7 @@ class CristalVgSuggestion(models.Model):
             })
         comp = next((s for s in suggestions if s.kind != 'size' and s.product_id.id not in cart_pids
                      and s.product_id.product_tmpl_id != product.product_tmpl_id
+                     and not is_redundant(carried_names, s.product_id.name)
                      and self._web_sellable(website, s.product_id, company)), None)
         if comp:
             steps.append({
@@ -167,11 +171,14 @@ class CristalVgSuggestion(models.Model):
         company = order.company_id
         cart = order.order_line.filtered(lambda l: l.product_id and not l.is_delivery and not l.combo_item_id)
         cart_tmpls = set(cart.product_id.product_tmpl_id.ids)
+        carried_names = cart.product_id.mapped('name')
         seen, products = set(), []
         for s in self.sudo().search([('trigger_product_id', 'in', cart.product_id.ids), ('active', '=', True),
                                      ('kind', '!=', 'size')], order='manual desc, score desc'):
             p = s.product_id
             if p.product_tmpl_id.id in cart_tmpls or p.product_tmpl_id.id in seen:
+                continue
+            if is_redundant(carried_names, p.name):
                 continue
             if not self._web_sellable(website, p, company):
                 continue
