@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="mcp_pieza" model="mcp.model.access"><field name="model_id" ref="model_cristal_contenido_pieza"/><field name="perm_create" eval="True"/><field name="perm_write" eval="True"/></record>
+    <record id="mcp_idea" model="mcp.model.access"><field name="model_id" ref="model_cristal_contenido_idea"/><field name="perm_create" eval="True"/><field name="perm_write" eval="True"/></record>
+    <record id="mcp_aprendizaje" model="mcp.model.access"><field name="model_id" ref="model_cristal_contenido_aprendizaje"/><field name="perm_create" eval="True"/><field name="perm_write" eval="True"/></record>
+    <record id="mcp_material" model="mcp.model.access"><field name="model_id" ref="model_cristal_contenido_material"/><field name="perm_create" eval="True"/><field name="perm_write" eval="True"/></record>
+    <record id="mcp_corrida" model="mcp.model.access"><field name="model_id" ref="model_cristal_contenido_corrida"/><field name="perm_create" eval="True"/><field name="perm_write" eval="True"/></record>
+    <record id="mcp_anuncio" model="mcp.model.access"><field name="model_id" ref="model_cristal_contenido_anuncio"/></record>
+    <record id="mcp_anuncio_dia" model="mcp.model.access"><field name="model_id" ref="model_cristal_contenido_anuncio_dia"/></record>
+</odoo>

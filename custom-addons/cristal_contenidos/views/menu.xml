@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_root" name="Contenidos" sequence="2" groups="cristal_contenidos.group_contenidos"
+              web_icon="cristal_contenidos,static/description/icon.png"/>
+    <menuitem id="menu_main" name="Centro de contenidos" parent="menu_root" sequence="10" action="action_contenidos"/>
+    <menuitem id="menu_piezas" name="Todas las piezas" parent="menu_root" sequence="20" action="action_pieza"/>
+    <menuitem id="menu_conexion" name="Conexión con Meta" parent="menu_root" sequence="90" action="action_conexion"/>
+</odoo>
