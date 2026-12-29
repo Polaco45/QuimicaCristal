@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Cristal — Control de precios',
-    'version': '18.0.1.1.0',
+    'version': '18.0.1.1.1',
     'summary': 'Los precios de venta siempre al día, calculados por Odoo, y una '
                'pantalla que muestra costo, margen, precio y por qué cambió.',
     'description': """
