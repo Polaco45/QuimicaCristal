@@ -96,9 +96,16 @@ class CristalListasMigracion(models.AbstractModel):
         Listas = env['cristal.listas'].sudo()
         Item = env['product.pricelist.item'].sudo()
         Pricelist = env['product.pricelist'].sudo().with_context(active_test=False)
-        Partner = env['res.partner'].sudo().with_context(active_test=False)
+        # Sin seguimiento de cambios en las fichas: son miles y el aviso de cada una hace
+        # que la operación tarde varios minutos. El detalle queda en el respaldo.
+        Partner = env['res.partner'].sudo().with_context(
+            active_test=False, tracking_disable=True, mail_notrack=True, mail_create_nosubscribe=True)
         param = env['ir.config_parameter'].sudo()
 
+        abiertas = env['pos.session'].sudo().search([('state', '!=', 'closed')])
+        if abiertas:
+            raise UserError(_("Hay cajas abiertas (%s). Cerralas antes de pasar a las listas nuevas.")
+                            % ', '.join(abiertas.mapped('config_id.name')))
         base, l1, l2 = Listas._lista_por('lista_id'), Listas._lista_por('l1_id'), Listas._lista_por('l2_id')
         mayorista = Pricelist.browse(self._param_ids('migracion_mayorista_id')[:1]).exists()
         if not (base and l1 and l2 and mayorista):
