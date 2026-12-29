@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Cristal — Precio de lista y descuento por forma de pago',
-    'version': '18.0.1.0.5',
+    'version': '18.0.1.0.6',
     'summary': 'Un solo precio de lista para todos; L1 y L2 como descuento de cliente; '
                'descuento por forma de pago (efectivo, transferencia) en la caja y en los pedidos.',
     'author': 'Química Cristal',

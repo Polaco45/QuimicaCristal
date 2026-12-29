@@ -8,7 +8,7 @@ factura sale cuando el cobro se valida en el local, con el descuento de cada par
 """
 import logging
 
-from odoo import models
+from odoo import fields, models
 
 _logger = logging.getLogger(__name__)
 
@@ -144,7 +144,9 @@ class CristalListasCobro(models.AbstractModel):
 
     def cobro_validado(self, recibo, pago=None):
         """Se validó en el local el cobro de un recibo provisorio: factura las entregas de
-        contado del cliente con el descuento de cada parte y, si hay pago, lo aplica."""
+        contado del cliente con el descuento de cada parte y aplica el cobro a esas
+        facturas. Se puede llamar más de una vez (un recibo con varios medios publica un
+        pago por cada medio): factura una sola vez y aplica lo que se vaya publicando."""
         facturas = self.env['account.move']
         if not self.env['cristal.listas'].activo() or not recibo:
             return facturas
@@ -152,21 +154,40 @@ class CristalListasCobro(models.AbstractModel):
         facturas = self.env['sale.order'].cristal_cobro_recibido(
             recibo.x_partner_id or (pago and pago.partner_id),
             imp['efectivo'], imp['transferencia'], imp['otro'])
-        if not facturas:
-            return facturas
-        if pago:
-            pagos = pago.sudo()
-            if 'link_payment_ids' in pagos._fields:      # recibo con varios medios (pago múltiple)
-                pagos |= pagos.link_payment_ids
-            renglones = (pagos.mapped('move_id.line_ids') | facturas.sudo().line_ids).filtered(
-                lambda l: l.account_id.account_type == 'asset_receivable' and not l.reconciled)
-            for cuenta in renglones.mapped('account_id'):
-                de_cuenta = renglones.filtered(lambda l: l.account_id == cuenta)
-                if len(de_cuenta) > 1 and de_cuenta.filtered('debit') and de_cuenta.filtered('credit'):
-                    de_cuenta.reconcile()
-        recibo.sudo().message_post(body="Facturado al validar el cobro: %s."
-                                   % ', '.join(facturas.mapped('name')))
+        if facturas:
+            facturas.sudo().write({'cristal_recibo_ref': recibo.id})
+            recibo.sudo().message_post(body="Facturado al validar el cobro: %s."
+                                       % ', '.join(facturas.mapped('name')))
+        self._aplicar_cobro(recibo, pago)
         return facturas
+
+    def _aplicar_cobro(self, recibo, pago=None):
+        """Aplica los pagos publicados del recibo a las facturas que salieron de él."""
+        Move = self.env['account.move'].sudo()
+        facturas = Move.search([('cristal_recibo_ref', '=', recibo.id), ('state', '=', 'posted'),
+                                ('payment_state', 'in', ('not_paid', 'partial'))])
+        pagos = (pago or self.env['account.payment']).sudo()
+        if 'x_payment_id' in recibo._fields and recibo.x_payment_id:
+            pagos |= recibo.sudo().x_payment_id
+        if 'link_payment_ids' in pagos._fields:      # recibo con varios medios (pago múltiple)
+            pagos |= pagos.mapped('link_payment_ids')
+        if not facturas or not pagos:
+            return
+        renglones = (pagos.mapped('move_id.line_ids') | facturas.mapped('line_ids')).filtered(
+            lambda l: l.parent_state == 'posted' and not l.reconciled
+            and l.account_id.account_type == 'asset_receivable')
+        for cuenta in renglones.mapped('account_id'):
+            de_cuenta = renglones.filtered(lambda l: l.account_id == cuenta)
+            if de_cuenta.filtered('debit') and de_cuenta.filtered('credit'):
+                de_cuenta.reconcile()
+
+
+class AccountMove(models.Model):
+    _inherit = 'account.move'
+
+    cristal_recibo_ref = fields.Integer(
+        string='Recibo provisorio que la originó', copy=False, index=True,
+        help='Factura de contado hecha al validar el cobro de ese recibo provisorio.')
 
 
 class AccountPayment(models.Model):
@@ -185,7 +206,10 @@ class AccountPayment(models.Model):
                 continue
             try:
                 with self.env.cr.savepoint():
-                    recibo = self.env[RECIBO].sudo().search([('x_payment_id', '=', pago.id)], limit=1)
+                    buscados = pago.ids
+                    if 'main_payment_id' in pago._fields and pago.main_payment_id:
+                        buscados = buscados + pago.main_payment_id.ids
+                    recibo = self.env[RECIBO].sudo().search([('x_payment_id', 'in', buscados)], limit=1)
                     if not recibo:
                         continue
                     Cobro.cobro_validado(recibo, pago)
