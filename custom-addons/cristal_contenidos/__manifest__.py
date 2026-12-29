@@ -1,6 +1,6 @@
 {
     'name': 'Cristal Contenidos',
-    'version': '18.0.1.0.2',
+    'version': '18.0.1.1.0',
     'summary': 'Centro de contenidos: calendario diario, aprobación, ideas, pauta en vivo, '
                'análisis, material y estado de los agentes. Publica en Facebook e Instagram.',
     'author': 'Química Cristal',

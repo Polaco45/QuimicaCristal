@@ -37,6 +37,10 @@ class Conexion(models.Model):
     api_version = fields.Char(default='v23.0')
     publicar_solo = fields.Boolean(string="Publicar solo lo aprobado, a su hora",
                                    help="Apagado: las piezas aprobadas las programa el agente en Business Suite.")
+    salida_sola = fields.Boolean(string="Salir sin mi aprobación",
+                                 help="Prendido: sale lo que el control puntúa con 8 o más. Los anuncios que "
+                                      "suman gasto siguen esperando a una persona.")
+    salida_sola_por = fields.Many2one('res.users', string="Lo decidió", readonly=True)
     pauta_ok = fields.Datetime(string="Pauta: última lectura", readonly=True)
     pauta_error = fields.Text(readonly=True)
     organico_ok = fields.Datetime(string="Orgánico: última lectura", readonly=True)
@@ -45,6 +49,16 @@ class Conexion(models.Model):
     @api.model
     def _get(self):
         return self.sudo().search([], limit=1)
+
+    def write(self, vals):
+        if 'salida_sola' in vals:
+            if not self.env.user.has_group('cristal_contenidos.group_contenidos'):
+                raise UserError(_("No tenés permiso para decidir sobre los contenidos."))
+            vals = dict(vals, salida_sola_por=self.env.uid if vals['salida_sola'] else False)
+        res = super().write(vals)
+        if vals.get('salida_sola'):
+            self.env['cristal.contenido.pieza'].search([('estado', '=', 'aprobar')])._aprobar_solas()
+        return res
 
     # ------------------------------------------------------------------ llamadas
     def _limpiar(self, texto):

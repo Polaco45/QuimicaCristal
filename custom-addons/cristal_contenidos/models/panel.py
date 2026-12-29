@@ -43,7 +43,8 @@ class Panel(models.AbstractModel):
                 'control': p.control or '', 'datos': p.datos_verificados or '', 'cambio': p.cambio_pedido or '',
                 'gasto_dia': p.presupuesto_dia, 'enlace': p.enlace or '', 'error': p.error or '',
                 'ig': p.en_instagram, 'fb': p.en_facebook,
-                'aprobo': p.aprobado_por.name or '', 'alcance': p.alcance, 'vistas': p.vistas,
+                'aprobo': _("Salió sola, con el control aprobado") if p.salio_sola else p.aprobado_por.name or '',
+                'opinion': p.opinion or '', 'alcance': p.alcance, 'vistas': p.vistas,
                 'me_gusta': p.me_gusta, 'comentarios': p.comentarios, 'guardados': p.guardados,
                 'compartidos': p.compartidos, 'medido': bool(p.medido_el)})
         return d
@@ -75,10 +76,15 @@ class Panel(models.AbstractModel):
         return {
             'hoy': str(s._hoy()), 'publicos': PUBLICOS, 'formatos': FORMATOS, 'estados': ESTADOS,
             'agentes': Corrida.AGENTES, 'meta_dia': META_DIA,
-            'por_aprobar': P.search_count([('estado', '=', 'aprobar')]),
+            'por_aprobar': P.search_count(s._espera_a_joaco(con)),
             'conexion': {'pauta_ok': s._dt(con.pauta_ok), 'pauta_error': con.pauta_error or '',
                          'organico_ok': s._dt(con.organico_ok), 'organico_error': con.organico_error or '',
-                         'publicar_solo': con.publicar_solo, 'token': bool(con.token), 'id': con.id}}
+                         'publicar_solo': con.publicar_solo, 'salida_sola': con.salida_sola, 'token': bool(con.token), 'id': con.id}}
+
+    @staticmethod
+    def _espera_a_joaco(con):
+        dom = [('estado', '=', 'aprobar')]
+        return dom + [('canal', '=', 'pauta'), ('presupuesto_dia', '>', 0)] if con.salida_sola else dom
 
     @api.model
     def get_hoy(self):
@@ -124,11 +130,12 @@ class Panel(models.AbstractModel):
         errores = P.search_count([('estado', '=', 'error')])
         if errores:
             pasos.append({'quien': 'vos', 'texto': _("Revisar lo que no se pudo publicar: %s", errores), 'ir': 'calendario'})
-        aprobar = P.search([('estado', '=', 'aprobar')], order='dia, hora')
+        con = self.env['cristal.contenido.conexion']._get()
+        aprobar = P.search(self._espera_a_joaco(con), order='dia, hora')
         if aprobar:
-            pasos.append({'quien': 'vos', 'ir': 'aprobar', 'texto': _("Aprobar piezas: %(n)s. La primera sale el %(d)s a las %(h)s",
+            pasos.append({'quien': 'vos', 'ir': 'aprobar', 'texto': _("Decidir anuncios con gasto nuevo: %(n)s. El primero sale el %(d)s a las %(h)s" if con.salida_sola else "Aprobar piezas: %(n)s. La primera sale el %(d)s a las %(h)s",
                           n=len(aprobar), d=aprobar[0].dia.strftime('%d/%m'), h=aprobar[0].hora)})
-        cambios = P.search_count([('estado', '=', 'cambios')])
+        cambios = P.search_count(['|', ('estado', '=', 'cambios'), '&', ('estado', '=', 'programada'), ('cambio_pedido', '!=', False)])
         if cambios:
             pasos.append({'quien': 'equipo', 'texto': _("Corregir lo que pediste cambiar: %s", cambios), 'ir': 'calendario'})
         aprobadas = P.search_count([('estado', '=', 'aprobada'), ('canal', '=', 'organico')])
@@ -172,7 +179,10 @@ class Panel(models.AbstractModel):
     @api.model
     def get_aprobar(self):
         s = self._permiso()
-        piezas = s.env['cristal.contenido.pieza'].search([('estado', 'in', ('aprobar', 'error'))], order='dia, hora', limit=80)
+        dom = [('estado', 'in', ('aprobar', 'error'))]
+        if s.env['cristal.contenido.conexion']._get().salida_sola:
+            dom = ['|'] + dom + ['&', ('estado', 'in', ('aprobada', 'programada', 'cambios')), ('dia', '>=', s._hoy())]
+        piezas = s.env['cristal.contenido.pieza'].search(dom, order='dia, hora', limit=80)
         return [s._pieza(p, completa=True) for p in piezas]
 
     @api.model

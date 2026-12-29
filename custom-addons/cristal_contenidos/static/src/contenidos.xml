@@ -47,9 +47,14 @@
             </dl>
             <a t-if="p.enlace" class="cc-b" t-att-href="p.enlace" target="_blank" rel="noopener">Ver en Instagram</a>
             <t t-if="s.cambio == p.id">
-                <textarea rows="3" placeholder="Qué cambiarías" t-model="s.textoCambio" aria-label="Qué cambiarías"/>
-                <div class="cc-fila"><button class="cc-b pri" t-on-click="() => this.enviarCambio(p)">Pedir cambio</button><button class="cc-b" t-on-click="() => (this.s.cambio = null)">Cancelar</button></div>
+                <textarea rows="3" t-att-placeholder="p.estado == 'publicada' ? 'Qué no te gustó' : 'Qué cambiarías'" t-model="s.textoCambio" aria-label="Qué cambiarías"/>
+                <div class="cc-fila"><button class="cc-b pri" t-on-click="() => this.enviarCambio(p)">Enviar</button><button class="cc-b" t-on-click="() => (this.s.cambio = null)">Cancelar</button></div>
             </t>
+            <div class="cc-fila cc-acciones" t-elif="p.estado == 'programada'"><button class="cc-b" t-on-click="() => this.pedir(p)">Corregir o sacar</button></div>
+            <div class="cc-fila cc-acciones" t-elif="p.estado == 'publicada'">
+                <button t-att-class="'cc-b' + (p.opinion == 'bien' ? ' pri' : '')" t-att-disabled="s.ocupado" t-on-click="() => this.gusto(p)">Me gustó</button>
+                <button t-att-class="'cc-b' + (p.opinion == 'mal' ? ' pri' : '')" t-on-click="() => this.pedir(p)">No me gustó</button>
+            </div>
             <div class="cc-fila cc-acciones" t-elif="!s.editar and ['aprobar','cambios','error','aprobada'].includes(p.estado)">
                 <button t-if="p.estado != 'aprobada'" class="cc-b pri" t-att-disabled="s.ocupado" t-on-click="() => this.aprobar([p])">Aprobar</button>
                 <button class="cc-b" t-on-click="() => this.pedir(p)">Pedir cambio</button>
@@ -71,7 +76,7 @@
 <div class="cc">
     <nav class="cc-nav" aria-label="Pantallas">
         <button t-foreach="pantallas" t-as="t" t-key="t.clave" t-att-class="{on: s.pantalla == t.clave}" t-on-click="() => this.ir(t.clave)">
-            <i t-att-class="'fa ' + t.icono"/><span t-esc="t.nombre"/>
+            <i t-att-class="'fa ' + t.icono"/><span t-esc="t.clave == 'aprobar' and sola ? 'Lo que sale' : t.nombre"/>
             <em t-if="t.clave == 'aprobar' and s.base and s.base.por_aprobar" t-esc="s.base.por_aprobar"/>
         </button>
         <p class="cc-vivo" t-if="s.hora"><i/>En vivo, <t t-esc="s.hora"/></p>
@@ -91,7 +96,7 @@
                 <div class="cc-cobertura">
                     <p><strong t-esc="d.dias_cubiertos"/> <t t-esc="d.dias_cubiertos == 1 ? 'día cubierto' : 'días cubiertos'"/> por delante</p>
                     <div class="cc-dias"><button t-foreach="d.cobertura" t-as="c" t-key="c.dia" t-att-class="c.completo ? 'ok' : (c.hay.reel + c.hay.feed + c.hay.historia ? 'medio' : '')" t-att-title="fecha(c.dia) + ': ' + c.hay.reel + ' reel, ' + c.hay.feed + ' feed, ' + c.hay.historia + ' historias'" t-on-click="() => this.ir('calendario')" t-esc="dia(c.dia)"/></div>
-                    <small>Lleno: 1 reel, 1 de feed y 2 historias aprobadas. A medias: faltan piezas o tu aprobación.</small>
+                    <small>Lleno: 1 reel, 1 de feed y 2 historias listas para salir. A medias: falta alguna.</small>
                 </div>
             </section>
             <section class="cc-kpis">
@@ -118,8 +123,9 @@
         </t>
 
         <t t-if="d and s.pantalla == 'aprobar'">
-            <h1>Para aprobar</h1>
-            <p class="cc-bajada">Nada sale ni gasta sin tu aprobación. Los anuncios se aprueban de a uno.</p>
+            <h1 t-esc="sola ? 'Lo que sale' : 'Para aprobar'"/>
+            <p class="cc-bajada" t-if="sola">Sale solo lo que pasa el control. Si algo no te gusta, corregilo acá: queda como regla para lo que sigue. Solo los anuncios que suman gasto te esperan.</p>
+            <p class="cc-bajada" t-else="">Nada sale ni gasta sin tu aprobación. Los anuncios se aprueban de a uno.</p>
             <p t-if="!d.length" class="cc-vacio">No hay nada esperando. Lo próximo aparece acá solo.</p>
             <section t-foreach="grupos" t-as="g" t-key="g.dia">
                 <div class="cc-tit"><h2 t-esc="fecha(g.dia, true)"/><button t-if="g.listas.length &gt; 1" class="cc-b pri" t-att-disabled="s.ocupado" t-on-click="() => this.aprobar(g.listas)">Aprobar las <t t-esc="g.listas.length"/> del día</button></div>
@@ -170,6 +176,9 @@
                 <div class="cc-reg" t-foreach="d.registros.filter((r) =&gt; r.tipo == 'aprendizaje')" t-as="r" t-key="r.id"><b t-esc="r.name"/><small><t t-esc="r.fecha"/> · <t t-esc="r.medido"/></small></div>
                 <p t-if="!d.registros.some((r) =&gt; r.tipo == 'aprendizaje')" class="cc-vacio">Los aprendizajes se cargan al medir cada semana.</p>
             </section></div>
+            <h2>Tus correcciones, que ya son regla</h2>
+            <div class="cc-reg" t-foreach="d.registros.filter((r) =&gt; r.tipo == 'regla')" t-as="r" t-key="r.id"><b t-esc="r.name"/><small><t t-esc="r.fecha"/> · <t t-esc="r.medido"/></small></div>
+            <p t-if="!d.registros.some((r) =&gt; r.tipo == 'regla')" class="cc-vacio">Cuando corrijas algo en una pieza, queda acá y el equipo lo respeta.</p>
             <h2 t-if="d.mejores.length">Las mejores</h2>
             <div class="cc-grilla"><t t-foreach="d.mejores" t-as="p" t-key="p.id" t-call="cristal_contenidos.Tarjeta"/></div>
         </t>
@@ -191,7 +200,7 @@
 
         <t t-if="d and s.pantalla == 'material'">
             <h1>Tu material</h1>
-            <p class="cc-bajada">Subí fotos o videos crudos desde el celular. El equipo los edita, les pone textos y portada, y te los muestra para aprobar.</p>
+            <p class="cc-bajada">Subí fotos o videos crudos desde el celular. El equipo los edita, les pone textos y portada, y los pone primeros en la fila.</p>
             <input class="cc-nota" type="text" placeholder="Qué querés que se haga (opcional)" t-model="s.nota" aria-label="Nota"/>
             <label class="cc-soltar"><i class="fa fa-cloud-upload"/><b t-esc="s.subiendo || 'Elegir fotos o videos'"/><small>Hasta 90 MB cada uno</small><input type="file" accept="image/*,video/*" multiple="1" t-att-disabled="s.subiendo ? true : undefined" t-on-change="(ev) => this.subir(ev)"/></label>
             <div class="cc-mats"><figure t-foreach="d" t-as="m" t-key="m.id"><video t-if="m.video" t-att-src="m.url" controls="1" preload="none" playsinline="1"/><img t-else="" t-att-src="m.url" loading="lazy" t-att-alt="m.name"/><figcaption><b t-esc="m.nota || m.name"/><small><t t-esc="m.fecha"/> · <t t-esc="m.estado == 'nuevo' ? 'Sin usar' : 'Usado'"/></small></figcaption></figure></div>

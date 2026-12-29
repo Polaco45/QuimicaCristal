@@ -110,9 +110,13 @@ export class CristalContenidos extends Component {
             piezas.length > 1 ? `${piezas.length} piezas aprobadas` : "Aprobada");
         this.cerrar();
     }
+    get sola() { return Boolean(this.s.base && this.s.base.conexion.salida_sola); }
+    async gusto(p) { await this.hacer(() => this.orm.call(PIEZA, "accion_opinar", [[p.id], "bien"]), "Anotado: más así"); this.cerrar(); }
     pedir(p) { this.s.cambio = p.id; this.s.textoCambio = ""; this.s.editar = null; }
     async enviarCambio(p) {
-        await this.hacer(() => this.orm.call(PIEZA, "accion_pedir_cambio", [[p.id], this.s.textoCambio]), "Cambio pedido");
+        const salio = p.estado === "publicada";
+        await this.hacer(() => this.orm.call(PIEZA, salio ? "accion_opinar" : "accion_pedir_cambio",
+            salio ? [[p.id], "mal", this.s.textoCambio] : [[p.id], this.s.textoCambio]), "Anotado: no se repite");
         this.cerrar();
     }
     async descartar(p) { await this.hacer(() => this.orm.call(PIEZA, "accion_descartar", [[p.id]]), "Descartada"); this.cerrar(); }
