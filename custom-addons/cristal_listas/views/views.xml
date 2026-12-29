@@ -7,6 +7,7 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='payment_term_id']" position="after">
                 <field name="cristal_forma_pago"/>
+                <field name="cristal_pct_mixto" invisible="cristal_forma_pago != 'mixto'"/>
                 <field name="cristal_desc_pago" invisible="not cristal_forma_pago"/>
             </xpath>
         </field>

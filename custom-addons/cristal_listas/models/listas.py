@@ -3,11 +3,14 @@
 
 Un solo «Precio de lista» para todos los clientes. Sobre ese precio:
   · descuento de cliente, puesto en la ficha: L1 (10 % menos) o L2 (20 % menos);
-  · descuento por forma de pago: efectivo 10 %, transferencia 5 %, el resto nada.
-    Con L2 no hay descuento por forma de pago.
+  · descuento por tipo de pago, solo para quien tiene el precio de lista y paga de
+    contado (en el momento): efectivo 10 %, transferencia 5 %, el resto nada. Si paga
+    una parte de cada forma, el descuento va sobre cada parte.
+    Con L1 o L2, y en cuenta corriente, no hay descuento por tipo de pago.
+Nombres (Sergio): «forma de pago» = contado o cuenta corriente; «tipo de pago» =
+efectivo, transferencia, cheque…
 Los productos por 20 litros ya traen el descuento en el precio: en L1 y L2 valen lo
-mismo que en la lista (renglón propio al 0 % en esas listas) y sí llevan el descuento
-por forma de pago.
+mismo que en la lista (renglón propio al 0 % en esas listas).
 
 Parámetros (ir.config_parameter):
   cristal_listas.activo               «si» / «no». Con «no» nada cambia.
@@ -75,25 +78,45 @@ class CristalListas(models.AbstractModel):
         return propia if propia and propia in self.vigentes() else lista
 
     @api.model
-    def descuento_pago(self, pricelist, forma):
-        """% de descuento por forma de pago para una venta con esa lista."""
-        if not self.activo() or not forma:
+    def descuento_pago(self, pricelist, tipo, mixto=0.0):
+        """% de descuento por tipo de pago para una venta de contado con esa lista.
+
+        Solo el precio de lista lleva descuento por tipo de pago: las listas marcadas
+        «sin descuento por tipo de pago» (L1 y L2) pagan siempre lo mismo.
+        """
+        if not self.activo() or not tipo:
             return 0.0
         if pricelist and pricelist.cristal_sin_desc_pago:
             return 0.0
-        if forma == 'efectivo':
+        if tipo == 'efectivo':
             return self._p_num('desc_efectivo')
-        if forma == 'transferencia':
+        if tipo == 'transferencia':
             return self._p_num('desc_transferencia')
+        if tipo == 'mixto':
+            return max(0.0, min(mixto or 0.0, self._p_num('desc_efectivo')))
         return 0.0
+
+    @api.model
+    def descuento_mixto(self, efectivo=0.0, transferencia=0.0, otro=0.0):
+        """% parejo equivalente a descontar cada parte por separado: lo pagado en efectivo
+        con su descuento, lo transferido con el suyo y el resto sin descuento."""
+        de = self._p_num('desc_efectivo') / 100.0
+        dt = self._p_num('desc_transferencia') / 100.0
+        efectivo, transferencia, otro = max(efectivo, 0.0), max(transferencia, 0.0), max(otro, 0.0)
+        pagado = efectivo + transferencia + otro
+        de_lista = efectivo / (1.0 - de) + transferencia / (1.0 - dt) + otro
+        if pagado <= 0 or de_lista <= 0:
+            return 0.0
+        return round((1.0 - pagado / de_lista) * 100.0, 2)
 
 
 class ProductPricelist(models.Model):
     _inherit = 'product.pricelist'
 
     cristal_sin_desc_pago = fields.Boolean(
-        string='Sin descuento por forma de pago',
-        help='Los clientes con esta lista pagan lo mismo con cualquier forma de pago (L2).')
+        string='Sin descuento por tipo de pago',
+        help='Los clientes con esta lista pagan siempre lo mismo, paguen como paguen '
+             '(L1 y L2). Solo el precio de lista lleva descuento por efectivo o transferencia.')
 
     @api.model
     def _load_pos_data_fields(self, config_id):

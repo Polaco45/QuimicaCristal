@@ -33,6 +33,13 @@ class StockPicking(models.Model):
 
                 processed_so_ids.add(sale_order.id)
 
+                # Venta de contado a precio de lista sin tipo de pago definido: la factura
+                # espera al cobro, porque el importe depende de cómo pague (Sergio,
+                # 29/12/2026). La hace cristal_listas al cargarse el cobro, o la revisión
+                # automática si el cobro no se carga.
+                if hasattr(sale_order, 'cristal_espera_cobro') and sale_order.cristal_espera_cobro():
+                    continue
+
                 # Solo crear factura si realmente hay algo para facturar
                 has_qty_to_invoice = any(line.qty_to_invoice > 0 for line in sale_order.order_line)
                 if not has_qty_to_invoice:

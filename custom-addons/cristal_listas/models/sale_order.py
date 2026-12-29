@@ -1,11 +1,17 @@
 # -*- coding: utf-8 -*-
-from odoo import api, fields, models
+import logging
+from datetime import timedelta
+
+from odoo import _, api, fields, models
 from odoo.tools import float_compare
 
-FORMAS = [
+_logger = logging.getLogger(__name__)
+
+TIPOS = [
     ('efectivo', 'Efectivo'),
     ('transferencia', 'Transferencia'),
-    ('otro', 'Tarjeta, cuenta corriente u otro'),
+    ('mixto', 'Parte en efectivo y parte por transferencia'),
+    ('otro', 'Tarjeta, cheque u otro'),
 ]
 
 
@@ -13,18 +19,45 @@ class SaleOrder(models.Model):
     _inherit = 'sale.order'
 
     cristal_forma_pago = fields.Selection(
-        FORMAS, string='Forma de pago', tracking=True, copy=False,
-        help='Define el descuento por forma de pago sobre el precio de lista: '
-             'efectivo y transferencia tienen descuento; el resto, no.')
+        TIPOS, string='Tipo de pago', tracking=True, copy=False,
+        help='Solo para ventas de contado a precio de lista: efectivo y transferencia '
+             'tienen descuento. Si se deja vacío, el pedido que se entrega por reparto se '
+             'factura cuando se carga el cobro.')
+    cristal_pct_mixto = fields.Float(
+        string='Descuento del pago mezclado (%)', copy=False,
+        help='Porcentaje parejo que equivale a descontar cada parte por separado.')
     cristal_desc_pago = fields.Float(
-        string='Descuento por forma de pago (%)', compute='_compute_cristal_desc_pago')
+        string='Descuento por tipo de pago (%)', compute='_compute_cristal_desc_pago')
 
-    @api.depends('cristal_forma_pago', 'pricelist_id')
+    # ───────────────────────── reglas ─────────────────────────
+    def cristal_es_contado(self):
+        """Contado = se paga al entregar: sin plazo de pago o con plazo de 0 días."""
+        self.ensure_one()
+        plazo = self.payment_term_id
+        return not plazo or all((l.nb_days or 0) == 0 for l in plazo.line_ids)
+
+    def cristal_lleva_desc_pago(self):
+        """Solo el precio de lista, de contado."""
+        self.ensure_one()
+        return bool(self.env['cristal.listas'].activo()
+                    and self.pricelist_id and not self.pricelist_id.cristal_sin_desc_pago
+                    and self.cristal_es_contado())
+
+    def cristal_espera_cobro(self):
+        """True si la factura tiene que esperar a saber cómo paga: venta de contado a
+        precio de lista que todavía no tiene tipo de pago."""
+        self.ensure_one()
+        return self.cristal_lleva_desc_pago() and not self.cristal_forma_pago
+
+    @api.depends('cristal_forma_pago', 'cristal_pct_mixto', 'pricelist_id', 'payment_term_id')
     def _compute_cristal_desc_pago(self):
         Listas = self.env['cristal.listas']
         for order in self:
+            if not order.cristal_forma_pago or not order.cristal_lleva_desc_pago():
+                order.cristal_desc_pago = 0.0
+                continue
             order.cristal_desc_pago = Listas.descuento_pago(
-                order.pricelist_id, order.cristal_forma_pago)
+                order.pricelist_id, order.cristal_forma_pago, order.cristal_pct_mixto)
 
     def _cristal_lineas_con_desc_pago(self):
         """Renglones de producto: sin envío, sin premios ni servicios, sin notas."""
@@ -37,11 +70,12 @@ class SaleOrder(models.Model):
             and l.product_id and l.product_id.type != 'service'
             and l.price_unit > 0))
 
+    # ───────────────────────── descuento ─────────────────────────
     def cristal_aplicar_desc_pago(self):
-        """Pone en cada renglón el descuento que corresponde a la forma de pago.
+        """Pone en cada renglón el descuento que corresponde al tipo de pago.
 
         No pisa un descuento puesto a mano: solo toca los renglones sin descuento o con
-        el descuento por forma de pago que este mismo método había puesto antes.
+        el descuento por tipo de pago que este mismo método había puesto antes.
         """
         if not self.env['cristal.listas'].activo():
             return
@@ -66,18 +100,20 @@ class SaleOrder(models.Model):
     def create(self, vals_list):
         orders = super().create(vals_list)
         if not self.env.context.get('cristal_desc_pago'):
-            orders.filtered('cristal_forma_pago').cristal_aplicar_desc_pago()
+            orders.filtered('cristal_forma_pago').with_context(
+                cristal_desc_pago=True).cristal_aplicar_desc_pago()
         return orders
 
     def write(self, vals):
         res = super().write(vals)
-        if (not self.env.context.get('cristal_desc_pago')
-                and {'cristal_forma_pago', 'pricelist_id', 'order_line'} & set(vals)):
+        claves = {'cristal_forma_pago', 'cristal_pct_mixto', 'pricelist_id',
+                  'payment_term_id', 'order_line'}
+        if not self.env.context.get('cristal_desc_pago') and claves & set(vals):
             self.filtered('cristal_forma_pago').with_context(
                 cristal_desc_pago=True).cristal_aplicar_desc_pago()
         return res
 
-    @api.onchange('cristal_forma_pago', 'pricelist_id')
+    @api.onchange('cristal_forma_pago', 'cristal_pct_mixto', 'pricelist_id', 'payment_term_id')
     def _onchange_cristal_forma_pago(self):
         if not self.env['cristal.listas'].activo():
             return
@@ -90,10 +126,107 @@ class SaleOrder(models.Model):
                     line.discount = pct
                     line.cristal_desc_pago = pct
 
+    # ───────────────────────── cobro en la entrega ─────────────────────────
+    def cristal_importes_cobro(self):
+        """Lo que hay que cobrar por lo entregado y todavía no facturado, según cómo pague:
+        {'lista', 'transferencia', 'efectivo'} con IVA."""
+        self.ensure_one()
+        Listas = self.env['cristal.listas']
+        con_desc = self._cristal_lineas_con_desc_pago()
+        lleva = self.cristal_lleva_desc_pago()
+        base = resto = 0.0
+        for line in self.order_line.filtered(lambda l: not l.display_type):
+            cantidad = line.qty_to_invoice
+            if not cantidad or not line.product_uom_qty:
+                continue
+            importe = line.price_total / line.product_uom_qty * cantidad
+            quitar = line.cristal_desc_pago if line in con_desc else 0.0
+            if quitar and quitar < 100:
+                importe = importe / (1.0 - quitar / 100.0)   # de vuelta a precio de lista
+            if lleva and line in con_desc and (not line.discount or quitar):
+                base += importe
+            else:
+                resto += importe
+        de = Listas._p_num('desc_efectivo') / 100.0
+        dt = Listas._p_num('desc_transferencia') / 100.0
+        redondear = self.currency_id.round
+        return {
+            'lista': redondear(base + resto),
+            'transferencia': redondear(base * (1.0 - dt) + resto),
+            'efectivo': redondear(base * (1.0 - de) + resto),
+        }
+
+    def _cristal_facturar(self):
+        """Factura y publica lo entregado, con el usuario vendedor (igual que la factura
+        automática de la entrega)."""
+        facturas = self.env['account.move']
+        for order in self:
+            if not any(l.qty_to_invoice > 0 for l in order.order_line):
+                continue
+            usuario = order.user_id or order.create_uid
+            pedido = order.with_company(order.company_id)
+            if usuario and usuario.active:
+                pedido = pedido.with_user(usuario)
+            nuevas = pedido._create_invoices(final=True)
+            if nuevas:
+                nuevas.action_post()
+                facturas |= nuevas.sudo()
+        return facturas
+
+    def cristal_facturar_con_cobro(self, efectivo=0.0, transferencia=0.0, otro=0.0):
+        """Se cobró la entrega: pone el tipo de pago, aplica el descuento de cada parte y
+        factura lo entregado. Devuelve las facturas."""
+        Listas = self.env['cristal.listas']
+        for order in self:
+            if not order.cristal_espera_cobro():
+                continue
+            partes = [bool(efectivo > 0), bool(transferencia > 0), bool(otro > 0)]
+            vals = {'cristal_pct_mixto': 0.0}
+            if sum(partes) > 1:
+                vals.update(cristal_forma_pago='mixto', cristal_pct_mixto=Listas.descuento_mixto(
+                    efectivo, transferencia, otro))
+            elif efectivo > 0:
+                vals['cristal_forma_pago'] = 'efectivo'
+            elif transferencia > 0:
+                vals['cristal_forma_pago'] = 'transferencia'
+            else:
+                vals['cristal_forma_pago'] = 'otro'
+            order.write(vals)
+        return self._cristal_facturar()
+
+    @api.model
+    def _cron_cristal_facturar_sin_cobro(self):
+        """Red de seguridad: lo entregado de contado que quedó sin cobro cargado se factura
+        a precio de lista, para que ninguna entrega quede sin factura."""
+        Listas = self.env['cristal.listas']
+        if not Listas.activo():
+            return
+        horas = Listas._p_num('horas_espera_cobro', 10.0)
+        limite = fields.Datetime.now() - timedelta(hours=horas)
+        pedidos = self.sudo().search([
+            ('state', '=', 'sale'), ('invoice_status', '=', 'to invoice'),
+            ('cristal_forma_pago', '=', False)])
+        for order in pedidos:
+            try:
+                if not order.cristal_espera_cobro():
+                    continue
+                entregas = order.picking_ids.filtered(
+                    lambda p: p.picking_type_code == 'outgoing' and p.state == 'done')
+                if not entregas or max(entregas.mapped('date_done')) > limite:
+                    continue
+                with self.env.cr.savepoint():
+                    facturas = order._cristal_facturar()
+                    if facturas:
+                        order.message_post(body=_(
+                            "Se entregó de contado y no se cargó el cobro: se facturó a precio "
+                            "de lista, sin descuento por tipo de pago."))
+            except Exception:  # noqa: BLE001 — un pedido con problema no frena al resto
+                _logger.exception("cristal_listas: no se pudo facturar %s", order.name)
+
 
 class SaleOrderLine(models.Model):
     _inherit = 'sale.order.line'
 
     cristal_desc_pago = fields.Float(
-        string='Descuento por forma de pago aplicado (%)', copy=False,
-        help='Parte del descuento del renglón que puso el descuento por forma de pago.')
+        string='Descuento por tipo de pago aplicado (%)', copy=False,
+        help='Parte del descuento del renglón que puso el descuento por tipo de pago.')
