@@ -10,10 +10,11 @@ class ProductTemplate(models.Model):
 
         Odoo calcula la tarjeta sobre la plantilla y la ficha sobre la primera
         variante. Con precios cargados por variante, la tarjeta caía en la regla
-        de la categoría y mostraba otro número.
+        de la categoría y mostraba otro número. Va con sudo porque solo devuelve
+        el precio de plantillas que ya se están mostrando.
         """
         res = super()._get_sales_prices(website)
-        for template in self.with_context(website_id=website.id):
+        for template in self.sudo().with_context(website_id=website.id):
             if template.id not in res or len(template.product_variant_ids) < 2:
                 continue
             info = template._get_combination_info()
