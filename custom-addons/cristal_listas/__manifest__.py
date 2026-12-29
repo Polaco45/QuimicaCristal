@@ -8,7 +8,7 @@
     'website': 'https://github.com/Polaco45/QuimicaCristal',
     'category': 'Sales',
     'license': 'LGPL-3',
-    'depends': ['sale', 'point_of_sale'],
+    'depends': ['sale_stock', 'point_of_sale'],
     'data': [
         'data/parametros.xml',
         'views/views.xml',

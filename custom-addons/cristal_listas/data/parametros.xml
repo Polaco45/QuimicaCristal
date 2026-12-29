@@ -25,4 +25,17 @@
         <field name="key">cristal_listas.desc_transferencia</field>
         <field name="value">5</field>
     </record>
+    <record id="p_horas" model="ir.config_parameter">
+        <field name="key">cristal_listas.horas_espera_cobro</field>
+        <field name="value">10</field>
+    </record>
+    <record id="cron_facturar_sin_cobro" model="ir.cron">
+        <field name="name">Listas: facturar lo entregado de contado sin cobro cargado</field>
+        <field name="model_id" ref="sale.model_sale_order"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_cristal_facturar_sin_cobro()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+        <field name="active" eval="False"/>
+    </record>
 </odoo>

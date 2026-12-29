@@ -7,9 +7,10 @@ import { PosStore } from "@point_of_sale/app/store/pos_store";
 import { ControlButtons } from "@point_of_sale/app/screens/product_screen/control_buttons/control_buttons";
 
 // Sergio, 28 y 29/12/2026. Un solo precio de lista para todos; el descuento sale de la
-// forma de pago: cada medio de pago de la caja tiene su porcentaje (efectivo 10,
-// transferencia 5, el resto 0). Si se cobra con varios medios vale el menor. Los clientes
-// con una lista marcada «sin descuento por forma de pago» (L2) no lo llevan.
+// tipo de pago: cada medio de pago de la caja tiene su porcentaje (efectivo 10,
+// transferencia 5, el resto 0, cuenta de cliente 0). Si se cobra con varios medios, cada
+// parte lleva su descuento. Los clientes con una lista marcada «sin descuento por tipo de
+// pago» (L1 y L2) pagan siempre lo mismo.
 // El cajero puede adelantar el precio con el botón de la pantalla de productos, para
 // decírselo al cliente; al cobrar manda el medio de pago elegido.
 // No pisa un descuento puesto a mano en un renglón.
@@ -52,8 +53,34 @@ function aplicado(order) {
     return 0;
 }
 
-// Porcentaje que corresponde con estos medios de pago; null = no tocar la venta.
-function queCorresponde(order, metodos) {
+function pctDe(metodo) {
+    return metodo?.cristal_desc_pago || 0;
+}
+
+// Total a precio de lista de los renglones que llevan el descuento (base) y total de los
+// que no lo llevan (resto: descuento a mano, premios).
+function totales(order) {
+    const antes = aplicado(order);
+    const conDesc = new Set(lineasConDescPago(order));
+    let base = 0;
+    let resto = 0;
+    for (const line of order.lines) {
+        const total = line.get_price_with_tax();
+        const desc = line.get_discount();
+        if (conDesc.has(line) && (desc === antes || desc === 0)) {
+            base += desc < 100 ? total / (1 - desc / 100) : 0;
+        } else {
+            resto += total;
+        }
+    }
+    return { base, resto };
+}
+
+// Porcentaje que corresponde. `pagos` = [{metodo, importe}] ya cargados; `nuevo` = medio
+// que se está por agregar (toma lo que falta). null = no tocar la venta.
+// Un solo tipo de pago: su porcentaje. Mezclado: cada parte con su descuento (Sergio,
+// 29/12/2026), llevado a un porcentaje parejo sobre los renglones.
+function queCorresponde(order, pagos, nuevo) {
     if (!hayDescPago(order)) {
         return null;
     }
@@ -61,12 +88,40 @@ function queCorresponde(order, metodos) {
         return null; // devoluciones: como se vendieron
     }
     if (order.pricelist_id?.cristal_sin_desc_pago) {
-        return 0;
+        return 0; // L1 y L2: pagan siempre lo mismo
+    }
+    const metodos = pagos.map((p) => p.metodo);
+    if (nuevo) {
+        metodos.push(nuevo);
     }
     if (!metodos.length) {
         return order.uiState?.cristalElegido || 0;
     }
-    return Math.min(...metodos.map((m) => m?.cristal_desc_pago || 0));
+    const distintos = new Set(metodos.map(pctDe));
+    if (distintos.size === 1) {
+        return [...distintos][0];
+    }
+    const { base, resto } = totales(order);
+    if (base <= 0) {
+        return 0;
+    }
+    let pagado = 0;
+    let deLista = 0;
+    for (const p of pagos) {
+        const importe = Math.max(p.importe || 0, 0);
+        pagado += importe;
+        deLista += importe / (1 - pctDe(p.metodo) / 100);
+    }
+    let descuento;
+    if (nuevo) {
+        const falta = Math.max(base + resto - deLista, 0);
+        descuento = base + resto - (pagado + falta * (1 - pctDe(nuevo) / 100));
+    } else {
+        descuento = deLista - pagado;
+    }
+    const tope = Math.max(...porcentajes(order));
+    const pct = Math.round((descuento / base) * 10000) / 100;
+    return Math.min(Math.max(pct, 0), tope);
 }
 
 // Pone el porcentaje en los renglones. Devuelve true si cambió algo.
@@ -89,12 +144,23 @@ function aplicar(order, pct) {
     return cambio;
 }
 
-function metodosDe(order) {
-    return order.payment_ids.map((p) => p.payment_method_id);
+function pagosDe(order) {
+    return order.payment_ids
+        .filter((p) => p.get_amount() !== 0)
+        .map((p) => ({ metodo: p.payment_method_id, importe: p.get_amount() }));
 }
 
-function ajustar(order, metodos) {
-    return aplicar(order, queCorresponde(order, metodos));
+// `tolerancia`: en un pago mezclado el vuelto y los redondeos mueven el porcentaje unas
+// décimas; por debajo de la tolerancia no se toca.
+function ajustar(order, pagos, nuevo = null, tolerancia = 0) {
+    const pct = queCorresponde(order, pagos, nuevo);
+    if (pct === null) {
+        return false;
+    }
+    if (tolerancia && Math.abs(pct - aplicado(order)) <= tolerancia) {
+        return false;
+    }
+    return aplicar(order, pct);
 }
 
 function nombresDe(order, pct) {
@@ -111,7 +177,7 @@ patch(PosStore.prototype, {
         try {
             const order = this.get_order();
             if (order && hayDescPago(order)) {
-                ajustar(order, metodosDe(order));
+                ajustar(order, pagosDe(order));
             }
         } catch {
             // nunca frenar la venta por esto
@@ -134,7 +200,7 @@ patch(ControlButtons.prototype, {
             return _t("Precio de lista");
         }
         return _t("%(medios)s: %(pct)s %% menos", {
-            medios: nombresDe(this.currentOrder, pct),
+            medios: nombresDe(this.currentOrder, pct) || _t("Pago mezclado"),
             pct,
         });
     },
@@ -143,7 +209,7 @@ patch(ControlButtons.prototype, {
         const opciones = porcentajes(order);
         const actual = opciones.indexOf(order.uiState?.cristalElegido || 0);
         order.uiState.cristalElegido = opciones[(actual + 1) % opciones.length];
-        ajustar(order, metodosDe(order));
+        ajustar(order, pagosDe(order));
     },
 });
 
@@ -152,8 +218,8 @@ patch(PaymentScreen.prototype, {
         const pct = aplicado(order);
         this.notification.add(
             pct
-                ? _t("Descuento por forma de pago: %s %%.", pct)
-                : _t("Sin descuento por forma de pago: queda el precio de lista."),
+                ? _t("Descuento por tipo de pago: %s %%.", pct)
+                : _t("Sin descuento por tipo de pago: queda el precio de lista."),
             { type: pct ? "success" : "warning" }
         );
     },
@@ -170,7 +236,7 @@ patch(PaymentScreen.prototype, {
     async addNewPaymentLine(paymentMethod) {
         const order = this.currentOrder;
         // Se decide ANTES de agregar el pago: el importe sale ya con el descuento.
-        if (ajustar(order, [...metodosDe(order), paymentMethod])) {
+        if (ajustar(order, pagosDe(order), paymentMethod)) {
             this.cristalAvisar(order);
         }
         return await super.addNewPaymentLine(...arguments);
@@ -179,7 +245,7 @@ patch(PaymentScreen.prototype, {
     deletePaymentLine(uuid) {
         const res = super.deletePaymentLine(...arguments);
         const order = this.currentOrder;
-        if (ajustar(order, metodosDe(order))) {
+        if (ajustar(order, pagosDe(order))) {
             this.cristalUnPagoAlTotal(order);
             this.cristalAvisar(order);
         }
@@ -190,8 +256,9 @@ patch(PaymentScreen.prototype, {
         const order = this.currentOrder;
         // Última barrera: no se confirma una venta con más descuento del que corresponde a
         // cómo se cobró. Si hubo que cambiarlo, se frena para revisar el importe.
-        const pagos = order.payment_ids.filter((p) => p.get_amount() !== 0);
-        if (pagos.length && ajustar(order, pagos.map((p) => p.payment_method_id))) {
+        const pagos = pagosDe(order);
+        const mezclado = new Set(pagos.map((p) => pctDe(p.metodo))).size > 1;
+        if (pagos.length && ajustar(order, pagos, null, mezclado ? 0.5 : 0)) {
             this.cristalUnPagoAlTotal(order);
             this.cristalAvisar(order);
             return;
