@@ -199,7 +199,7 @@ patch(ControlButtons.prototype, {
         if (!pct) {
             return _t("Precio de lista");
         }
-        return _t("%(medios)s: %(pct)s %% menos", {
+        return _t("%(medios)s: %(pct)s % menos", {
             medios: nombresDe(this.currentOrder, pct) || _t("Pago mezclado"),
             pct,
         });
@@ -218,7 +218,7 @@ patch(PaymentScreen.prototype, {
         const pct = aplicado(order);
         this.notification.add(
             pct
-                ? _t("Descuento por tipo de pago: %s %%.", pct)
+                ? _t("Descuento por tipo de pago: %s %.", pct)
                 : _t("Sin descuento por tipo de pago: queda el precio de lista."),
             { type: pct ? "success" : "warning" }
         );
