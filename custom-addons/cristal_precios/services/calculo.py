@@ -8,7 +8,9 @@ Criterio único definido por Sergio Ramello el 14/12/2026:
   3. Costo de reposición × margen es el piso: si da más que el precio de venta,
      el precio sube; si da menos, no baja.
   4. Ningún precio de venta baja solo.
-  5. Una suba de más del tope (25 %) no se aplica sola: espera aprobación.
+  5. Toda suba de costo mueve el precio de venta sola, en lo fabricado y en lo
+     comprado (Sergio, 30/12/2026). El tope (100 %) solo frena un error de carga.
+  6. Nunca se vende a pérdida, tampoco en los tramos por cantidad.
 """
 import math
 
@@ -50,7 +52,7 @@ def diferencia_pct(precio, piso):
     return (precio / piso - 1.0) * 100.0
 
 
-def decidir(precio_actual, piso, tope_suba=25.0):
+def decidir(precio_actual, piso, tope_suba=100.0):
     """Qué hacer con un producto al comparar su precio con el piso.
 
     Devuelve (estado, precio_nuevo). `precio_nuevo` es None cuando no hay que
@@ -109,6 +111,18 @@ def piso_lista_derivada(costo_reposicion, margen_minimo=25.0, iva=21.0, paso=10.
 def precio_lista_derivada(precio_base, descuento_pct, paso):
     """Precio que da la fórmula de una lista derivada sobre la lista base."""
     return redondear(precio_base * (1.0 - descuento_pct / 100.0), paso)
+
+
+def precio_tramo_derivado(precio_fijo, formula, piso):
+    """Precio que tiene que tener un tramo por cantidad de una lista derivada.
+
+    `precio_fijo` es el del renglón propio (None si va por fórmula). Devuelve
+    None cuando no hay que tocarlo; nunca devuelve menos de lo que hay.
+    """
+    if precio_fijo is None:
+        return piso if formula < piso else None
+    objetivo = max(formula, piso)
+    return objetivo if precio_fijo < objetivo else None
 
 
 def leer_ipc(texto):
