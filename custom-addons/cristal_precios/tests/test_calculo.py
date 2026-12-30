@@ -31,8 +31,22 @@ class TestCalculo(unittest.TestCase):
     def test_en_margen(self):
         self.assertEqual(calculo.decidir(1030, 1020), (calculo.ESTADO_OK, None))
 
-    def test_mas_de_25_espera(self):
-        self.assertEqual(calculo.decidir(12740, 17260), (calculo.ESTADO_ESPERA, 17260))
+    def test_toda_suba_de_costo_se_aplica_sola(self):
+        self.assertEqual(calculo.decidir(12740, 17260), (calculo.ESTADO_BAJO, 17260))
+        self.assertEqual(calculo.decidir(1030, 1750), (calculo.ESTADO_BAJO, 1750))
+
+    def test_mas_del_doble_es_error_de_carga(self):
+        self.assertEqual(calculo.decidir(1000, 2100), (calculo.ESTADO_ESPERA, 2100))
+
+    def test_tramo_derivado_nunca_a_perdida(self):
+        # Harpic: costo 3.991,74; tramo fijo a 3.750 y fórmula 6.460 − 10 %.
+        piso = calculo.piso_lista_derivada(3991.74)
+        self.assertEqual(piso, 6040)
+        self.assertEqual(calculo.precio_tramo_derivado(3750, 5810, piso), 6040)
+        self.assertEqual(calculo.precio_tramo_derivado(None, 5810, piso), 6040)
+        self.assertIsNone(calculo.precio_tramo_derivado(None, 7000, piso))
+        self.assertIsNone(calculo.precio_tramo_derivado(8000, 7000, piso))
+        self.assertEqual(calculo.precio_tramo_derivado(6040, 7000, piso), 7000)
 
     def test_sin_costo_a_revisar(self):
         self.assertEqual(calculo.decidir(1000, 0), (calculo.ESTADO_REVISAR, None))

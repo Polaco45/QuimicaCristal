@@ -10,7 +10,8 @@ Diseño aprobado por Sergio el 18/12/2026. Criterio único de precios del 14/12/
   y controla el piso de 25 % en L.C 2, L.E 2 y Mayorista.
 - **Desde el día 15:** suma la inflación al precio de venta de lo que no tuvo lista ni compra
   desde la aplicación anterior. No toca nunca el precio de compra.
-- **Nunca baja un precio.** Una suba de más de 25 % queda esperando aprobación.
+- **Nunca baja un precio.** Toda suba de costo se aplica sola (Sergio, 30/12/2026); solo una de más
+  de 100 % queda frenada, como posible error de carga.
 - Cada precio que cambia deja una nota «[Agente precios] Aplicado…» en la lista, con
   `item_id:precio`, igual que la tarea de afuera.
 
@@ -29,7 +30,7 @@ Diseño aprobado por Sergio el 18/12/2026. Criterio único de precios del 14/12/
   - Un producto de Extralimp: precio de compra −19 % + 4 % de flete; margen 2,2.
   - Un producto de Makro o de Río Cuarto: sin flete.
 - «A revisar» lista lo que no tiene precio de compra, fórmula en cero, categoría sin margen
-  o regla de precio propia (ECOMAX, Felpita, Tratamiento pileta): esos no se tocan.
+  . Lo que tiene margen propio (Felpita, Tratamiento pileta) se ajusta con ese margen.
 - Prender el cron «Control de precios: repaso nocturno» y dejarlo una semana en prueba.
 
 ## Pasar a activo

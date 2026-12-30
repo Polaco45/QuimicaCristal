@@ -79,6 +79,7 @@ class CristalPreciosControl(models.Model):
             motor._aplicar_precio(r, r.precio_propuesto, 'aprobado',
                                   detalle=_("Aprobado por %s") % self.env.user.name, forzar=True)
         motor._revisar(self.mapped('product_id'), motivo='piso')
+        motor._controlar_derivadas(self)
         return True
 
     def action_rechazar(self):

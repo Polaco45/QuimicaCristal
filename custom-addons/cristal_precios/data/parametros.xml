@@ -24,7 +24,7 @@
         </record>
         <record id="param_tope_suba" model="ir.config_parameter">
             <field name="key">cristal_precios.tope_suba</field>
-            <field name="value">10</field>
+            <field name="value">100</field>
         </record>
         <!-- Fletes (Sergio, 20/10/2026): 4 % general, 2,5 % materia prima, 0 % Río Cuarto y los nombrados -->
         <record id="param_flete_general" model="ir.config_parameter">

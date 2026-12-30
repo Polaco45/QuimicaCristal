@@ -37,7 +37,8 @@ Ninguna automatización ejecuta esto por su cuenta; como mucho propone y espera 
 - todo pago;
 - qué se hace con cada cheque;
 - toda compra;
-- todo cambio de precio que esté fuera de las reglas;
+- todo cambio de precio que esté fuera de las reglas (no lo es una suba de costo: el precio de venta se
+  ajusta solo con su margen, en lo fabricado y en lo comprado, y nunca se vende a pérdida; Sergio, 30/12/2026);
 - todo mensaje a terceros (clientes, proveedores, quien sea).
 
 (Sergio, 2/12/2026)

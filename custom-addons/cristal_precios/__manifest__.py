@@ -13,7 +13,7 @@ Diseño aprobado por Sergio Ramello el 18/12/2026 (criterio único del 14/12/202
   · Costo de reposición por el margen de la categoría es el piso: si da más que
     el precio de venta, sube en el momento; si da menos, no baja.
   · Ningún precio de venta baja solo.
-  · Una suba de 10 % o más espera aprobación en la pantalla.
+  · Toda suba de costo mueve el precio sola; más de 100 % se frena como error de carga.
   · Listas de empresa: L.E 2 solo para grandes clientes (300.000 por mes), con
     canasta por cliente que sube 3 % por mes (llave cristal_precios.modo_empresas).
 
