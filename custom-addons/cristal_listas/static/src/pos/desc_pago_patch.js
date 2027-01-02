@@ -105,17 +105,23 @@ function queCorresponde(order, pagos, nuevo) {
     if (base <= 0) {
         return 0;
     }
+    // Cada pago cubre, a precio de lista, su importe sin su descuento. Se cuentan primero
+    // los de menos descuento y ninguno cubre más de lo que queda: lo que sobra de un pago
+    // (efectivo de más) es vuelto y no lleva descuento.
     let pagado = 0;
     let deLista = 0;
-    for (const p of pagos) {
-        const importe = Math.max(p.importe || 0, 0);
-        pagado += importe;
-        deLista += importe / (1 - pctDe(p.metodo) / 100);
+    let restante = base + resto;
+    const ordenados = [...pagos].sort((a, b) => pctDe(a.metodo) - pctDe(b.metodo));
+    for (const p of ordenados) {
+        const factor = 1 - pctDe(p.metodo) / 100;
+        const cubre = Math.min(Math.max(p.importe || 0, 0) / factor, restante);
+        deLista += cubre;
+        pagado += cubre * factor;
+        restante -= cubre;
     }
     let descuento;
     if (nuevo) {
-        const falta = Math.max(base + resto - deLista, 0);
-        descuento = base + resto - (pagado + falta * (1 - pctDe(nuevo) / 100));
+        descuento = base + resto - (pagado + restante * (1 - pctDe(nuevo) / 100));
     } else {
         descuento = deLista - pagado;
     }
