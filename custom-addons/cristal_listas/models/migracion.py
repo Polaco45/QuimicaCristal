@@ -14,7 +14,7 @@ Qué hace (Sergio, 28 y 29/12/2026):
   4. Fichas: conserva el tipo de cliente (etiqueta Mayorista, tipo «negocio»); L2 a quien
      tenía canasta, L1 a los elegidos, el resto al precio de lista.
   5. Archiva las listas que no van más y las saca de las cajas.
-  6. Medios de pago de la caja: efectivo y transferencia con su descuento.
+  6. Medios de pago de la caja: efectivo, transferencia y QR con su descuento.
   7. Parámetros del control de precios y llave de la estructura nueva.
 
 Parámetros (cristal_listas.*):
@@ -257,7 +257,9 @@ class CristalListasMigracion(models.AbstractModel):
             if medio.type == 'cash':
                 medio.cristal_desc_pago = de
                 hechos.append("%s %s %%" % (medio.name, int(de)))
-            elif 'transfer' in (medio.name or '').lower():
+            elif ('transfer' in (medio.name or '').lower()
+                  or (medio.name or '').strip().lower().split()[:1] == ['qr']):
+                # el QR (Mercado Pago) lleva lo mismo que la transferencia (Sergio, 2/1/2027)
                 medio.cristal_desc_pago = dt
                 hechos.append("%s %s %%" % (medio.name, int(dt)))
         informe.append("Caja: " + ', '.join(hechos) + "; el resto sin descuento.")
